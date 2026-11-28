@@ -160,6 +160,67 @@ interface YearMonthGrid {
         </div>
       </div>
 
+      <!-- 2.5. Compact Month Shift Quick-Stats Ribbon -->
+      <div class="month-mini-stats-card">
+        <div class="mini-stat-item">
+          <div class="msi-icon blue">
+            <span class="material-symbols-outlined">calendar_month</span>
+          </div>
+          <div class="msi-content">
+            <span class="msi-val">{{ monthSummary.total }}</span>
+            <span class="msi-lbl">Total Shifts</span>
+          </div>
+        </div>
+
+        <div class="msi-divider"></div>
+
+        <div class="mini-stat-item">
+          <div class="msi-icon green">
+            <span class="material-symbols-outlined">sensors</span>
+          </div>
+          <div class="msi-content">
+            <span class="msi-val text-green">{{ monthSummary.active }}</span>
+            <span class="msi-lbl">Active Now</span>
+          </div>
+        </div>
+
+        <div class="msi-divider"></div>
+
+        <div class="mini-stat-item">
+          <div class="msi-icon indigo">
+            <span class="material-symbols-outlined">upcoming</span>
+          </div>
+          <div class="msi-content">
+            <span class="msi-val text-indigo">{{ monthSummary.upcoming }}</span>
+            <span class="msi-lbl">Upcoming Shifts</span>
+          </div>
+        </div>
+
+        <div class="msi-divider"></div>
+
+        <div class="mini-stat-item">
+          <div class="msi-icon gray">
+            <span class="material-symbols-outlined">task_alt</span>
+          </div>
+          <div class="msi-content">
+            <span class="msi-val">{{ monthSummary.concluded }}</span>
+            <span class="msi-lbl">Concluded / Done</span>
+          </div>
+        </div>
+
+        <div class="msi-divider"></div>
+
+        <div class="mini-stat-item">
+          <div class="msi-icon rose">
+            <span class="material-symbols-outlined">cancel</span>
+          </div>
+          <div class="msi-content">
+            <span class="msi-val text-rose">{{ monthSummary.cancelled }}</span>
+            <span class="msi-lbl">Cancelled Shifts</span>
+          </div>
+        </div>
+      </div>
+
       <!-- 3. Color Legend Strip -->
       <div class="calendar-legend-bar">
         <div class="legend-group">
@@ -878,6 +939,73 @@ interface YearMonthGrid {
       box-shadow: 0 2px 6px rgba(0, 80, 229, 0.25);
     }
 
+    /* Month Shift Quick-Stats Ribbon */
+    .month-mini-stats-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 18px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02);
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .mini-stat-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex: 1 1 130px;
+    }
+    .msi-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .msi-icon .material-symbols-outlined { font-size: 18px; }
+    .msi-icon.blue { background: #eff6ff; color: #0050e5; }
+    .msi-icon.green { background: #f0fdf4; color: #16a34a; }
+    .msi-icon.indigo { background: #e0e7ff; color: #4338ca; }
+    .msi-icon.gray { background: #f1f5f9; color: #475569; }
+    .msi-icon.rose { background: #fff1f2; color: #e11d48; }
+
+    .msi-content {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .msi-val {
+      font-size: 15px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.1;
+    }
+    .text-green { color: #16a34a !important; }
+    .text-indigo { color: #4338ca !important; }
+    .text-rose { color: #e11d48 !important; }
+    .msi-lbl {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #64748b;
+      white-space: nowrap;
+    }
+    .msi-divider {
+      width: 1px;
+      height: 24px;
+      background: #f1f5f9;
+      flex-shrink: 0;
+    }
+    @media (max-width: 768px) {
+      .msi-divider { display: none; }
+      .mini-stat-item { flex: 1 1 calc(50% - 10px); }
+    }
+
     /* Color Legend Bar */
     .calendar-legend-bar {
       display: flex;
@@ -1483,6 +1611,48 @@ export class WorkforceScheduleComponent implements OnInit {
   currentWeekDays: CalendarDayMetrics[] = [];
   yearMonthsGrid: YearMonthGrid[] = [];
   selectedDayCell: CalendarDayMetrics | null = null;
+
+  get monthSummary(): { total: number; active: number; upcoming: number; concluded: number; cancelled: number } {
+    const y = this.currentCalendarDate.getFullYear();
+    const m = this.currentCalendarDate.getMonth();
+    const now = new Date();
+
+    const monthShifts = (this.shifts || []).filter(s => {
+      if (this.selectedSiteId && s.clientSiteId !== this.selectedSiteId) return false;
+      const d = new Date(s.startsAtUtc);
+      return d.getFullYear() === y && d.getMonth() === m;
+    });
+
+    let active = 0;
+    let upcoming = 0;
+    let concluded = 0;
+    let cancelled = 0;
+
+    for (const s of monthShifts) {
+      if (s.status === 'Cancelled' || s.status === 'Suspended') {
+        cancelled++;
+      } else if (s.status === 'InProgress' || (s.isClockedIn && !s.isClockedOut)) {
+        active++;
+      } else if (s.status === 'Completed' || s.isClockedOut) {
+        concluded++;
+      } else {
+        const end = new Date(s.endsAtUtc);
+        if (end < now) {
+          concluded++;
+        } else {
+          upcoming++;
+        }
+      }
+    }
+
+    return {
+      total: monthShifts.length,
+      active,
+      upcoming,
+      concluded,
+      cancelled
+    };
+  }
 
   constructor(
     private readonly workforceService: WorkforceService,
