@@ -192,7 +192,140 @@ import { ToastService } from '../../../core/services/toast.service';
           </div>
         </div>
 
-        <!-- 3. Graphical Analytics Row: Venue Spend & Compliance Breakdown -->
+        <!-- 3. Next 5 Upcoming Scheduled Shifts Card -->
+        <div class="upcoming-shifts-card">
+          <div class="card-header-bar">
+            <div class="header-bar-left">
+              <div class="header-icon-box">
+                <span class="material-symbols-outlined text-blue">event_upcoming</span>
+              </div>
+              <div>
+                <h3>Upcoming Scheduled Shifts</h3>
+                <p class="card-sub">Next 5 operational shift deployments, venue assignments, and allocated personnel.</p>
+              </div>
+            </div>
+            <div class="header-bar-right">
+              <span class="counter-pill" *ngIf="upcomingShifts.length > 0">
+                {{ upcomingShifts.length }} Next Shift{{ upcomingShifts.length > 1 ? 's' : '' }}
+              </span>
+              <a routerLink="/workforce/console/schedule" class="btn btn-outline" title="Open Master Rota Calendar">
+                <span class="material-symbols-outlined">calendar_month</span>
+                <span>Rota Calendar</span>
+              </a>
+              <a routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Schedule New Work Assignment">
+                <span class="material-symbols-outlined">add</span>
+                <span>Schedule Shift</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Loading State -->
+          <div class="upcoming-loading" *ngIf="isLoadingUpcomingShifts">
+            <span class="material-symbols-outlined spin text-blue">progress_activity</span>
+            <span>Loading upcoming shift queue...</span>
+          </div>
+
+          <!-- Empty State -->
+          <div class="upcoming-empty" *ngIf="!isLoadingUpcomingShifts && upcomingShifts.length === 0">
+            <span class="material-symbols-outlined empty-icon">event_available</span>
+            <h4>No Upcoming Shifts in Queue</h4>
+            <p>All planned shifts are completed or no future duties have been scheduled yet.</p>
+            <a routerLink="/workforce/console/schedule/create" class="btn btn-primary btn-sm">
+              <span class="material-symbols-outlined">add</span>
+              <span>Schedule New Shift</span>
+            </a>
+          </div>
+
+          <!-- 5 Shifts List Table -->
+          <div class="upcoming-shifts-table-wrap" *ngIf="!isLoadingUpcomingShifts && upcomingShifts.length > 0">
+            <table class="upcoming-table">
+              <thead>
+                <tr>
+                  <th style="width: 140px;">SHIFT CODE</th>
+                  <th>CLIENT VENUE &amp; POST</th>
+                  <th>SCHEDULED DUTY WINDOW</th>
+                  <th>ASSIGNED PERSONNEL</th>
+                  <th>AGREED RATE</th>
+                  <th style="text-align: right;">ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let shift of upcomingShifts; let i = index">
+                  <td>
+                    <div class="shift-code-group">
+                      <span class="shift-idx-badge">#{{ i + 1 }}</span>
+                      <strong class="shift-code-label">{{ shift.shiftCode || 'NS-00001' }}</strong>
+                      <span class="shift-status-tag" [ngClass]="getShiftStatusTagClass(shift)">
+                        {{ getDisplayStatus(shift) }}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="venue-cell-info">
+                      <strong class="venue-name-bold">{{ shift.siteName || shift.facilityName || 'Unassigned Venue' }}</strong>
+                      <span class="venue-post-line">
+                        <span class="material-symbols-outlined icon-post">security</span>
+                        {{ shift.postName || shift.jobRoleTitle || 'Static Security Guard' }}
+                      </span>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="timing-cell-info">
+                      <div class="timing-date">
+                        <span class="material-symbols-outlined icon-time">calendar_today</span>
+                        <strong>{{ shift.startsAtUtc | date:'EEE, d MMM y' }}</strong>
+                      </div>
+                      <div class="timing-hours">
+                        <span class="material-symbols-outlined icon-time">schedule</span>
+                        <span>{{ shift.startsAtUtc | date:'HH:mm' }} &ndash; {{ shift.endsAtUtc | date:'HH:mm' }}</span>
+                        <span class="duration-pill" *ngIf="getShiftDurationHours(shift)">({{ getShiftDurationHours(shift) }})</span>
+                        <span class="overnight-pill" *ngIf="shift.isOvernight">Overnight</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="guard-cell-info">
+                      <div class="guard-main-row">
+                        <span class="material-symbols-outlined icon-guard" [class.unassigned]="isOpenShift(shift)">
+                          {{ isOpenShift(shift) ? 'person_add' : 'person' }}
+                        </span>
+                        <span class="guard-name-text" [class.unassigned-text]="isOpenShift(shift)">
+                          {{ getShiftStaffDisplay(shift) }}
+                        </span>
+                      </div>
+                      <div class="headcount-badge" *ngIf="getRequiredCount(shift) > 1">
+                        {{ getAssignedCount(shift) }}/{{ getRequiredCount(shift) }} Staffed
+                        <span class="open-sub" *ngIf="getOpenSlots(shift) > 0">({{ getOpenSlots(shift) }} open)</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="rate-cell-info">
+                      <strong class="rate-val">{{ currencySymbol }}{{ (shift.hourlyPayRate || 0) | number:'1.2-2' }}<span class="rate-unit">/hr</span></strong>
+                      <span class="rate-gross" *ngIf="shift.hourlyPayRate && shift.plannedDurationHours">
+                        Est: {{ currencySymbol }}{{ (shift.hourlyPayRate * shift.plannedDurationHours) | number:'1.2-2' }}
+                      </span>
+                    </div>
+                  </td>
+                  <td style="text-align: right;">
+                    <div class="action-btn-group">
+                      <a [routerLink]="['/workforce/console/schedule/edit', shift.id]" class="btn btn-outline btn-xs" title="Edit Shift">
+                        <span class="material-symbols-outlined">edit</span>
+                        <span>Edit</span>
+                      </a>
+                      <a [routerLink]="['/workforce/console/shifts', shift.id]" class="btn btn-primary btn-xs" title="View Shift Details">
+                        <span class="material-symbols-outlined">visibility</span>
+                        <span>Details</span>
+                      </a>
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 4. Graphical Analytics Row: Venue Spend & Compliance Breakdown -->
         <div class="analytics-row">
           <!-- Client Venue Spend Breakdown (Clickable) -->
           <div
@@ -1541,6 +1674,250 @@ import { ToastService } from '../../../core/services/toast.service';
       }
     }
 
+    /* Next 5 Upcoming Shifts Card */
+    .upcoming-shifts-card {
+      background: var(--md-sys-color-surface, #ffffff);
+      border: 1px solid var(--md-sys-color-outline, #e2e8f0);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 4px 15px rgba(0, 0, 0, 0.02);
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 24px;
+    }
+    .header-bar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .header-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .header-icon-box {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #eff6ff;
+      flex-shrink: 0;
+    }
+    .upcoming-loading {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 36px 20px;
+      color: #64748b;
+      font-size: 13.5px;
+    }
+    .upcoming-empty {
+      text-align: center;
+      padding: 40px 20px;
+      color: #64748b;
+    }
+    .upcoming-empty .empty-icon {
+      font-size: 40px;
+      color: #94a3b8;
+      margin-bottom: 8px;
+    }
+    .upcoming-empty h4 {
+      font-size: 15px;
+      font-weight: 700;
+      color: #1e293b;
+      margin: 0 0 4px;
+    }
+    .upcoming-empty p {
+      font-size: 13px;
+      margin: 0 0 16px;
+    }
+    .upcoming-shifts-table-wrap {
+      overflow-x: auto;
+      border: 1px solid #f1f5f9;
+      border-radius: 12px;
+    }
+    .upcoming-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .upcoming-table th {
+      background: #f8fafc;
+      padding: 10px 14px;
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid #e2e8f0;
+      white-space: nowrap;
+    }
+    .upcoming-table td {
+      padding: 13px 14px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+    }
+    .upcoming-table tbody tr:hover {
+      background: #fbfdff;
+    }
+    .shift-code-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .shift-idx-badge {
+      font-size: 11px;
+      font-weight: 800;
+      color: #64748b;
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .shift-code-label {
+      color: #0f172a;
+      font-weight: 700;
+      font-size: 12.5px;
+    }
+    .shift-status-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .status-tag-scheduled { background: #eff6ff; color: #1d4ed8; }
+    .status-tag-active { background: #ecfdf5; color: #047857; }
+    .status-tag-open { background: #fef3c7; color: #b45309; }
+    .status-tag-accepted { background: #f0fdf4; color: #15803d; }
+    .status-tag-pending { background: #f8fafc; color: #475569; }
+
+    .venue-cell-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 160px;
+    }
+    .venue-name-bold {
+      color: #0f172a;
+      font-weight: 700;
+    }
+    .venue-post-line {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11.5px;
+      color: #0050e5;
+      font-weight: 600;
+    }
+    .icon-post {
+      font-size: 14px;
+    }
+    .timing-cell-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 170px;
+    }
+    .timing-date {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12.5px;
+      color: #1e293b;
+    }
+    .timing-hours {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      color: #64748b;
+    }
+    .duration-pill {
+      font-weight: 600;
+      color: #475569;
+    }
+    .overnight-pill {
+      background: #f5f3ff;
+      color: #6d28d9;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+    .guard-cell-info {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 150px;
+    }
+    .guard-main-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .icon-guard {
+      font-size: 16px;
+      color: #0050e5;
+    }
+    .icon-guard.unassigned {
+      color: #d97706;
+    }
+    .guard-name-text {
+      font-weight: 600;
+      color: #0f172a;
+    }
+    .guard-name-text.unassigned-text {
+      color: #d97706;
+      font-style: italic;
+    }
+    .headcount-badge {
+      font-size: 11px;
+      color: #64748b;
+    }
+    .headcount-badge .open-sub {
+      color: #d97706;
+      font-weight: 600;
+    }
+    .rate-cell-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      white-space: nowrap;
+    }
+    .rate-val {
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .rate-unit {
+      font-size: 11px;
+      font-weight: 500;
+      color: #64748b;
+    }
+    .rate-gross {
+      font-size: 11px;
+      color: #059669;
+      font-weight: 600;
+    }
+    .action-btn-group {
+      display: flex;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+    .btn-xs {
+      height: 28px;
+      padding: 0 9px;
+      font-size: 11.5px;
+      gap: 4px;
+    }
+    .btn-xs .material-symbols-outlined {
+      font-size: 14px;
+    }
+
     @media (max-width: 600px) {
       .metrics-grid {
         grid-template-columns: 1fr;
@@ -1560,6 +1937,8 @@ export class WorkforceAnalyticsComponent implements OnInit {
   analytics: any = null;
   staffMembers: any[] = [];
   liveDutyFeed: any[] = [];
+  upcomingShifts: any[] = [];
+  isLoadingUpcomingShifts = false;
 
   get currencySymbol(): string {
     return this.analytics?.currencySymbol || '';
@@ -1609,6 +1988,7 @@ export class WorkforceAnalyticsComponent implements OnInit {
     this.isLoading = true;
     this.loadJobRoles();
     this.loadLiveDuty();
+    this.loadUpcomingShifts();
     this.workforceService.getAnalytics().subscribe({
       next: (res: any) => {
         if (res.isSuccess) {
@@ -1620,6 +2000,104 @@ export class WorkforceAnalyticsComponent implements OnInit {
         this.loadMembers();
       }
     });
+  }
+
+  loadUpcomingShifts(): void {
+    this.isLoadingUpcomingShifts = true;
+    this.workforceService.getShifts().subscribe({
+      next: (res: any) => {
+        this.isLoadingUpcomingShifts = false;
+        const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
+        this.upcomingShifts = list
+          .filter((s: any) => !this.isShiftDone(s))
+          .sort((a: any, b: any) => new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime())
+          .slice(0, 5);
+      },
+      error: () => {
+        this.isLoadingUpcomingShifts = false;
+      }
+    });
+  }
+
+  isShiftDone(shift: any): boolean {
+    const status = (shift?.status || '').toLowerCase();
+    return status === 'completed' || status === 'done' || status === 'closed';
+  }
+
+  isOpenShift(shift: any): boolean {
+    const assigned = this.getAssignedCount(shift);
+    const req = this.getRequiredCount(shift);
+    if (assigned < req) return true;
+    return !shift?.assignedUserId || String(shift.assignedUserId).trim() === '' || (shift.status || '').toLowerCase() === 'open';
+  }
+
+  getAssignedCount(shift: any): number {
+    if (typeof shift?.assignedCount === 'number') return shift.assignedCount;
+    if (Array.isArray(shift?.assignments)) return shift.assignments.length;
+    return shift?.assignedUserId ? 1 : 0;
+  }
+
+  getRequiredCount(shift: any): number {
+    if (typeof shift?.requiredStaffCount === 'number' && shift.requiredStaffCount > 0) {
+      return Math.floor(shift.requiredStaffCount);
+    }
+    return 1;
+  }
+
+  getOpenSlots(shift: any): number {
+    if (typeof shift?.openSlotsRemaining === 'number') return shift.openSlotsRemaining;
+    const req = this.getRequiredCount(shift);
+    const assigned = this.getAssignedCount(shift);
+    return Math.max(0, req - assigned);
+  }
+
+  getDisplayStatus(shift: any): string {
+    if (this.isShiftDone(shift)) return 'Completed';
+    const st = (shift?.status || '').toLowerCase();
+    if (st === 'cancelled') return 'Cancelled';
+    if (st === 'inprogress' || st === 'active') return 'On Duty';
+    if (st === 'claimpending' || st === 'pendingclaim') return 'Claim Pending';
+    if (this.isOpenShift(shift)) return 'Open Shift';
+    if (shift?.isConfirmedByGuard || st === 'confirmed') return 'Accepted';
+    if (shift?.assignmentMode === 'Mandatory') return 'Mandatory';
+    return 'Scheduled';
+  }
+
+  getShiftStatusTagClass(shift: any): string {
+    const display = this.getDisplayStatus(shift);
+    switch (display) {
+      case 'On Duty': return 'status-tag-active';
+      case 'Accepted': return 'status-tag-accepted';
+      case 'Open Shift': return 'status-tag-open';
+      case 'Claim Pending': return 'status-tag-open';
+      default: return 'status-tag-scheduled';
+    }
+  }
+
+  getShiftStaffDisplay(shift: any): string {
+    if (shift.assignedGuardName && shift.assignedGuardName.trim()) {
+      return shift.assignedGuardName.trim();
+    }
+    if (Array.isArray(shift.assignments) && shift.assignments.length > 0) {
+      const names = shift.assignments.map((a: any) => a.fullName || a.userName || a.userEmail).filter(Boolean);
+      if (names.length > 0) return names.join(', ');
+    }
+    if (shift.assignedUserName && shift.assignedUserName.trim()) {
+      return shift.assignedUserName.trim();
+    }
+    return 'Unassigned / Open Slot';
+  }
+
+  getShiftDurationHours(shift: any): string {
+    if (shift.plannedDurationHours) return `${shift.plannedDurationHours}h`;
+    if (shift.startsAtUtc && shift.endsAtUtc) {
+      const ms = new Date(shift.endsAtUtc).getTime() - new Date(shift.startsAtUtc).getTime();
+      if (ms > 0) {
+        const hrs = Math.round((ms / (1000 * 60 * 60)) * 10) / 10;
+        return `${hrs}h`;
+      }
+    }
+    return '';
   }
 
   loadLiveDuty(): void {
