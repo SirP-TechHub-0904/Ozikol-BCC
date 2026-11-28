@@ -415,21 +415,11 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
                     <a
                       [routerLink]="['/workforce/console/shifts', shift.id, 'report']"
                       class="action-btn btn-report"
-                      title="View Shift Duty & Attendance Report"
+                      title="View Shift Details & Inspection"
                     >
-                      <span class="material-symbols-outlined">assignment</span>
-                      <span>Report</span>
+                      <span class="material-symbols-outlined">visibility</span>
+                      <span>Details</span>
                     </a>
-
-                    <button
-                      *ngIf="!isShiftDone(shift)"
-                      type="button"
-                      class="action-btn btn-delete"
-                      (click)="confirmDelete(shift)"
-                      title="Delete Shift"
-                    >
-                      <span class="material-symbols-outlined">delete</span>
-                    </button>
                   </div>
                 </td>
               </tr>
