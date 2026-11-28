@@ -669,47 +669,56 @@ export interface ShiftAssignmentItem {
               </div>
 
               <!-- Assigned Multi-Staff Roster Table -->
-              <div class="assigned-roster-list mb-3" *ngIf="assignedStaffList.length > 0">
-                <label class="form-label font-weight-bold mb-2">Assigned Shift Personnel ({{ assignedStaffList.length }})</label>
-                <div class="table-responsive">
-                  <table class="table table-bordered align-middle mb-0" style="font-size: 13px;">
-                    <thead class="bg-light">
+              <div class="assigned-roster-card mb-3" *ngIf="assignedStaffList.length > 0">
+                <div class="roster-card-header">
+                  <div class="roster-header-left">
+                    <span class="material-symbols-outlined text-blue" style="font-size: 18px;">badge</span>
+                    <span class="roster-header-title">Assigned Shift Personnel</span>
+                    <span class="roster-count-badge">{{ assignedStaffList.length }} / {{ headcount }} Allocated</span>
+                  </div>
+                  <span class="roster-header-hint">Configure duty post, rank, or custom pay rate override</span>
+                </div>
+
+                <div class="roster-table-responsive">
+                  <table class="roster-table">
+                    <thead>
                       <tr>
-                        <th style="width: 25%;">Staff Member</th>
-                        <th style="width: 23%;">Duty Post / Station</th>
-                        <th style="width: 21%;">Role / Rank</th>
-                        <th style="width: 17%;">Rate ({{ currencySymbol }}/hr)</th>
-                        <th style="width: 7%; text-align: center;">Lead</th>
-                        <th style="width: 7%; text-align: center;">Action</th>
+                        <th style="width: 26%;">Staff Member</th>
+                        <th style="width: 25%;">Duty Post / Station</th>
+                        <th style="width: 22%;">Role / Rank</th>
+                        <th style="width: 15%;">Rate ({{ currencySymbol }}/hr)</th>
+                        <th style="width: 6%; text-align: center;">Lead</th>
+                        <th style="width: 6%; text-align: center;">Action</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr *ngFor="let a of assignedStaffList; let i = index">
+                      <tr *ngFor="let a of assignedStaffList; let i = index" [class.lead-row]="a.isLeadOfficer">
                         <td>
-                          <div class="d-flex align-items-center gap-2">
-                            <div class="staff-avatar-circle" style="width: 28px; height: 28px; border-radius: 50%; background: #0050e5; color: white; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold;">
+                          <div class="staff-identity-cell">
+                            <div class="roster-avatar">
                               {{ a.staffFullName ? a.staffFullName.charAt(0) : 'S' }}
                             </div>
-                            <div>
-                              <strong>{{ a.staffFullName }}</strong>
-                              <div *ngIf="a.isLeadOfficer">
-                                <span class="badge badge-primary" style="font-size: 10px;">Lead Officer</span>
-                              </div>
+                            <div class="staff-meta">
+                              <span class="staff-name-text">{{ a.staffFullName }}</span>
+                              <span class="lead-badge-pill" *ngIf="a.isLeadOfficer">
+                                <span class="material-symbols-outlined">star</span>
+                                Lead Officer
+                              </span>
                             </div>
                           </div>
                         </td>
                         <td>
                           <input
                             type="text"
-                            class="form-control form-control-sm"
+                            class="roster-input"
                             [(ngModel)]="a.dutyPosition"
                             [name]="'dutyPosition_' + i"
-                            placeholder="e.g. North Gate, Main Pitch"
+                            placeholder="e.g. North Gate"
                           />
                         </td>
                         <td>
                           <select
-                            class="form-control form-control-sm"
+                            class="roster-select"
                             [(ngModel)]="a.dutyRole"
                             [name]="'dutyRole_' + i"
                           >
@@ -726,7 +735,7 @@ export interface ShiftAssignmentItem {
                           <input
                             type="number"
                             step="0.25"
-                            class="form-control form-control-sm"
+                            class="roster-input text-right font-mono"
                             [(ngModel)]="a.hourlyPayRateOverride"
                             [name]="'hourlyPayRateOverride_' + i"
                             [placeholder]="((a.profileHourlyRate || hourlyPayRate || 15) | number:'1.2-2') || '15.00'"
@@ -736,13 +745,12 @@ export interface ShiftAssignmentItem {
                         <td style="text-align: center;">
                           <button
                             type="button"
-                            class="btn btn-sm"
-                            [ngClass]="a.isLeadOfficer ? 'btn-primary' : 'btn-outline-secondary'"
+                            class="btn-lead-toggle"
+                            [class.is-lead]="a.isLeadOfficer"
                             (click)="toggleLeadOfficer(i)"
-                            [title]="a.isLeadOfficer ? 'Primary Lead Officer' : 'Click to make Lead Officer'"
-                            style="padding: 2px 6px;"
+                            [title]="a.isLeadOfficer ? 'Designated Lead Officer' : 'Click to make Lead Officer'"
                           >
-                            <span class="material-symbols-outlined" style="font-size: 15px;">
+                            <span class="material-symbols-outlined">
                               {{ a.isLeadOfficer ? 'star' : 'star_outline' }}
                             </span>
                           </button>
@@ -750,12 +758,11 @@ export interface ShiftAssignmentItem {
                         <td style="text-align: center;">
                           <button
                             type="button"
-                            class="btn btn-sm btn-outline-danger"
+                            class="btn-remove-roster"
                             (click)="removeStaffFromShift(i)"
-                            title="Remove staff member"
-                            style="padding: 2px 6px;"
+                            title="Remove staff member from shift"
                           >
-                            <span class="material-symbols-outlined" style="font-size: 15px;">close</span>
+                            <span class="material-symbols-outlined">close</span>
                           </button>
                         </td>
                       </tr>
@@ -1019,6 +1026,198 @@ export interface ShiftAssignmentItem {
     .rate-hint {
       font-size: 10px;
       color: #64748b;
+    }
+
+    /* Assigned Shift Personnel Card & Table */
+    .assigned-roster-card {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+      margin-top: 10px;
+    }
+    .roster-card-header {
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 9px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .roster-header-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .roster-header-title {
+      font-size: 12px;
+      font-weight: 700;
+      color: #0f172a;
+      letter-spacing: -0.01em;
+    }
+    .roster-count-badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 9999px;
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+    }
+    .roster-header-hint {
+      font-size: 10.5px;
+      color: #64748b;
+    }
+    .roster-table-responsive {
+      width: 100%;
+      overflow-x: auto;
+    }
+    .roster-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+      text-align: left;
+    }
+    .roster-table thead th {
+      background: #fafbfc;
+      padding: 8px 10px;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #475569;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      border-bottom: 1px solid #e2e8f0;
+      border-top: none;
+      white-space: nowrap;
+    }
+    .roster-table tbody td {
+      padding: 7px 10px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+      color: #1e293b;
+    }
+    .roster-table tbody tr:hover {
+      background: #fbfcfe;
+    }
+    .roster-table tbody tr.lead-row {
+      background: #fafcff;
+    }
+    .staff-identity-cell {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .roster-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #0050e5;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .staff-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .staff-name-text {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+    }
+    .lead-badge-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 9px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 4px;
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+      width: fit-content;
+    }
+    .lead-badge-pill .material-symbols-outlined {
+      font-size: 11px;
+    }
+    .roster-input, .roster-select {
+      width: 100%;
+      height: 31px;
+      padding: 0 8px;
+      font-size: 11px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #0f172a;
+      outline: none;
+      box-sizing: border-box;
+      transition: all 0.15s ease;
+    }
+    .roster-input:focus, .roster-select:focus {
+      border-color: #0050e5;
+      box-shadow: 0 0 0 2px rgba(0, 80, 229, 0.1);
+    }
+    .font-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .btn-lead-toggle {
+      width: 27px;
+      height: 27px;
+      border-radius: 6px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      color: #94a3b8;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: all 0.15s ease;
+    }
+    .btn-lead-toggle:hover {
+      color: #0050e5;
+      border-color: #93c5fd;
+      background: #eff6ff;
+    }
+    .btn-lead-toggle.is-lead {
+      background: #eff6ff;
+      color: #0050e5;
+      border-color: #60a5fa;
+    }
+    .btn-lead-toggle .material-symbols-outlined {
+      font-size: 15px;
+    }
+    .btn-remove-roster {
+      width: 27px;
+      height: 27px;
+      border-radius: 6px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      color: #94a3b8;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      padding: 0;
+      transition: all 0.15s ease;
+    }
+    .btn-remove-roster:hover {
+      color: #dc2626;
+      border-color: #fca5a5;
+      background: #fef2f2;
+    }
+    .btn-remove-roster .material-symbols-outlined {
+      font-size: 15px;
     }
 
     .breadcrumb {
