@@ -250,8 +250,8 @@ import { ToastService } from '../../../core/services/toast.service';
                 <!-- 5. Shifts & Punctuality -->
                 <td>
                   <div class="perf-cell">
-                    <strong class="shifts-count">{{ m.completedShiftsCount || 0 }} completed</strong>
-                    <span class="punct-text">Punctuality: {{ (m.completedShiftsCount || 0) > 0 ? ((m.punctualityPercent ?? 0) + '%') : '— (No Duty)' }}</span>
+                    <strong class="shifts-count">{{ (m.totalShiftsCompleted ?? m.completedShiftsCount) || 0 }} completed</strong>
+                    <span class="punct-text">Punctuality: {{ (m.totalShiftsCompleted ?? m.completedShiftsCount ?? 0) > 0 ? (((m.punctualityScorePercent ?? m.punctualityPercent ?? 0) | number:'1.0-0') + '%') : '— (No Duty)' }}</span>
                   </div>
                 </td>
 
@@ -976,9 +976,9 @@ export class WorkforceStaffManagerComponent implements OnInit {
   }
 
   get averagePunctuality(): number {
-    const withShifts = this.members.filter(m => (m.completedShiftsCount || 0) > 0);
+    const withShifts = this.members.filter(m => (m.totalShiftsCompleted ?? m.completedShiftsCount ?? 0) > 0);
     if (withShifts.length === 0) return 0;
-    const sum = withShifts.reduce((acc, m) => acc + (m.punctualityPercent || 0), 0);
+    const sum = withShifts.reduce((acc, m) => acc + (m.punctualityScorePercent ?? m.punctualityPercent ?? 0), 0);
     return Math.round(sum / withShifts.length);
   }
 
