@@ -2979,15 +2979,15 @@ export class WorkforceShiftEditComponent implements OnInit {
         this.dutyNotes = s.notes || '';
 
         if (s.startsAtUtc) {
-          const st = new Date(s.startsAtUtc);
+          const st = this.parseUtcDate(s.startsAtUtc);
           this.singleStartDateTime = this.formatDateTimeLocal(st);
         }
         if (s.endsAtUtc) {
-          const et = new Date(s.endsAtUtc);
+          const et = this.parseUtcDate(s.endsAtUtc);
           this.singleEndDateTime = this.formatDateTimeLocal(et);
         }
         if (s.acceptanceDeadlineUtc) {
-          const ad = new Date(s.acceptanceDeadlineUtc);
+          const ad = this.parseUtcDate(s.acceptanceDeadlineUtc);
           this.acceptanceDeadlineLocal = this.formatDateTimeLocal(ad);
         }
 
@@ -3219,6 +3219,14 @@ export class WorkforceShiftEditComponent implements OnInit {
         this.toast.error(err?.error?.message || 'Failed to generate schedule.');
       }
     });
+  }
+
+  private parseUtcDate(dateStr: string): Date {
+    if (!dateStr) return new Date();
+    const trimmed = dateStr.trim();
+    const isIsoWithoutTz = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed);
+    const normalized = isIsoWithoutTz ? (trimmed + 'Z') : trimmed;
+    return new Date(normalized);
   }
 
   private formatDate(d: Date): string {
