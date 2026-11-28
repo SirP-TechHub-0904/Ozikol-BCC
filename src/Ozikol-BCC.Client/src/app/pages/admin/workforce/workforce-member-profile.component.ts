@@ -74,7 +74,7 @@ interface StaffMemberDetail {
             <span class="current">{{ member?.fullName || 'Staff Member Profile' }}</span>
           </div>
           <div class="title-row">
-            <h1>{{ member?.fullName || 'Staff Member Profile' }}</h1>
+            <h1>Staff Member Profile</h1>
             <span class="badge-suite">Suite: Workforce &amp; Shifts</span>
           </div>
           <p class="subtitle">Manage personal identity, employment contract, availability schedule, compliance documents, onboarding responses, and shift history.</p>
