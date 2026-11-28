@@ -3095,7 +3095,7 @@ export class WorkforceShiftEditComponent implements OnInit {
     if (this.isEditMode && this.shiftId) {
       const payload = {
         clientSiteId: this.selectedSiteId,
-        requiredStaffCount: this.requiredStaffCount,
+        requiredStaffCount: Math.max(1, Number(this.requiredStaffCount) || 1),
         assignedUserId: this.assignedUserId || null,
         assignedUserName: this.assignedStaffName || null,
         assignments: assignmentsPayload,
@@ -3136,7 +3136,7 @@ export class WorkforceShiftEditComponent implements OnInit {
     if (this.schedulePattern === 'Single') {
       const singlePayload = {
         clientSiteId: this.selectedSiteId,
-        requiredStaffCount: this.requiredStaffCount,
+        requiredStaffCount: Math.max(1, Number(this.requiredStaffCount) || 1),
         assignedUserId: this.assignedUserId || null,
         assignedUserName: this.assignedStaffName || null,
         assignments: assignmentsPayload,
@@ -3177,7 +3177,7 @@ export class WorkforceShiftEditComponent implements OnInit {
 
     const batchPayload = {
       clientSiteId: this.selectedSiteId,
-      requiredStaffCount: this.requiredStaffCount,
+      requiredStaffCount: Math.max(1, Number(this.requiredStaffCount) || 1),
       assignedUserId: this.assignedUserId || null,
       assignedUserName: this.assignedStaffName || null,
       assignments: assignmentsPayload,
