@@ -90,7 +90,12 @@ interface SiteStaffRosterItem {
       <div *ngIf="!isLoading">
         <!-- 2. KPI Summary Cards (4 Cards) -->
         <div class="metrics-grid">
-          <div class="kpi-card blue">
+          <div
+            class="kpi-card blue clickable-card"
+            [class.active-card]="activeKpiFilter === 'all'"
+            (click)="filterByCard('all')"
+            title="Click to view all venue shifts"
+          >
             <div class="kpi-icon-box">
               <span class="material-symbols-outlined">calendar_month</span>
             </div>
@@ -98,10 +103,15 @@ interface SiteStaffRosterItem {
               <span class="kpi-value">{{ totalShiftsCount }}</span>
               <span class="kpi-label">Total Venue Shifts</span>
             </div>
-            <div class="kpi-sub">{{ completedShiftsCount }} completed &bull; {{ scheduledShiftsCount }} scheduled</div>
+            <div class="kpi-sub">{{ completedShiftsCount }} completed &bull; {{ scheduledShiftsCount }} scheduled / open</div>
           </div>
 
-          <div class="kpi-card emerald">
+          <div
+            class="kpi-card emerald clickable-card"
+            [class.active-card]="activeKpiFilter === 'completed'"
+            (click)="filterByCard('completed')"
+            title="Click to filter completed duty shifts"
+          >
             <div class="kpi-icon-box">
               <span class="material-symbols-outlined">schedule</span>
             </div>
@@ -112,7 +122,12 @@ interface SiteStaffRosterItem {
             <div class="kpi-sub">Across all completed shifts at this venue</div>
           </div>
 
-          <div class="kpi-card purple">
+          <div
+            class="kpi-card purple clickable-card"
+            [class.active-card]="activeKpiFilter === 'roster'"
+            (click)="filterByCard('roster')"
+            title="Click to view deployed staff roster"
+          >
             <div class="kpi-icon-box">
               <span class="material-symbols-outlined">badge</span>
             </div>
@@ -123,7 +138,12 @@ interface SiteStaffRosterItem {
             <div class="kpi-sub">{{ activeShiftsCount }} officers currently on duty</div>
           </div>
 
-          <div class="kpi-card amber">
+          <div
+            class="kpi-card amber clickable-card"
+            [class.active-card]="activeKpiFilter === 'fines'"
+            (click)="filterByCard('fines')"
+            title="Click to filter shifts with attached fines"
+          >
             <div class="kpi-icon-box">
               <span class="material-symbols-outlined">gavel</span>
             </div>
@@ -326,7 +346,9 @@ interface SiteStaffRosterItem {
         <div class="duty-cards-grid" *ngIf="viewMode === 'cards'">
           <div class="duty-card" *ngFor="let s of filteredShifts">
             <div class="duty-card-top">
-              <span class="code-badge">{{ s.shiftCode }}</span>
+              <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" style="text-decoration: none;">
+                <span class="code-badge">{{ s.shiftCode }}</span>
+              </a>
               <span class="status-pill" [ngClass]="getStatusClass(s)">{{ s.status }}</span>
             </div>
 
@@ -335,7 +357,9 @@ interface SiteStaffRosterItem {
                 {{ getInitials(s.assignedUserName || 'Staff Member') }}
               </div>
               <div>
-                <h4 class="duty-staff-name">{{ s.assignedUserName || 'Open Shift (Unassigned)' }}</h4>
+                <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" class="duty-staff-name-link">
+                  <h4 class="duty-staff-name">{{ s.assignedUserName || 'Open Shift (Unassigned)' }}</h4>
+                </a>
                 <span class="duty-staff-role">{{ s.postName }} &bull; {{ s.assignedCount || (s.assignedUserId ? 1 : 0) }}/{{ s.requiredStaffCount || 1 }} personnel</span>
               </div>
             </div>
@@ -754,6 +778,38 @@ interface SiteStaffRosterItem {
       overflow: hidden;
     }
 
+    .kpi-card.clickable-card {
+      cursor: pointer;
+      user-select: none;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+
+    .kpi-card.clickable-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+      border-color: #cbd5e1;
+    }
+
+    .kpi-card.clickable-card.active-card {
+      box-shadow: 0 0 0 2px #0050e5, 0 8px 20px rgba(0, 80, 229, 0.15);
+      border-color: #0050e5;
+    }
+
+    .kpi-card.clickable-card.active-card.emerald {
+      box-shadow: 0 0 0 2px #10b981, 0 8px 20px rgba(16, 185, 129, 0.15);
+      border-color: #10b981;
+    }
+
+    .kpi-card.clickable-card.active-card.purple {
+      box-shadow: 0 0 0 2px #8b5cf6, 0 8px 20px rgba(139, 92, 246, 0.15);
+      border-color: #8b5cf6;
+    }
+
+    .kpi-card.clickable-card.active-card.amber {
+      box-shadow: 0 0 0 2px #f59e0b, 0 8px 20px rgba(245, 158, 11, 0.15);
+      border-color: #f59e0b;
+    }
+
     .kpi-card::before {
       content: '';
       position: absolute;
@@ -1152,6 +1208,16 @@ interface SiteStaffRosterItem {
       font-weight: 700;
       color: #0f172a;
       margin: 0;
+      transition: color 0.15s ease;
+    }
+
+    .duty-staff-name-link {
+      text-decoration: none;
+      color: inherit;
+    }
+
+    .duty-staff-name-link:hover .duty-staff-name {
+      color: #0050e5;
     }
 
     .duty-staff-role {
@@ -1485,6 +1551,9 @@ export class WorkforceSiteActivityComponent implements OnInit {
   staffRoster: SiteStaffRosterItem[] = [];
 
   // Summary Metrics
+  // Active Interactive KPI Filter
+  activeKpiFilter: 'all' | 'completed' | 'roster' | 'fines' | null = null;
+
   totalShiftsCount = 0;
   activeShiftsCount = 0;
   completedShiftsCount = 0;
@@ -1535,6 +1604,12 @@ export class WorkforceSiteActivityComponent implements OnInit {
         this.activeShiftsCount = data.activeShiftsCount || 0;
         this.completedShiftsCount = data.completedShiftsCount || 0;
         this.scheduledShiftsCount = data.scheduledShiftsCount || 0;
+        if (this.scheduledShiftsCount === 0 && this.allShifts.length > 0) {
+          const nonCompleted = this.allShifts.filter((s: any) => s.status !== 'Completed' && s.status !== 'Cancelled').length;
+          if (nonCompleted > 0) {
+            this.scheduledShiftsCount = nonCompleted;
+          }
+        }
         this.totalHoursLogged = data.totalHoursLogged || 0;
         this.totalFinesAmount = data.totalFinesAmount || 0;
         this.uniqueStaffCount = data.uniqueStaffCount || 0;
@@ -1545,6 +1620,40 @@ export class WorkforceSiteActivityComponent implements OnInit {
         this.toast.error(err?.error?.message || 'Failed to load venue duty history.');
       }
     });
+  }
+
+  filterByCard(type: 'all' | 'completed' | 'roster' | 'fines'): void {
+    if (this.activeKpiFilter === type) {
+      // Toggle off
+      this.activeKpiFilter = null;
+      this.statusFilter = 'all';
+      if (this.viewMode === 'roster') {
+        this.viewMode = 'table';
+      }
+      return;
+    }
+
+    this.activeKpiFilter = type;
+    if (type === 'all') {
+      this.statusFilter = 'all';
+      this.dateFilter = 'all';
+      this.searchQuery = '';
+      if (this.viewMode === 'roster') {
+        this.viewMode = 'table';
+      }
+    } else if (type === 'completed') {
+      this.statusFilter = 'Completed';
+      if (this.viewMode === 'roster') {
+        this.viewMode = 'table';
+      }
+    } else if (type === 'roster') {
+      this.viewMode = 'roster';
+    } else if (type === 'fines') {
+      this.statusFilter = 'Flagged';
+      if (this.viewMode === 'roster') {
+        this.viewMode = 'table';
+      }
+    }
   }
 
   get filteredShifts(): any[] {
@@ -1628,7 +1737,15 @@ export class WorkforceSiteActivityComponent implements OnInit {
   }
 
   onFilterChange(): void {
-    // Triggers getter recalculation
+    if (this.statusFilter === 'all') {
+      this.activeKpiFilter = null;
+    } else if (this.statusFilter === 'Completed') {
+      this.activeKpiFilter = 'completed';
+    } else if (this.statusFilter === 'Flagged') {
+      this.activeKpiFilter = 'fines';
+    } else {
+      this.activeKpiFilter = null;
+    }
   }
 
   getStatusClass(s: any): string {

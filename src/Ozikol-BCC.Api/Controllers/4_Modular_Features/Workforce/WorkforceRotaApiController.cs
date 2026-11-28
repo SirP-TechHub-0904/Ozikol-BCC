@@ -740,7 +740,7 @@ namespace Ozikol_BCC.Api.Controllers
                 TotalShiftsCount = shifts.Count,
                 ActiveShiftsCount = shifts.Count(s => s.Status == "InProgress"),
                 CompletedShiftsCount = shifts.Count(s => s.Status == "Completed"),
-                ScheduledShiftsCount = shifts.Count(s => s.Status == "Scheduled" || s.Status == "Confirmed"),
+                ScheduledShiftsCount = shifts.Count(s => s.Status == "Scheduled" || s.Status == "Confirmed" || s.Status == "Open"),
                 TotalHoursLogged = shifts.Sum(s => s.ActualDurationHours ?? (s.Status == "Completed" ? s.PlannedDurationHours : 0m)),
                 TotalFinesAmount = shifts.Where(s => s.FineAttached).Sum(s => s.FineAmount ?? 0m),
                 UniqueStaffCount = roster.Count,
