@@ -1258,7 +1258,7 @@ export class WorkforceDutyDetailComponent implements OnInit {
     private router: Router,
     private workforceService: WorkforceService,
     private toast: ToastService
-  ) {}
+  ) { }
 
   ngOnInit(): void {
     this.workforceService.getTenantCurrency().subscribe({
@@ -1267,7 +1267,7 @@ export class WorkforceDutyDetailComponent implements OnInit {
           this.currencySymbol = res.data.currencySymbol;
         }
       },
-      error: () => {}
+      error: () => { }
     });
 
     this.route.params.subscribe((params) => {
@@ -1399,7 +1399,7 @@ export class WorkforceDutyDetailComponent implements OnInit {
     if (!this.shift) return;
     const code = this.shift.shiftCode || 'this shift';
     const input = prompt(`PERMANENT DECOMMISSION WARNING:\nAre you sure you want to delete and decommission shift ${code}?\n\nThis will release all allocated staff members.\nType "${code}" below to confirm:`);
-    
+
     if (input !== code) {
       if (input !== null) {
         this.toast.warning('Shift code did not match. Decommission cancelled.');

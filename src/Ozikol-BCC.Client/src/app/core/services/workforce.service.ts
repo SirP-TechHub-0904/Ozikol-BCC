@@ -19,6 +19,8 @@ export interface ClientSite {
   siteAssignmentInstructions?: string;
   requiredSiaLicenceType?: string;
   activeShiftsCount: number;
+  totalShiftsCount?: number;
+  isActive?: boolean;
   clientOrganizationId?: string;
   clientOrganizationName?: string;
 }
@@ -198,8 +200,8 @@ export class WorkforceService {
   constructor(private readonly apiService: ApiService) {}
 
   // --- SITES ---
-  getSites(): Observable<any> {
-    return this.apiService.get<any>('workforce/sites');
+  getSites(includeArchived = false): Observable<any> {
+    return this.apiService.get<any>(`workforce/sites${includeArchived ? '?includeArchived=true' : ''}`);
   }
 
   getSiteById(id: string): Observable<any> {
@@ -208,6 +210,14 @@ export class WorkforceService {
 
   getSiteActivity(siteId: string): Observable<any> {
     return this.apiService.get<any>(`workforce/sites/${siteId}/activity`);
+  }
+
+  archiveSite(siteId: string, archive = true): Observable<any> {
+    return this.apiService.post<any>(`workforce/sites/${siteId}/archive?archive=${archive}`, {});
+  }
+
+  deleteSite(siteId: string): Observable<any> {
+    return this.apiService.delete<any>(`workforce/sites/${siteId}`);
   }
 
   getShiftReport(shiftId: string): Observable<any> {

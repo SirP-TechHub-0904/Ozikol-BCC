@@ -674,7 +674,7 @@ export interface ShiftAssignmentItem {
                   <div class="roster-header-left">
                     <span class="material-symbols-outlined text-blue" style="font-size: 18px;">badge</span>
                     <span class="roster-header-title">Assigned Shift Personnel</span>
-                    <span class="roster-count-badge">{{ assignedStaffList.length }} / {{ headcount }} Allocated</span>
+                    <span class="roster-count-badge">{{ assignedStaffList.length }} / {{ requiredStaffCount }} Allocated</span>
                   </div>
                   <span class="roster-header-hint">Configure duty post, rank, or custom pay rate override</span>
                 </div>

@@ -513,14 +513,24 @@ namespace Ozikol_BCC.Api.Controllers
         // =========================================================================
 
         /// <summary>
-        /// Retrieves the list of active client operating sites with geofence profiles and post assignment instructions.
+        /// Retrieves the list of client operating sites with geofence profiles and post assignment instructions.
+        /// Supports optional inclusion of archived sites.
         /// </summary>
+        /// <param name="includeArchived">When true, returns both active and archived client sites.</param>
+        /// <param name="ct">Cancellation token.</param>
         [HttpGet("sites")]
-        public async Task<ActionResult<ApiResponse<List<ClientSiteDto>>>> GetSites(CancellationToken ct)
+        public async Task<ActionResult<ApiResponse<List<ClientSiteDto>>>> GetSites([FromQuery] bool includeArchived = false, CancellationToken ct = default)
         {
-            var sites = await _db.BcpClientSites
+            var query = _db.BcpClientSites
                 .AsNoTracking()
-                .Where(s => s.TenantKey == CurrentTenantKey && s.IsActive)
+                .Where(s => s.TenantKey == CurrentTenantKey);
+
+            if (!includeArchived)
+            {
+                query = query.Where(s => s.IsActive);
+            }
+
+            var sites = await query
                 .OrderByDescending(s => s.CreatedUtc)
                 .ThenBy(s => s.SiteName)
                 .Select(s => new ClientSiteDto
@@ -540,6 +550,8 @@ namespace Ozikol_BCC.Api.Controllers
                     SiteAssignmentInstructions = s.SiteAssignmentInstructions,
                     RequiredSiaLicenceType = s.RequiredSiaLicenceType,
                     ActiveShiftsCount = s.Shifts.Count(sh => sh.Status == "Scheduled" || sh.Status == "InProgress"),
+                    TotalShiftsCount = s.Shifts.Count(),
+                    IsActive = s.IsActive,
                     ClientOrganizationId = s.ClientOrganizationId,
                     ClientOrganizationName = s.ClientOrganizationName
                 })
@@ -556,7 +568,7 @@ namespace Ozikol_BCC.Api.Controllers
         {
             var s = await _db.BcpClientSites
                 .AsNoTracking()
-                .Where(s => s.TenantKey == CurrentTenantKey && s.Id == id && s.IsActive)
+                .Where(s => s.TenantKey == CurrentTenantKey && s.Id == id)
                 .Select(s => new ClientSiteDto
                 {
                     Id = s.Id,
@@ -574,6 +586,8 @@ namespace Ozikol_BCC.Api.Controllers
                     SiteAssignmentInstructions = s.SiteAssignmentInstructions,
                     RequiredSiaLicenceType = s.RequiredSiaLicenceType,
                     ActiveShiftsCount = s.Shifts.Count(sh => sh.Status == "Scheduled" || sh.Status == "InProgress"),
+                    TotalShiftsCount = s.Shifts.Count(),
+                    IsActive = s.IsActive,
                     ClientOrganizationId = s.ClientOrganizationId,
                     ClientOrganizationName = s.ClientOrganizationName
                 })
@@ -947,6 +961,62 @@ namespace Ozikol_BCC.Api.Controllers
 
             await _db.SaveChangesAsync(ct);
             return Ok(ApiResponse<Guid>.SuccessResponse(site.Id, "Client site saved successfully."));
+        }
+
+        /// <summary>
+        /// Archives or reactivates a client operating site, controlling its visibility in shift scheduling.
+        /// </summary>
+        /// <param name="id">Unique identifier of the client site.</param>
+        /// <param name="archive">True to archive (deactivate) the site; false to unarchive (reactivate).</param>
+        /// <param name="ct">Cancellation token.</param>
+        /// <returns>API response confirming the site's new active status.</returns>
+        [HttpPost("sites/{id:guid}/archive")]
+        public async Task<ActionResult<ApiResponse<bool>>> ArchiveSite(Guid id, [FromQuery] bool archive = true, CancellationToken ct = default)
+        {
+            var site = await _db.BcpClientSites.FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
+            if (site == null)
+            {
+                return NotFound(ApiResponse<bool>.FailureResponse("Client site not found.", errorCode: "ERR-2004"));
+            }
+
+            site.IsActive = !archive;
+            site.UpdatedUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+
+            string msg = archive
+                ? $"Site '{site.SiteName}' has been archived and hidden from active rota scheduling."
+                : $"Site '{site.SiteName}' has been restored to active scheduling.";
+            return Ok(ApiResponse<bool>.SuccessResponse(!archive, msg));
+        }
+
+        /// <summary>
+        /// Permanently deletes a client site only if it has zero associated shift records.
+        /// If shifts exist, deletion is rejected and archiving is suggested to safeguard audit trails.
+        /// </summary>
+        /// <param name="id">Unique identifier of the client site.</param>
+        /// <param name="ct">Cancellation token.</param>
+        /// <returns>API response confirming permanent deletion.</returns>
+        [HttpDelete("sites/{id:guid}")]
+        public async Task<ActionResult<ApiResponse<bool>>> DeleteSite(Guid id, CancellationToken ct = default)
+        {
+            var site = await _db.BcpClientSites.FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
+            if (site == null)
+            {
+                return NotFound(ApiResponse<bool>.FailureResponse("Client site not found.", errorCode: "ERR-2004"));
+            }
+
+            int shiftCount = await _db.BcpShifts.CountAsync(s => s.ClientSiteId == id && s.TenantKey == CurrentTenantKey, ct);
+            if (shiftCount > 0)
+            {
+                return BadRequest(ApiResponse<bool>.FailureResponse(
+                    $"Cannot delete '{site.SiteName}' because it has {shiftCount} recorded shift(s). You can archive the site instead to preserve duty records while removing it from active scheduling.",
+                    errorCode: "ERR-2005"));
+            }
+
+            _db.BcpClientSites.Remove(site);
+            await _db.SaveChangesAsync(ct);
+
+            return Ok(ApiResponse<bool>.SuccessResponse(true, $"Site '{site.SiteName}' was permanently deleted."));
         }
 
         // =========================================================================
@@ -6275,6 +6345,8 @@ namespace Ozikol_BCC.Api.Controllers
         public string? SiteAssignmentInstructions { get; set; }
         public string? RequiredSiaLicenceType { get; set; }
         public int ActiveShiftsCount { get; set; }
+        public int TotalShiftsCount { get; set; }
+        public bool IsActive { get; set; } = true;
         public Guid? ClientOrganizationId { get; set; }
         public string? ClientOrganizationName { get; set; }
     }
