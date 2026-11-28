@@ -93,7 +93,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">schedule</span>
           </div>
           <div class="kpi-info">
-            <span class="kpi-val">{{ averagePunctuality }}%</span>
+            <span class="kpi-val">{{ averagePunctuality > 0 ? averagePunctuality + '%' : '—' }}</span>
             <span class="kpi-lbl">Avg Punctuality Score</span>
           </div>
         </div>
@@ -251,7 +251,7 @@ import { ToastService } from '../../../core/services/toast.service';
                 <td>
                   <div class="perf-cell">
                     <strong class="shifts-count">{{ m.completedShiftsCount || 0 }} completed</strong>
-                    <span class="punct-text">Punctuality: {{ m.punctualityPercent ?? 100 }}%</span>
+                    <span class="punct-text">Punctuality: {{ (m.completedShiftsCount || 0) > 0 ? ((m.punctualityPercent ?? 0) + '%') : '—' }}</span>
                   </div>
                 </td>
 
@@ -976,9 +976,10 @@ export class WorkforceStaffManagerComponent implements OnInit {
   }
 
   get averagePunctuality(): number {
-    if (this.members.length === 0) return 100;
-    const sum = this.members.reduce((acc, m) => acc + (m.punctualityPercent ?? 100), 0);
-    return Math.round(sum / this.members.length);
+    const withShifts = this.members.filter(m => (m.completedShiftsCount || 0) > 0);
+    if (withShifts.length === 0) return 0;
+    const sum = withShifts.reduce((acc, m) => acc + (m.punctualityPercent || 0), 0);
+    return Math.round(sum / withShifts.length);
   }
 
   isAvailable(m: any): boolean {

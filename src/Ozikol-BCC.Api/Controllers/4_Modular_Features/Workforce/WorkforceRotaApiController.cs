@@ -861,7 +861,7 @@ namespace Ozikol_BCC.Api.Controllers
             var totalHours = shifts.Sum(s => s.ActualDurationHours ?? (s.Status == "Completed" ? s.PlannedDurationHours : 0m));
             var totalFines = shifts.Where(s => s.FineAttached).Sum(s => s.FineAmount ?? 0m);
             var lateCount = shifts.Count(s => s.LateArrivalMinutes > 0);
-            var punctualityScore = shifts.Count > 0 ? Math.Round(((shifts.Count - lateCount) / (decimal)shifts.Count) * 100, 1) : 100m;
+            var punctualityScore = shifts.Count > 0 ? Math.Round(((shifts.Count - lateCount) / (decimal)shifts.Count) * 100, 1) : 0m;
 
             var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
             var fullName = user != null ? $"{user.FirstName} {user.LastName}".Trim() : (shifts.FirstOrDefault()?.AssignedUserName ?? "Staff Member");
@@ -875,7 +875,7 @@ namespace Ozikol_BCC.Api.Controllers
                 TotalShiftsCount = shifts.Count,
                 CompletedShiftsCount = completedShifts.Count,
                 TotalHoursWorked = totalHours,
-                PunctualityScorePercent = profile != null ? profile.PunctualityScorePercent : punctualityScore,
+                PunctualityScorePercent = (profile != null && profile.TotalShiftsCompleted > 0) ? profile.PunctualityScorePercent : (shifts.Count > 0 ? punctualityScore : 0m),
                 TotalFinesCount = shifts.Count(s => s.FineAttached),
                 TotalFinesAmount = totalFines,
                 Shifts = shifts
@@ -3248,7 +3248,7 @@ namespace Ozikol_BCC.Api.Controllers
                     CreatedUtc = DateTime.UtcNow,
                     AverageRating = 0m,
                     TotalRatingsCount = 0,
-                    PunctualityScorePercent = 100
+                    PunctualityScorePercent = 0
                 };
                 _db.BcpShiftStaffProfiles.Add(invitedStaffProfile);
             }
@@ -4125,7 +4125,7 @@ namespace Ozikol_BCC.Api.Controllers
                     AverageRating = (p.TotalRatingsCount > 0 && p.AverageRating > 0) ? p.AverageRating : 0m,
                     TotalRatingsCount = p.TotalRatingsCount,
                     TotalShiftsCompleted = p.TotalShiftsCompleted,
-                    PunctualityScorePercent = p.PunctualityScorePercent > 0 ? p.PunctualityScorePercent : 100,
+                    PunctualityScorePercent = p.TotalShiftsCompleted > 0 ? p.PunctualityScorePercent : 0m,
                     NoShowCount = p.NoShowCount,
                     IsActive = p.IsActive,
                     IsPendingOnboarding = string.Equals(p.WorkingAvailability, "Pending Onboarding", StringComparison.OrdinalIgnoreCase),
@@ -5702,7 +5702,7 @@ namespace Ozikol_BCC.Api.Controllers
                 AverageRating = (profile != null && profile.TotalRatingsCount > 0 && profile.AverageRating > 0) ? profile.AverageRating : 0m,
                 TotalRatingsCount = profile?.TotalRatingsCount ?? 0,
                 TotalShiftsCompleted = profile?.TotalShiftsCompleted ?? 0,
-                PunctualityScorePercent = profile?.PunctualityScorePercent ?? 100.0m,
+                PunctualityScorePercent = (profile != null && profile.TotalShiftsCompleted > 0) ? profile.PunctualityScorePercent : 0.0m,
                 NoShowCount = profile?.NoShowCount ?? 0,
                 IsActive = profile?.IsActive ?? true,
                 EnrolledUtc = profile?.CreatedUtc ?? user?.JoinDate ?? DateTime.UtcNow,

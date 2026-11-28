@@ -143,21 +143,21 @@ interface StaffMemberDetail {
             <div class="stat-box">
               <div class="stat-val rating">
                 <span class="material-symbols-outlined star-icon">star</span>
-                {{ member.averageRating | number:'1.2-2' }}
+                {{ (member.totalRatingsCount || 0) > 0 ? (member.averageRating | number:'1.2-2') : '0.00' }}
               </div>
-              <div class="stat-label">{{ member.totalRatingsCount }} shift reviews</div>
+              <div class="stat-label">{{ (member.totalRatingsCount || 0) > 0 ? (member.totalRatingsCount + ' shift reviews') : '0 shift reviews' }}</div>
             </div>
 
             <div class="stat-box">
               <div class="stat-val punctuality">
-                {{ member.punctualityScorePercent | number:'1.0-0' }}%
+                {{ (member.totalShiftsCompleted || 0) > 0 ? ((member.punctualityScorePercent | number:'1.0-0') + '%') : '—' }}
               </div>
               <div class="stat-label">Punctuality Score</div>
             </div>
 
             <div class="stat-box">
               <div class="stat-val">
-                {{ member.totalShiftsCompleted }}
+                {{ member.totalShiftsCompleted || 0 }}
               </div>
               <div class="stat-label">Completed Shifts</div>
             </div>
@@ -724,7 +724,7 @@ interface StaffMemberDetail {
                 <span class="material-symbols-outlined">verified</span>
               </div>
               <div class="kpi-info">
-                <span class="kpi-value">{{ (staffDutyHistory?.punctualityScorePercent || member.punctualityScorePercent || 100) | number:'1.0-0' }}%</span>
+                <span class="kpi-value">{{ ((member.totalShiftsCompleted || 0) > 0 || (staffDutyHistory?.completedShiftsCount || 0) > 0) ? (((staffDutyHistory?.punctualityScorePercent ?? member.punctualityScorePercent ?? 0) | number:'1.0-0') + '%') : '—' }}</span>
                 <span class="kpi-label">Punctuality Score</span>
               </div>
               <div class="kpi-sub">Geofence and on-time adherence</div>
@@ -2527,13 +2527,13 @@ export class WorkforceMemberProfileComponent implements OnInit {
 
   initWeeklySchedule(): void {
     const defaults = [
-      { dayKey: 'monday', dayLabel: 'Monday', mode: 'Specific', startTime: '08:00', endTime: '17:00' },
-      { dayKey: 'tuesday', dayLabel: 'Tuesday', mode: 'Night', startTime: '20:00', endTime: '08:00' },
+      { dayKey: 'monday', dayLabel: 'Monday', mode: 'Any', startTime: '', endTime: '' },
+      { dayKey: 'tuesday', dayLabel: 'Tuesday', mode: 'Any', startTime: '', endTime: '' },
       { dayKey: 'wednesday', dayLabel: 'Wednesday', mode: 'Any', startTime: '', endTime: '' },
       { dayKey: 'thursday', dayLabel: 'Thursday', mode: 'Any', startTime: '', endTime: '' },
-      { dayKey: 'friday', dayLabel: 'Friday', mode: 'Specific', startTime: '12:00', endTime: '18:00' },
-      { dayKey: 'saturday', dayLabel: 'Saturday', mode: 'Off', startTime: '', endTime: '' },
-      { dayKey: 'sunday', dayLabel: 'Sunday', mode: 'Off', startTime: '', endTime: '' }
+      { dayKey: 'friday', dayLabel: 'Friday', mode: 'Any', startTime: '', endTime: '' },
+      { dayKey: 'saturday', dayLabel: 'Saturday', mode: 'Any', startTime: '', endTime: '' },
+      { dayKey: 'sunday', dayLabel: 'Sunday', mode: 'Any', startTime: '', endTime: '' }
     ];
 
     if (this.member?.weeklyAvailabilityJson) {
