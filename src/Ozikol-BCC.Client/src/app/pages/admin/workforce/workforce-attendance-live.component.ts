@@ -68,7 +68,14 @@ import { ToastService } from '../../../core/services/toast.service';
       <!-- 2. KPI Telemetry Summary Cards -->
       <div class="kpi-grid">
         <!-- On-Duty Personnel -->
-        <div class="kpi-card on-duty">
+        <div
+          class="kpi-card on-duty"
+          [class.active-filter]="selectedStatusFilter === 'on-duty'"
+          (click)="toggleFilter('on-duty')"
+          role="button"
+          tabindex="0"
+          title="Click to filter by On-Duty Personnel"
+        >
           <div class="kpi-header">
             <div class="kpi-icon-box on-duty">
               <span class="material-symbols-outlined">shield_person</span>
@@ -84,7 +91,14 @@ import { ToastService } from '../../../core/services/toast.service';
         </div>
 
         <!-- Geofence Verified -->
-        <div class="kpi-card verified">
+        <div
+          class="kpi-card verified"
+          [class.active-filter]="selectedStatusFilter === 'verified'"
+          (click)="toggleFilter('verified')"
+          role="button"
+          tabindex="0"
+          title="Click to filter by Geofence Verified Personnel"
+        >
           <div class="kpi-header">
             <div class="kpi-icon-box verified">
               <span class="material-symbols-outlined">verified_user</span>
@@ -100,7 +114,14 @@ import { ToastService } from '../../../core/services/toast.service';
         </div>
 
         <!-- Geofence Audit Flags -->
-        <div class="kpi-card flagged">
+        <div
+          class="kpi-card flagged"
+          [class.active-filter]="selectedStatusFilter === 'flagged'"
+          (click)="toggleFilter('flagged')"
+          role="button"
+          tabindex="0"
+          title="Click to filter by Geofence Flags"
+        >
           <div class="kpi-header">
             <div class="kpi-icon-box flagged">
               <span class="material-symbols-outlined">warning</span>
@@ -117,7 +138,14 @@ import { ToastService } from '../../../core/services/toast.service';
         </div>
 
         <!-- Missed Clock-Ins (>15m) -->
-        <div class="kpi-card missed">
+        <div
+          class="kpi-card missed"
+          [class.active-filter]="selectedStatusFilter === 'missed'"
+          (click)="toggleFilter('missed')"
+          role="button"
+          tabindex="0"
+          title="Click to filter by Missed Clock-Ins"
+        >
           <div class="kpi-header">
             <div class="kpi-icon-box missed">
               <span class="material-symbols-outlined">schedule</span>
@@ -204,19 +232,27 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">sensors</span>
           </div>
         </div>
-        <h3>All Sites Quiet &amp; Secure</h3>
-        <p class="empty-sub">
+        <h3 *ngIf="!selectedStatusFilter">All Sites Quiet &amp; Secure</h3>
+        <h3 *ngIf="selectedStatusFilter">No {{ getFilterLabel() }} Found</h3>
+        <p class="empty-sub" *ngIf="!selectedStatusFilter">
           There are no personnel currently scheduled or clocked in within the active operational window.
+        </p>
+        <p class="empty-sub" *ngIf="selectedStatusFilter">
+          There are currently 0 personnel records matching the {{ getFilterLabel() }} filter.
         </p>
         <p class="empty-hint">
           Active duty personnel, live GPS geofence verifications, and lone-worker welfare check-calls will appear here automatically once shifts commence.
         </p>
         <div class="empty-actions">
+          <button type="button" class="btn btn-primary" *ngIf="selectedStatusFilter" (click)="selectedStatusFilter = ''">
+            <span class="material-symbols-outlined">filter_alt_off</span>
+            <span>Clear Filter (Show All)</span>
+          </button>
           <a routerLink="/workforce/console/schedule" class="btn btn-outline">
             <span class="material-symbols-outlined">calendar_month</span>
             <span>View Shift Rota &amp; Schedule</span>
           </a>
-          <a routerLink="/workforce/workspace/clock" class="btn btn-primary">
+          <a routerLink="/workforce/workspace/clock" class="btn btn-primary" *ngIf="!selectedStatusFilter">
             <span class="material-symbols-outlined">fingerprint</span>
             <span>Launch Clock-In Terminal</span>
           </a>
@@ -813,17 +849,37 @@ import { ToastService } from '../../../core/services/toast.service';
     }
     .kpi-card {
       background: #ffffff;
-      border: 1px solid #e2e8f0;
+      border: 1.5px solid #e2e8f0;
       border-radius: 0.75rem;
       padding: 1.25rem;
       box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
       display: flex;
       flex-direction: column;
-      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+      cursor: pointer;
+      user-select: none;
     }
     .kpi-card:hover {
       transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+      border-color: #cbd5e1;
+    }
+    .kpi-card.active-filter {
+      border-color: #0050e5 !important;
+      box-shadow: 0 0 0 2px rgba(0, 80, 229, 0.2), 0 4px 12px rgba(0, 80, 229, 0.08) !important;
+      background: #fafcff;
+    }
+    .kpi-card.active-filter.flagged {
+      border-color: #ef4444 !important;
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.2), 0 4px 12px rgba(239, 68, 68, 0.08) !important;
+    }
+    .kpi-card.active-filter.verified {
+      border-color: #10b981 !important;
+      box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2), 0 4px 12px rgba(16, 185, 129, 0.08) !important;
+    }
+    .kpi-card.active-filter.missed {
+      border-color: #f59e0b !important;
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.2), 0 4px 12px rgba(245, 158, 11, 0.08) !important;
     }
     .kpi-header {
       display: flex;
@@ -1692,6 +1748,24 @@ export class WorkforceAttendanceLiveComponent implements OnInit, OnDestroy {
         this.isLoading = false;
       }
     });
+  }
+
+  toggleFilter(status: string): void {
+    if (this.selectedStatusFilter === status) {
+      this.selectedStatusFilter = '';
+    } else {
+      this.selectedStatusFilter = status;
+    }
+  }
+
+  getFilterLabel(): string {
+    switch (this.selectedStatusFilter) {
+      case 'on-duty': return 'On-Duty Personnel';
+      case 'verified': return 'Geofence Verified Personnel';
+      case 'flagged': return 'Geofence Flagged Personnel';
+      case 'missed': return 'Missed Clock-Ins';
+      default: return 'Active Telemetry';
+    }
   }
 
   get filteredFeed(): LiveDutyMonitorItem[] {
