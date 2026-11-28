@@ -438,6 +438,10 @@
 </div>
 
 @* ── Message Inspector Modal ── *@
+<form id="antiForgeryForm" method="post" style="display: none;">
+    @Html.AntiForgeryToken()
+</form>
+
 <div id="poolInspectorModal" style="display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.55); z-index: 9999; align-items: center; justify-content: center; padding: 20px;">
     <div style="background: #ffffff; border-radius: 14px; width: 100%; max-width: 840px; max-height: 90vh; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 24px 48px rgba(15,23,42,0.2);">
         <div style="padding: 16px 20px; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center;">
@@ -445,9 +449,19 @@
                 <h3 id="inspSubject" style="margin: 0; font-size: 17px; font-weight: 800; color: #0f172a;">Message Details</h3>
                 <div id="inspMeta" style="font-size: 12px; color: #64748b; margin-top: 2px;"></div>
             </div>
-            <button type="button" onclick="closePoolInspector()" style="background: #f1f5f9; border: none; border-radius: 8px; padding: 6px 12px; font-weight: 700; cursor: pointer; color: #334155; font-size: 12.5px;">Close</button>
+            <div style="display: flex; align-items: center; gap: 8px;">
+                <button type="button" id="btnInspResend" onclick="resendCurrentInspectorMessage()" style="background: #0050e5; color: #ffffff; border: none; border-radius: 8px; padding: 6px 14px; font-weight: 700; cursor: pointer; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,80,229,0.3); transition: all 0.15s ease;">
+                    <span class="material-symbols-outlined" id="inspResendIcon" style="font-size: 16px;">send</span>
+                    <span id="inspResendText">Resend</span>
+                </button>
+                <button type="button" onclick="closePoolInspector()" style="background: #f1f5f9; border: none; border-radius: 8px; padding: 6px 12px; font-weight: 700; cursor: pointer; color: #334155; font-size: 12.5px;">Close</button>
+            </div>
         </div>
         <div style="padding: 20px; overflow-y: auto; font-size: 13px;">
+            <div id="inspSuccessWrap" style="display: none; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; align-items: center; gap: 8px;">
+                <span class="material-symbols-outlined" style="font-size: 18px; color: #059669;">check_circle</span>
+                <span id="inspSuccessMsg" style="font-weight: 600;">Message resent successfully!</span>
+            </div>
             <div id="inspErrorWrap" style="display: none; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 8px; padding: 10px 14px; margin-bottom: 14px;">
                 <strong>Last Error:</strong>
                 <div id="inspError" style="margin-top: 4px; word-break: break-word;"></div>
@@ -633,7 +647,23 @@
             }
         }
 
+        let currentInspectorData = null;
+
         function openPoolInspector(data) {
+            currentInspectorData = data;
+            const btnResend = document.getElementById('btnInspResend');
+            const resendText = document.getElementById('inspResendText');
+            const resendIcon = document.getElementById('inspResendIcon');
+            if (btnResend) {
+                btnResend.disabled = false;
+                btnResend.style.opacity = '1';
+                btnResend.style.cursor = 'pointer';
+            }
+            if (resendText) resendText.textContent = 'Resend';
+            if (resendIcon) resendIcon.textContent = 'send';
+            const successWrap = document.getElementById('inspSuccessWrap');
+            if (successWrap) successWrap.style.display = 'none';
+
             document.getElementById('inspSubject').textContent = data.Subject || '(No Subject)';
             document.getElementById('inspMeta').textContent = `${data.OrganizationName} (${data.TenantKey}) • ${data.Channel} • ${data.Provider} • ${data.Status}`;
             document.getElementById('inspRecipient').textContent = data.RecipientAddress + (data.RecipientName ? ` (${data.RecipientName})` : '');
@@ -682,6 +712,94 @@
             }
 
             document.getElementById('poolInspectorModal').style.display = 'flex';
+        }
+
+        async function resendCurrentInspectorMessage() {
+            if (!currentInspectorData || !currentInspectorData.Id) return;
+
+            const btnResend = document.getElementById('btnInspResend');
+            const resendText = document.getElementById('inspResendText');
+            const resendIcon = document.getElementById('inspResendIcon');
+            const errWrap = document.getElementById('inspErrorWrap');
+            const errText = document.getElementById('inspError');
+            const successWrap = document.getElementById('inspSuccessWrap');
+            const successMsg = document.getElementById('inspSuccessMsg');
+
+            if (btnResend) {
+                btnResend.disabled = true;
+                btnResend.style.opacity = '0.7';
+                btnResend.style.cursor = 'not-allowed';
+            }
+            if (resendText) resendText.textContent = 'Sending...';
+            if (resendIcon) resendIcon.textContent = 'sync';
+
+            if (errWrap) errWrap.style.display = 'none';
+            if (successWrap) successWrap.style.display = 'none';
+
+            try {
+                const tokenInput = document.querySelector('input[name="__RequestVerificationToken"]');
+                const token = tokenInput ? tokenInput.value : '';
+
+                const formData = new FormData();
+                formData.append('messageId', currentInspectorData.Id);
+
+                const response = await fetch('?handler=ResendAjax', {
+                    method: 'POST',
+                    headers: {
+                        'RequestVerificationToken': token
+                    },
+                    body: formData
+                });
+
+                const res = await response.json();
+
+                if (btnResend) {
+                    btnResend.disabled = false;
+                    btnResend.style.opacity = '1';
+                    btnResend.style.cursor = 'pointer';
+                }
+                if (resendText) resendText.textContent = 'Resend';
+                if (resendIcon) resendIcon.textContent = 'send';
+
+                if (res.retries !== undefined && res.maxRetries !== undefined) {
+                    document.getElementById('inspRetries').textContent = res.retries + ' / ' + res.maxRetries;
+                    currentInspectorData.Retries = res.retries + ' / ' + res.maxRetries;
+                }
+                if (res.status) {
+                    currentInspectorData.Status = res.status;
+                    document.getElementById('inspMeta').textContent = `${currentInspectorData.OrganizationName} (${currentInspectorData.TenantKey}) • ${currentInspectorData.Channel} • ${currentInspectorData.Provider} • ${res.status}`;
+                }
+                if (res.sentAt) {
+                    document.getElementById('inspSent').textContent = res.sentAt;
+                    currentInspectorData.SentAt = res.sentAt;
+                }
+
+                if (res.success) {
+                    if (errWrap) errWrap.style.display = 'none';
+                    if (successWrap) {
+                        successWrap.style.display = 'flex';
+                        if (successMsg) successMsg.textContent = res.message || 'Message resent successfully!';
+                    }
+                } else {
+                    if (errWrap) {
+                        errWrap.style.display = 'block';
+                        if (errText) errText.textContent = res.lastError || res.message || 'Resend failed.';
+                    }
+                }
+            } catch (err) {
+                if (btnResend) {
+                    btnResend.disabled = false;
+                    btnResend.style.opacity = '1';
+                    btnResend.style.cursor = 'pointer';
+                }
+                if (resendText) resendText.textContent = 'Resend';
+                if (resendIcon) resendIcon.textContent = 'send';
+
+                if (errWrap) {
+                    errWrap.style.display = 'block';
+                    if (errText) errText.textContent = 'An unexpected error occurred while attempting to resend: ' + err.message;
+                }
+            }
         }
 
         function closePoolInspector() {

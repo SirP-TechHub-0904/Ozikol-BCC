@@ -6321,8 +6321,21 @@ namespace Ozikol_BCC.Api.Controllers
         public int OpenSlotsRemaining { get; set; }
         public bool IsFull { get; set; }
         public List<ShiftAssignmentDto> Assignments { get; set; } = new();
-        public DateTime StartsAtUtc { get; set; }
-        public DateTime EndsAtUtc { get; set; }
+
+        private DateTime _startsAtUtc;
+        public DateTime StartsAtUtc
+        {
+            get => _startsAtUtc.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_startsAtUtc, DateTimeKind.Utc) : _startsAtUtc.ToUniversalTime();
+            set => _startsAtUtc = value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
+        }
+
+        private DateTime _endsAtUtc;
+        public DateTime EndsAtUtc
+        {
+            get => _endsAtUtc.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_endsAtUtc, DateTimeKind.Utc) : _endsAtUtc.ToUniversalTime();
+            set => _endsAtUtc = value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
+        }
+
         public bool IsOvernight { get; set; }
         public int BreakMinutes { get; set; }
         public decimal PlannedDurationHours { get; set; }
@@ -6334,8 +6347,21 @@ namespace Ozikol_BCC.Api.Controllers
         public bool IsConfirmedByGuard { get; set; }
         public string AssignmentMode { get; set; } = "Offer";
         public bool RequireClaimApproval { get; set; }
-        public DateTime? ConfirmedAtUtc { get; set; }
-        public DateTime? AcceptanceDeadlineUtc { get; set; }
+
+        private DateTime? _confirmedAtUtc;
+        public DateTime? ConfirmedAtUtc
+        {
+            get => _confirmedAtUtc.HasValue ? (_confirmedAtUtc.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_confirmedAtUtc.Value, DateTimeKind.Utc) : _confirmedAtUtc.Value.ToUniversalTime()) : null;
+            set => _confirmedAtUtc = value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value.Value.ToUniversalTime()) : null;
+        }
+
+        private DateTime? _acceptanceDeadlineUtc;
+        public DateTime? AcceptanceDeadlineUtc
+        {
+            get => _acceptanceDeadlineUtc.HasValue ? (_acceptanceDeadlineUtc.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_acceptanceDeadlineUtc.Value, DateTimeKind.Utc) : _acceptanceDeadlineUtc.Value.ToUniversalTime()) : null;
+            set => _acceptanceDeadlineUtc = value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value.Value.ToUniversalTime()) : null;
+        }
+
         public int? AcceptanceCountdownMinutes { get; set; }
         public string? Notes { get; set; }
         public string? SiteAssignmentInstructions { get; set; }
@@ -6344,7 +6370,12 @@ namespace Ozikol_BCC.Api.Controllers
         public bool IsClockedOut { get; set; }
 
         // Duty Report Fields
-        public DateTime? ReportSubmissionUtc { get; set; }
+        private DateTime? _reportSubmissionUtc;
+        public DateTime? ReportSubmissionUtc
+        {
+            get => _reportSubmissionUtc.HasValue ? (_reportSubmissionUtc.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_reportSubmissionUtc.Value, DateTimeKind.Utc) : _reportSubmissionUtc.Value.ToUniversalTime()) : null;
+            set => _reportSubmissionUtc = value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value.Value.ToUniversalTime()) : null;
+        }
         public string? ReportContent { get; set; }
 
         // Fine & Penalty Fields
@@ -6355,8 +6386,19 @@ namespace Ozikol_BCC.Api.Controllers
         public string? FineStatus { get; set; }
 
         // Attendance Execution Telemetry
-        public DateTime? ClockInUtc { get; set; }
-        public DateTime? ClockOutUtc { get; set; }
+        private DateTime? _clockInUtc;
+        public DateTime? ClockInUtc
+        {
+            get => _clockInUtc.HasValue ? (_clockInUtc.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_clockInUtc.Value, DateTimeKind.Utc) : _clockInUtc.Value.ToUniversalTime()) : null;
+            set => _clockInUtc = value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value.Value.ToUniversalTime()) : null;
+        }
+
+        private DateTime? _clockOutUtc;
+        public DateTime? ClockOutUtc
+        {
+            get => _clockOutUtc.HasValue ? (_clockOutUtc.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_clockOutUtc.Value, DateTimeKind.Utc) : _clockOutUtc.Value.ToUniversalTime()) : null;
+            set => _clockOutUtc = value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value.Value.ToUniversalTime()) : null;
+        }
         public bool IsClockInGeofenceVerified { get; set; }
         public bool IsClockOutGeofenceVerified { get; set; }
         public double? ClockInDistanceFromSiteMeters { get; set; }
@@ -6384,8 +6426,21 @@ namespace Ozikol_BCC.Api.Controllers
         public decimal? HourlyPayRateOverride { get; set; }
         public string Status { get; set; } = "Scheduled";
         public bool IsConfirmedByGuard { get; set; }
-        public DateTime? ConfirmedAtUtc { get; set; }
-        public DateTime AssignedAtUtc { get; set; }
+
+        private DateTime? _confirmedAtUtc;
+        public DateTime? ConfirmedAtUtc
+        {
+            get => _confirmedAtUtc.HasValue ? (_confirmedAtUtc.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_confirmedAtUtc.Value, DateTimeKind.Utc) : _confirmedAtUtc.Value.ToUniversalTime()) : null;
+            set => _confirmedAtUtc = value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value.Value.ToUniversalTime()) : null;
+        }
+
+        private DateTime _assignedAtUtc;
+        public DateTime AssignedAtUtc
+        {
+            get => _assignedAtUtc.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_assignedAtUtc, DateTimeKind.Utc) : _assignedAtUtc.ToUniversalTime();
+            set => _assignedAtUtc = value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value, DateTimeKind.Utc) : value.ToUniversalTime();
+        }
+
         public bool IsClaimed { get; set; }
         public bool ClaimApproved { get; set; }
         public string? Notes { get; set; }

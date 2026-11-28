@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Observable, BehaviorSubject } from 'rxjs';
-import { tap } from 'rxjs/operators';
+import { tap, map } from 'rxjs/operators';
 import { ApiService } from './api.service';
 
 export interface ClientSite {
@@ -227,16 +227,78 @@ export class WorkforceService {
   }
 
 
+  /**
+   * Normalizes an ISO date string to include the UTC indicator ('Z') if omitted,
+   * preventing JavaScript's new Date() and Angular DatePipe from misinterpreting UTC values as local time.
+   */
+  private normalizeUtcIso(dateStr?: string | null): string {
+    if (!dateStr || typeof dateStr !== 'string') return dateStr || '';
+    const trimmed = dateStr.trim();
+    if (!trimmed) return trimmed;
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(trimmed)) {
+      return trimmed + 'Z';
+    }
+    return trimmed;
+  }
+
+  /**
+   * Deep normalizes all date/time fields in a shift object to ensure unambiguous UTC representation.
+   */
+  private normalizeShiftDates<T>(item: T): T {
+    if (!item || typeof item !== 'object') return item;
+    const s = item as any;
+    if (s.startsAtUtc) s.startsAtUtc = this.normalizeUtcIso(s.startsAtUtc);
+    if (s.endsAtUtc) s.endsAtUtc = this.normalizeUtcIso(s.endsAtUtc);
+    if (s.confirmedAtUtc) s.confirmedAtUtc = this.normalizeUtcIso(s.confirmedAtUtc);
+    if (s.acceptanceDeadlineUtc) s.acceptanceDeadlineUtc = this.normalizeUtcIso(s.acceptanceDeadlineUtc);
+    if (s.reportSubmissionUtc) s.reportSubmissionUtc = this.normalizeUtcIso(s.reportSubmissionUtc);
+    if (s.clockInUtc) s.clockInUtc = this.normalizeUtcIso(s.clockInUtc);
+    if (s.clockOutUtc) s.clockOutUtc = this.normalizeUtcIso(s.clockOutUtc);
+    if (Array.isArray(s.assignments)) {
+      s.assignments.forEach((a: any) => {
+        if (a.confirmedAtUtc) a.confirmedAtUtc = this.normalizeUtcIso(a.confirmedAtUtc);
+        if (a.assignedAtUtc) a.assignedAtUtc = this.normalizeUtcIso(a.assignedAtUtc);
+      });
+    }
+    return item;
+  }
+
+  /**
+   * Recursively normalizes shift dates across responses containing single shifts, lists, or paginated envelopes.
+   */
+  private normalizeShiftResponse<T>(res: T): T {
+    if (!res) return res;
+    const r = res as any;
+    if (Array.isArray(r)) {
+      r.forEach(item => this.normalizeShiftDates(item));
+    } else if (r.data) {
+      if (Array.isArray(r.data)) {
+        r.data.forEach((item: any) => this.normalizeShiftDates(item));
+      } else if (typeof r.data === 'object') {
+        this.normalizeShiftDates(r.data);
+      }
+    } else if (typeof r === 'object') {
+      this.normalizeShiftDates(r);
+    }
+    return res;
+  }
+
   getShifts(filters?: { startDate?: string; endDate?: string; siteId?: string; userId?: string; status?: string }): Observable<any> {
-    return this.apiService.get<any>('workforce/shifts', filters);
+    return this.apiService.get<any>('workforce/shifts', filters).pipe(
+      map(res => this.normalizeShiftResponse(res))
+    );
   }
 
   getMyShifts(): Observable<any> {
-    return this.apiService.get<any>('workforce/shifts/my');
+    return this.apiService.get<any>('workforce/shifts/my').pipe(
+      map(res => this.normalizeShiftResponse(res))
+    );
   }
 
   getShift(shiftId: string): Observable<any> {
-    return this.apiService.get<any>(`workforce/shifts/${shiftId}`);
+    return this.apiService.get<any>(`workforce/shifts/${shiftId}`).pipe(
+      map(res => this.normalizeShiftResponse(res))
+    );
   }
 
   createShift(shift: any): Observable<any> {
@@ -277,6 +339,7 @@ export class WorkforceService {
   // --- OPEN SHIFTS & CLAIMS ---
   getOpenShifts(): Observable<any> {
     return this.apiService.get<any>('workforce/shifts/open').pipe(
+      map(res => this.normalizeShiftResponse(res)),
       tap((res: any) => {
         if (res?.isSuccess && Array.isArray(res.data)) {
           this._openShiftsCount.next(res.data.length);

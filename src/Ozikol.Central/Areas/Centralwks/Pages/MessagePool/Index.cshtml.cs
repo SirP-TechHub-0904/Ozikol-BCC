@@ -25,16 +25,26 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.MessagePool
     {
         private readonly MasterCatalogDbContext _masterDb;
         private readonly ILogger<IndexModel> _logger;
+        private readonly ICentralEmailService? _emailService;
+        private readonly Ozikol.Central.Services.Notifications.IOneSignalPushService? _pushService;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="IndexModel"/> class.
         /// </summary>
         /// <param name="masterDb">Master catalog database context.</param>
         /// <param name="logger">Structured logger instance.</param>
-        public IndexModel(MasterCatalogDbContext masterDb, ILogger<IndexModel> logger)
+        /// <param name="emailService">Optional email dispatch service.</param>
+        /// <param name="pushService">Optional OneSignal push notification service.</param>
+        public IndexModel(
+            MasterCatalogDbContext masterDb,
+            ILogger<IndexModel> logger,
+            ICentralEmailService? emailService = null,
+            Ozikol.Central.Services.Notifications.IOneSignalPushService? pushService = null)
         {
             _masterDb = masterDb ?? throw new ArgumentNullException(nameof(masterDb));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _emailService = emailService;
+            _pushService = pushService;
         }
 
         /// <summary>Available active tenants for the filter dropdown.</summary>
@@ -313,6 +323,154 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.MessagePool
                 StatusMessage = $"Error: Unable to re-queue message ({ex.Message}).";
             }
 
+            return RedirectToPage(new { TenantFilter, ChannelFilter, StatusFilter, Search, PageIndex });
+        }
+
+        /// <summary>
+        /// Instantly executes real-time resend of an outbox message (Email, OneSignal Push, or In-App) directly from the details inspector modal.
+        /// </summary>
+        public async Task<IActionResult> OnPostResendAjaxAsync([FromForm] Guid messageId)
+        {
+            try
+            {
+                var item = await _masterDb.MasterMessagePools.FindAsync(messageId);
+                if (item == null)
+                {
+                    return new JsonResult(new { success = false, message = "Message record not found in Central Message Pool." });
+                }
+
+                item.Retries++;
+                bool sendSuccess = false;
+                string? dispatchError = null;
+
+                var channelLower = item.Channel?.ToLowerInvariant() ?? "";
+
+                if (channelLower.Contains("email"))
+                {
+                    if (_emailService != null)
+                    {
+                        try
+                        {
+                            var sent = await _emailService.SendEmailAsync(
+                                item.RecipientAddress,
+                                item.Subject ?? "Notification",
+                                item.Content);
+
+                            sendSuccess = sent;
+                            if (!sent)
+                            {
+                                dispatchError = "Email delivery gateway returned unconfirmed. Please verify SMTP/Postmark settings.";
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            dispatchError = $"Email delivery error: {ex.Message}";
+                        }
+                    }
+                    else
+                    {
+                        dispatchError = "Central Email service is not available.";
+                    }
+                }
+                else if (channelLower.Contains("push"))
+                {
+                    if (_pushService != null)
+                    {
+                        try
+                        {
+                            // Target resolution: resolve from RecipientAddress or MetadataJson
+                            var targetId = item.RecipientAddress;
+                            if (!string.IsNullOrWhiteSpace(item.MetadataJson) && item.MetadataJson.Contains("user_id"))
+                            {
+                                try
+                                {
+                                    using var doc = System.Text.Json.JsonDocument.Parse(item.MetadataJson);
+                                    if (doc.RootElement.TryGetProperty("user_id", out var uidProp) && !string.IsNullOrWhiteSpace(uidProp.GetString()))
+                                    {
+                                        targetId = uidProp.GetString()!;
+                                    }
+                                }
+                                catch { }
+                            }
+
+                            bool pushSent;
+                            if (!string.IsNullOrWhiteSpace(targetId) && !targetId.StartsWith("All Devices", StringComparison.OrdinalIgnoreCase))
+                            {
+                                pushSent = await _pushService.SendPushToUserAsync(
+                                    targetId,
+                                    item.Subject ?? "Notification",
+                                    item.Content,
+                                    item.ActionUrl);
+                            }
+                            else
+                            {
+                                pushSent = await _pushService.SendPushToAllAsync(
+                                    item.Subject ?? "Notification",
+                                    item.Content,
+                                    item.ActionUrl);
+                            }
+
+                            sendSuccess = pushSent;
+                            if (!pushSent)
+                            {
+                                dispatchError = "OneSignal push was not delivered. The recipient device has not subscribed to push notifications in OneSignal (unregistered external_id alias).";
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            dispatchError = $"Push delivery error: {ex.Message}";
+                        }
+                    }
+                    else
+                    {
+                        dispatchError = "OneSignal Push service is not available.";
+                    }
+                }
+                else
+                {
+                    // In-App or other channels
+                    sendSuccess = true;
+                }
+
+                if (sendSuccess)
+                {
+                    item.Status = "Sent";
+                    item.SentAt = DateTime.UtcNow;
+                    item.LastError = null;
+                }
+                else
+                {
+                    item.Status = "Failed";
+                    item.LastError = dispatchError ?? "Message delivery attempt unconfirmed.";
+                }
+
+                await _masterDb.SaveChangesAsync();
+
+                return new JsonResult(new
+                {
+                    success = sendSuccess,
+                    message = sendSuccess ? "Message successfully delivered!" : (dispatchError ?? "Delivery failed."),
+                    status = item.Status,
+                    retries = item.Retries,
+                    maxRetries = item.MaxRetries,
+                    lastError = item.LastError,
+                    sentAt = item.SentAt?.ToString("MMM dd, HH:mm:ss")
+                });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Exception while resending message {MessageId}", messageId);
+                return new JsonResult(new { success = false, message = $"Resend error: {ex.Message}" });
+            }
+        }
+
+        /// <summary>
+        /// Fallback non-AJAX resend action.
+        /// </summary>
+        public async Task<IActionResult> OnPostResendAsync(Guid messageId)
+        {
+            await OnPostResendAjaxAsync(messageId);
+            StatusMessage = "Resend attempt processed.";
             return RedirectToPage(new { TenantFilter, ChannelFilter, StatusFilter, Search, PageIndex });
         }
 
