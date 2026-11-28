@@ -93,7 +93,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">schedule</span>
           </div>
           <div class="kpi-info">
-            <span class="kpi-val">{{ averagePunctuality > 0 ? averagePunctuality + '%' : '—' }}</span>
+            <span class="kpi-val">{{ averagePunctuality > 0 ? (averagePunctuality + '%') : '— (No Duty)' }}</span>
             <span class="kpi-lbl">Avg Punctuality Score</span>
           </div>
         </div>
@@ -243,7 +243,7 @@ import { ToastService } from '../../../core/services/toast.service';
                     <span class="avail-pill" [ngClass]="isPending(m) ? 'avail-amber' : (isAvailable(m) ? 'avail-green' : 'avail-gray')">
                       {{ m.workingAvailability || 'Available' }}
                     </span>
-                    <span class="pref-text">Pref: {{ m.preferredWorkingTime || 'Any Shift' }}</span>
+                    <span class="pref-text">{{ (!m.preferredWorkingTime || m.preferredWorkingTime === 'Any') ? 'Shift Preference: Any Shift' : (m.preferredWorkingTime === 'Day' ? 'Shift Preference: Day Shifts' : (m.preferredWorkingTime === 'Night' ? 'Shift Preference: Night Shifts' : ('Shift Preference: ' + m.preferredWorkingTime))) }}</span>
                   </div>
                 </td>
 
@@ -251,7 +251,7 @@ import { ToastService } from '../../../core/services/toast.service';
                 <td>
                   <div class="perf-cell">
                     <strong class="shifts-count">{{ m.completedShiftsCount || 0 }} completed</strong>
-                    <span class="punct-text">Punctuality: {{ (m.completedShiftsCount || 0) > 0 ? ((m.punctualityPercent ?? 0) + '%') : '—' }}</span>
+                    <span class="punct-text">Punctuality: {{ (m.completedShiftsCount || 0) > 0 ? ((m.punctualityPercent ?? 0) + '%') : '— (No Duty)' }}</span>
                   </div>
                 </td>
 
