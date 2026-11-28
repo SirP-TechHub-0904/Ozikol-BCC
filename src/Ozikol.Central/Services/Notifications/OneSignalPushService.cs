@@ -7,8 +7,10 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Ozikol.MasterPersistence.EF.MasterSQL;
 
 namespace Ozikol.Central.Services.Notifications
 {
@@ -21,6 +23,7 @@ namespace Ozikol.Central.Services.Notifications
         private readonly HttpClient _httpClient;
         private readonly IConfiguration _configuration;
         private readonly ILogger<OneSignalPushService> _logger;
+        private readonly MasterCatalogDbContext? _masterDb;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="OneSignalPushService"/> class.
@@ -28,14 +31,17 @@ namespace Ozikol.Central.Services.Notifications
         /// <param name="httpClient">HTTP client instance.</param>
         /// <param name="configuration">Application configuration.</param>
         /// <param name="logger">Structured logger instance.</param>
+        /// <param name="masterDb">Optional Master Catalog DbContext for resolving credentials.</param>
         public OneSignalPushService(
             HttpClient httpClient,
             IConfiguration configuration,
-            ILogger<OneSignalPushService> logger)
+            ILogger<OneSignalPushService> logger,
+            MasterCatalogDbContext? masterDb = null)
         {
             _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
             _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _masterDb = masterDb;
         }
 
         /// <inheritdoc />
@@ -59,9 +65,23 @@ namespace Ozikol.Central.Services.Notifications
                       ?? _configuration["OneSignal:RestApiKey"]
                       ?? Environment.GetEnvironmentVariable("ONESIGNAL_REST_API_KEY");
 
+            if ((string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(apiKey)) && _masterDb != null)
+            {
+                try
+                {
+                    var settings = await _masterDb.MasterPlatformSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+                    if (settings != null)
+                    {
+                        if (string.IsNullOrWhiteSpace(appId)) appId = settings.OneSignalAppId;
+                        if (string.IsNullOrWhiteSpace(apiKey)) apiKey = settings.OneSignalRestApiKey;
+                    }
+                }
+                catch { }
+            }
+
             if (string.IsNullOrWhiteSpace(appId) || string.IsNullOrWhiteSpace(apiKey))
             {
-                _logger.LogWarning("⚠️ [OneSignalPushService] OneSignal AppId or RestApiKey is not configured in .env. Skipping push dispatch.");
+                _logger.LogWarning("⚠️ [OneSignalPushService] OneSignal AppId or RestApiKey is not configured in .env or MasterPlatformSettings. Skipping push dispatch.");
                 return false;
             }
 
@@ -81,7 +101,19 @@ namespace Ozikol.Central.Services.Notifications
 
                 if (externalUserIds != null && externalUserIds.Any())
                 {
-                    payload["include_external_user_ids"] = externalUserIds.ToArray();
+                    var cleanIds = externalUserIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToArray();
+                    if (cleanIds.Length > 0)
+                    {
+                        payload["target_channel"] = "push";
+                        payload["include_aliases"] = new Dictionary<string, string[]>
+                        {
+                            ["external_id"] = cleanIds
+                        };
+                    }
+                    else
+                    {
+                        payload["included_segments"] = new[] { "Subscribed Users" };
+                    }
                 }
                 else if (includedSegments != null && includedSegments.Any())
                 {

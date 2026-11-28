@@ -103,7 +103,6 @@ namespace Ozikol_BCC.Application.Services.Notifications
                         {
                             ["external_id"] = cleanIds
                         };
-                        payload["include_external_user_ids"] = cleanIds;
                     }
                     else
                     {
@@ -186,7 +185,14 @@ namespace Ozikol_BCC.Application.Services.Notifications
                             }
                             else if (errorsProp.ValueKind == JsonValueKind.Object)
                             {
-                                oneSignalErrors.Add(errorsProp.GetRawText());
+                                if (errorsProp.TryGetProperty("invalid_aliases", out var invalidAliases))
+                                {
+                                    oneSignalErrors.Add("Recipient device has not subscribed to web or mobile push notifications in OneSignal (unregistered external_id alias).");
+                                }
+                                else
+                                {
+                                    oneSignalErrors.Add(errorsProp.GetRawText());
+                                }
                             }
                         }
                     }
@@ -209,7 +215,12 @@ namespace Ozikol_BCC.Application.Services.Notifications
 
                 _logger.LogWarning("⚠️ [OneSignalPushDispatcher] OneSignal API responded with {StatusCode}: {Response}",
                     response.StatusCode, responseBody);
-                return (false, $"OneSignal HTTP {(int)response.StatusCode}: {responseBody}", null);
+
+                var errorMsg = responseBody.Contains("invalid_aliases", StringComparison.OrdinalIgnoreCase)
+                    ? "OneSignal: Recipient device has not subscribed to web or mobile push notifications in OneSignal (unregistered external_id alias)."
+                    : $"OneSignal HTTP {(int)response.StatusCode}: {responseBody}";
+
+                return (false, errorMsg, null);
             }
             catch (Exception ex)
             {
