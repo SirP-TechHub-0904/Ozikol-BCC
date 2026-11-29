@@ -117,6 +117,10 @@ interface YearMonthGrid {
             <span class="nsb-pill pill-today" *ngIf="!isShiftActive(nextShift) && isShiftToday(nextShift)">
               Today
             </span>
+            <span class="nsb-pill pill-timing" *ngIf="!isShiftActive(nextShift) && !isShiftToday(nextShift)">
+              <span class="material-symbols-outlined" style="font-size: 13px;">alarm</span>
+              {{ getShiftRelativeTiming(nextShift) }}
+            </span>
           </div>
           <h3 class="nsb-venue">{{ nextShift.facilityName || nextShift.siteName || 'Assigned Venue Post' }}</h3>
           <p class="nsb-location" *ngIf="nextShift.address || nextShift.siteAddress">
@@ -718,16 +722,25 @@ interface YearMonthGrid {
               <div class="card-icon bg-teal">
                 <span class="material-symbols-outlined">schedule</span>
               </div>
-              <span class="card-chip" [ngClass]="nextUpcomingShift.isConfirmedByGuard ? 'chip-teal' : 'chip-amber'">
-                {{ nextUpcomingShift.isConfirmedByGuard ? 'Confirmed' : 'Action Required' }}
-              </span>
+              <div class="d-flex align-items-center gap-1 flex-wrap justify-content-end">
+                <span class="card-chip chip-timing" [ngClass]="getRelativeTimeChipClass(nextUpcomingShift)" [title]="'Starts ' + getShiftRelativeTiming(nextUpcomingShift)">
+                  <span class="material-symbols-outlined timing-icon-mini">alarm</span>
+                  {{ getShiftRelativeTiming(nextUpcomingShift) }}
+                </span>
+                <span class="card-chip" [ngClass]="nextUpcomingShift.isConfirmedByGuard ? 'chip-teal' : 'chip-amber'">
+                  {{ nextUpcomingShift.isConfirmedByGuard ? 'Confirmed' : 'Action Required' }}
+                </span>
+              </div>
             </div>
             <div class="card-value" style="font-size: 20px;">
               {{ nextUpcomingShift.startsAtUtc | date:'HH:mm' }} - {{ nextUpcomingShift.endsAtUtc | date:'HH:mm' }}
             </div>
             <div class="card-label venue-highlight">{{ nextUpcomingShift.facilityName || nextUpcomingShift.siteName }}</div>
             <div class="card-sub-info d-flex justify-content-between align-items-center">
-              <span>{{ nextUpcomingShift.startsAtUtc | date:'EEE, d MMM' }} &bull; {{ nextUpcomingShift.postName }}</span>
+              <span>
+                <strong class="text-primary">{{ getShiftRelativeTiming(nextUpcomingShift) }}</strong> &bull;
+                {{ nextUpcomingShift.startsAtUtc | date:'EEE, d MMM' }} &bull; {{ nextUpcomingShift.postName }}
+              </span>
               <div class="d-flex align-items-center gap-2">
                 <span class="view-details-pill">Shift Details &rarr;</span>
                 <button
@@ -2950,6 +2963,11 @@ interface YearMonthGrid {
       color: #d97706;
       border: 1px solid #fde68a;
     }
+    .nsb-pill.pill-timing {
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+    }
     .nsb-venue {
       font-size: 17px;
       font-weight: 700;
@@ -3354,8 +3372,20 @@ interface YearMonthGrid {
     }
     .chip-blue { background: #eff6ff; color: #0050e5; }
     .chip-teal { background: #f0fdf4; color: #16a34a; }
+    .chip-green { background: #ecfdf5; color: #059669; }
     .chip-amber { background: #fffbeb; color: #d97706; }
     .chip-purple { background: #faf5ff; color: #9333ea; }
+    .chip-rose { background: #ffe4e6; color: #e11d48; }
+    .chip-indigo { background: #e0e7ff; color: #4338ca; }
+    .chip-timing {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .timing-icon-mini {
+      font-size: 13px !important;
+      vertical-align: middle;
+    }
     .card-value {
       font-size: 24px;
       font-weight: 800;
@@ -8227,6 +8257,107 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     // Sort ascending by startsAtUtc
     candidates.sort((a, b) => new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime());
     return candidates[0];
+  }
+
+  /**
+   * Computes human-friendly relative timing for an upcoming or active shift
+   * (e.g. "Today", "Tomorrow", "In 3 Days", "Next Week", "In 10 Days").
+   *
+   * @param shift The shift to calculate relative timing for.
+   * @returns Formatted human-readable relative time description.
+   */
+  getShiftRelativeTiming(shift: Shift | null | undefined): string {
+    if (!shift || !shift.startsAtUtc) return '';
+
+    // If currently active / on duty
+    if (this.isShiftActive(shift) && !shift.isClockedOut) {
+      return 'Active Now';
+    }
+
+    const now = new Date();
+    const start = new Date(shift.startsAtUtc);
+
+    // Normalize both to local calendar midnight
+    const nowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startDate = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    const diffMs = startDate.getTime() - nowDate.getTime();
+    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+    if (diffDays === 0) {
+      const timeMs = start.getTime() - now.getTime();
+      if (timeMs > 0 && timeMs <= 180 * 60 * 1000) {
+        const hours = Math.floor(timeMs / (1000 * 60 * 60));
+        const mins = Math.floor((timeMs % (1000 * 60 * 60)) / (1000 * 60));
+        if (hours === 0) return `Starts in ${mins}m`;
+        return `Starts in ${hours}h ${mins > 0 ? mins + 'm' : ''}`.trim();
+      }
+      return 'Today';
+    }
+
+    if (diffDays === 1) {
+      return 'Tomorrow';
+    }
+
+    if (diffDays === 2) {
+      return 'In 2 Days';
+    }
+
+    if (diffDays === 3) {
+      return 'In 3 Days';
+    }
+
+    if (diffDays > 3 && diffDays < 7) {
+      return `In ${diffDays} Days`;
+    }
+
+    if (diffDays === 7) {
+      return 'Next Week';
+    }
+
+    if (diffDays > 7 && diffDays <= 13) {
+      return `In ${diffDays} Days`;
+    }
+
+    if (diffDays === 14) {
+      return 'In 2 Weeks';
+    }
+
+    if (diffDays > 14 && diffDays <= 30) {
+      return `In ${diffDays} Days`;
+    }
+
+    if (diffDays > 30) {
+      const weeks = Math.round(diffDays / 7);
+      return `In ${weeks} Weeks`;
+    }
+
+    if (diffDays === -1) {
+      return 'Yesterday';
+    }
+
+    return `${Math.abs(diffDays)} Days Ago`;
+  }
+
+  /**
+   * Resolves appropriate badge styling class for shift relative timing.
+   *
+   * @param shift The shift to resolve styling for.
+   * @returns CSS chip class name.
+   */
+  getRelativeTimeChipClass(shift: Shift | null | undefined): string {
+    if (!shift || !shift.startsAtUtc) return 'chip-blue';
+    if (this.isShiftActive(shift) && !shift.isClockedOut) return 'chip-green';
+
+    const now = new Date();
+    const start = new Date(shift.startsAtUtc);
+    const nowDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const startDate = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+    const diffDays = Math.round((startDate.getTime() - nowDate.getTime()) / (1000 * 60 * 60 * 24));
+
+    if (diffDays === 0) return 'chip-rose';
+    if (diffDays === 1) return 'chip-amber';
+    if (diffDays <= 3) return 'chip-indigo';
+    return 'chip-blue';
   }
 
   calculateShiftsHours(shifts: Shift[]): number {
