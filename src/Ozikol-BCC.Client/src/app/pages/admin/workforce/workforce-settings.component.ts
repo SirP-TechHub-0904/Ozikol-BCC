@@ -964,12 +964,14 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
       <!-- TAB: STAFF DASHBOARD & PAYROLL DISPLAY POLICY -->
       <!-- ========================================================================= -->
       <div class="tab-pane" *ngIf="activeTab === 'payroll'">
-        <div class="policy-grid">
-          <!-- Earnings Display Mode Card -->
-          <div class="content-card">
+        <div class="policy-grid payroll-grid">
+          <!-- Earnings Display Mode & Policy Config Card -->
+          <div class="content-card payroll-config-card">
             <div class="card-header-bar">
               <div class="header-bar-left">
-                <span class="material-symbols-outlined text-blue">account_balance_wallet</span>
+                <div class="header-icon-box">
+                  <span class="material-symbols-outlined text-blue">account_balance_wallet</span>
+                </div>
                 <div>
                   <h3 class="card-heading">Staff Dashboard Earnings Display</h3>
                   <p class="card-sub">Configure whether officers view gross pay or estimated take-home (after tax) on their personal schedule dashboard.</p>
@@ -977,104 +979,196 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
               </div>
             </div>
 
-            <div class="policy-form p-4">
-              <!-- Radio choices -->
-              <div class="form-group mb-4">
-                <label class="form-label fw-bold mb-2">Earnings Display Mode</label>
-                <div class="d-flex flex-column gap-3">
-                  <label class="radio-option-card p-3 border rounded-3" [style.background]="policies.staffEarningsDisplayMode === 'GrossOnly' ? '#eff6ff' : '#ffffff'" [style.border-color]="policies.staffEarningsDisplayMode === 'GrossOnly' ? '#3b82f6' : '#e2e8f0'">
-                    <div class="d-flex align-items-start gap-2">
-                      <input type="radio" name="staffEarningsDisplayMode" value="GrossOnly" [(ngModel)]="policies.staffEarningsDisplayMode" style="margin-top: 4px;" />
-                      <div>
-                        <strong>Gross Pay (Before Tax) &mdash; Recommended for Subcontractors &amp; Contractors</strong>
-                        <p class="text-muted small mb-0 mt-1">Staff member sees total scheduled gross earnings (Hours &times; Pay Rate) without deductions. Ideal for self-employed and pre-tax rosters.</p>
-                      </div>
-                    </div>
-                  </label>
-
-                  <label class="radio-option-card p-3 border rounded-3" [style.background]="policies.staffEarningsDisplayMode === 'EstimatedNet' ? '#eff6ff' : '#ffffff'" [style.border-color]="policies.staffEarningsDisplayMode === 'EstimatedNet' ? '#3b82f6' : '#e2e8f0'">
-                    <div class="d-flex align-items-start gap-2">
-                      <input type="radio" name="staffEarningsDisplayMode" value="EstimatedNet" [(ngModel)]="policies.staffEarningsDisplayMode" style="margin-top: 4px;" />
-                      <div>
-                        <strong>Estimated Net Take-Home (After Tax) &mdash; Recommended for PAYE Staff</strong>
-                        <p class="text-muted small mb-0 mt-1">Applies an estimated statutory payroll tax &amp; NI withholding deduction percentage.</p>
-                      </div>
-                    </div>
-                  </label>
-
-                  <label class="radio-option-card p-3 border rounded-3" [style.background]="policies.staffEarningsDisplayMode === 'Both' ? '#eff6ff' : '#ffffff'" [style.border-color]="policies.staffEarningsDisplayMode === 'Both' ? '#3b82f6' : '#e2e8f0'">
-                    <div class="d-flex align-items-start gap-2">
-                      <input type="radio" name="staffEarningsDisplayMode" value="Both" [(ngModel)]="policies.staffEarningsDisplayMode" style="margin-top: 4px;" />
-                      <div>
-                        <strong>Dual Display (Gross &amp; Estimated Net)</strong>
-                        <p class="text-muted small mb-0 mt-1">Displays primary Gross Pay with secondary Estimated Net side-by-side.</p>
-                      </div>
-                    </div>
-                  </label>
+            <div class="policy-form payroll-config-form">
+              <!-- Earnings Display Mode Section -->
+              <div class="payroll-section">
+                <div class="section-header-row">
+                  <label class="section-subheading">Earnings Display Mode</label>
+                  <span class="format-rule-hint">Controls staff mobile &amp; web dashboard views</span>
                 </div>
-              </div>
 
-              <!-- Estimated Withholding Rate % -->
-              <div class="form-group mb-4" *ngIf="policies.staffEarningsDisplayMode !== 'GrossOnly'">
-                <label class="form-label fw-bold">Estimated Statutory Withholding Rate (%)</label>
-                <p class="text-muted small mb-2">Estimated income tax and social insurance percentage deducted from gross pay for preview purposes.</p>
-                <div class="d-flex align-items-center gap-2" style="max-width: 200px;">
-                  <input
-                    type="number"
-                    class="form-control text-center"
-                    [(ngModel)]="policies.estimatedTaxWithholdingPercent"
-                    name="estimatedTaxWithholdingPercent"
-                    min="0"
-                    max="60"
-                    step="0.5"
-                    placeholder="e.g. 18.0"
-                  />
-                  <span class="fw-bold text-muted">%</span>
-                </div>
-              </div>
-
-              <!-- Payday Schedule Configurator -->
-              <div class="border-top pt-4">
-                <h4 class="fw-bold mb-1">Payday Distribution Schedule</h4>
-                <p class="text-muted small mb-3">Controls the dynamic date and countdown shown on the member's Upcoming Payday dashboard card.</p>
-
-                <div class="row g-3">
-                  <div class="col-md-6">
-                    <label class="form-label fw-bold">Disbursement Frequency</label>
-                    <select class="form-select" [(ngModel)]="policies.paydayFrequency" name="paydayFrequency">
-                      <option value="Weekly">Weekly (Every Week)</option>
-                      <option value="BiWeekly">Bi-Weekly (Every 2 Weeks)</option>
-                      <option value="Monthly">Monthly</option>
-                    </select>
+                <div class="radio-cards-stack">
+                  <!-- Option 1: Gross Pay (Before Tax) -->
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="(policies.staffEarningsDisplayMode || 'GrossOnly') === 'GrossOnly'"
+                    (click)="policies.staffEarningsDisplayMode = 'GrossOnly'"
+                  >
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="(policies.staffEarningsDisplayMode || 'GrossOnly') === 'GrossOnly'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Gross Pay (Before Tax)</span>
+                          <span class="badge-recommended">Recommended for Contractors</span>
+                        </div>
+                        <p class="option-description">
+                          Staff member sees total scheduled gross earnings (Hours &times; Pay Rate) without deductions. Ideal for self-employed, CIS, and pre-tax rosters.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill">PRE-TAX</span>
+                    </div>
                   </div>
 
-                  <div class="col-md-6">
-                    <label class="form-label fw-bold">Disbursement Day</label>
-                    <select class="form-select" [(ngModel)]="policies.paydaySpecificDay" name="paydaySpecificDay" *ngIf="policies.paydayFrequency !== 'Monthly'">
-                      <option value="Friday">Friday (Default)</option>
-                      <option value="Thursday">Thursday</option>
-                      <option value="Monday">Monday</option>
-                      <option value="Wednesday">Wednesday</option>
-                    </select>
+                  <!-- Option 2: Estimated Net Take-Home (After Tax) -->
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="policies.staffEarningsDisplayMode === 'EstimatedNet'"
+                    (click)="policies.staffEarningsDisplayMode = 'EstimatedNet'"
+                  >
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="policies.staffEarningsDisplayMode === 'EstimatedNet'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Estimated Net Take-Home (After Tax)</span>
+                          <span class="badge-accent">Recommended for PAYE</span>
+                        </div>
+                        <p class="option-description">
+                          Applies an estimated statutory payroll tax &amp; NI withholding deduction percentage to calculate realistic take-home pay.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill badge-net-pill">EST. NET</span>
+                    </div>
+                  </div>
+
+                  <!-- Option 3: Dual Display (Gross & Estimated Net) -->
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="policies.staffEarningsDisplayMode === 'Both'"
+                    (click)="policies.staffEarningsDisplayMode = 'Both'"
+                  >
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="policies.staffEarningsDisplayMode === 'Both'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Dual Display (Gross &amp; Estimated Net)</span>
+                          <span class="badge-neutral">Dual View</span>
+                        </div>
+                        <p class="option-description">
+                          Displays primary Gross Pay alongside secondary Estimated Net side-by-side on shift cards and summary widgets.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill badge-dual-pill">DUAL VIEW</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Estimated Statutory Withholding Rate (%) -->
+              <div class="payroll-withholding-box" *ngIf="policies.staffEarningsDisplayMode !== 'GrossOnly'">
+                <div class="withholding-header">
+                  <div class="withholding-title-wrap">
+                    <span class="material-symbols-outlined withholding-icon">account_balance</span>
+                    <div>
+                      <label class="section-subheading">Estimated Statutory Withholding Rate</label>
+                      <p class="withholding-sub">Estimated income tax and social insurance percentage deducted from gross pay for preview purposes.</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="withholding-input-row">
+                  <div class="rate-input-wrap">
+                    <span class="rate-icon material-symbols-outlined">percent</span>
                     <input
-                      type="text"
-                      class="form-control"
-                      [(ngModel)]="policies.paydaySpecificDay"
-                      name="paydaySpecificDay"
-                      *ngIf="policies.paydayFrequency === 'Monthly'"
-                      placeholder="e.g. 28th or Last Working Day"
+                      type="number"
+                      class="rate-text-input"
+                      [(ngModel)]="policies.estimatedTaxWithholdingPercent"
+                      name="estimatedTaxWithholdingPercent"
+                      min="0"
+                      max="60"
+                      step="0.5"
+                      placeholder="e.g. 20.0"
                     />
+                    <span class="rate-suffix">%</span>
+                  </div>
+                  <div class="rate-indicator-chip" *ngIf="previewWithholdingPercent > 0">
+                    <span>Withholding:</span>
+                    <strong>{{ previewWithholdingPercent }}%</strong>
+                    <span class="rate-example">(-{{ policies.currencySymbol || '£' }}{{ previewWithheldAmount.toFixed(2) }} on {{ policies.currencySymbol || '£' }}108 shift)</span>
                   </div>
                 </div>
+              </div>
+
+              <!-- Payday Distribution Schedule -->
+              <div class="payroll-schedule-box">
+                <div class="section-header-row">
+                  <label class="section-subheading">Payday Distribution Schedule</label>
+                  <span class="format-rule-hint">Member dashboard countdown display</span>
+                </div>
+                <p class="prefix-help-text">Controls the dynamic date and countdown shown on the member's Upcoming Payday dashboard card.</p>
+
+                <div class="schedule-inputs-grid">
+                  <div class="schedule-field">
+                    <label class="schedule-field-label">Disbursement Frequency</label>
+                    <div class="select-input-wrap">
+                      <span class="material-symbols-outlined select-icon">event_repeat</span>
+                      <select class="schedule-select-input" [(ngModel)]="policies.paydayFrequency" name="paydayFrequency">
+                        <option value="Weekly">Weekly (Every Week)</option>
+                        <option value="BiWeekly">Bi-Weekly (Every 2 Weeks)</option>
+                        <option value="Monthly">Monthly</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="schedule-field">
+                    <label class="schedule-field-label">Disbursement Day</label>
+                    <div class="select-input-wrap" *ngIf="policies.paydayFrequency !== 'Monthly'">
+                      <span class="material-symbols-outlined select-icon">calendar_today</span>
+                      <select class="schedule-select-input" [(ngModel)]="policies.paydaySpecificDay" name="paydaySpecificDay">
+                        <option value="Friday">Friday (Default)</option>
+                        <option value="Thursday">Thursday</option>
+                        <option value="Wednesday">Wednesday</option>
+                        <option value="Monday">Monday</option>
+                      </select>
+                    </div>
+                    <div class="text-input-wrap" *ngIf="policies.paydayFrequency === 'Monthly'">
+                      <span class="material-symbols-outlined select-icon">calendar_month</span>
+                      <input
+                        type="text"
+                        class="schedule-text-input"
+                        [(ngModel)]="policies.paydaySpecificDay"
+                        name="paydaySpecificDay"
+                        placeholder="e.g. 28th or Last Working Day"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Action Bar -->
+              <div class="payroll-actions-bar">
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  (click)="savePolicies()"
+                  [disabled]="isSavingPolicies"
+                >
+                  <span class="material-symbols-outlined" *ngIf="!isSavingPolicies">save</span>
+                  <span class="material-symbols-outlined spin" *ngIf="isSavingPolicies">sync</span>
+                  <span>{{ isSavingPolicies ? 'Saving Policy...' : 'Save Earnings & Payday Policy' }}</span>
+                </button>
               </div>
             </div>
           </div>
 
-          <!-- Live Preview Card -->
-          <div class="content-card">
+          <!-- Right: Live Member Card Preview -->
+          <div class="content-card payroll-preview-card">
             <div class="card-header-bar">
               <div class="header-bar-left">
-                <span class="material-symbols-outlined text-blue">preview</span>
+                <div class="header-icon-box">
+                  <span class="material-symbols-outlined text-blue">visibility</span>
+                </div>
                 <div>
                   <h3 class="card-heading">Live Member Card Preview</h3>
                   <p class="card-sub">Real-time simulation of the dashboard cards as seen by your staff officers.</p>
@@ -1082,38 +1176,97 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
               </div>
             </div>
 
-            <div class="p-4 d-flex flex-column gap-3">
-              <!-- Earnings Preview -->
-              <div class="preview-box p-3 border rounded-3 bg-light">
-                <span class="text-muted text-uppercase fw-bold small" style="font-size: 11px; letter-spacing: 0.5px;">
-                  {{ policies.staffEarningsDisplayMode === 'GrossOnly' ? 'ESTIMATED GROSS PAY' : 'ESTIMATED TAKE-HOME PAY' }}
-                </span>
-                <div class="d-flex align-items-baseline gap-2 mt-1">
-                  <h2 class="mb-0 fw-bold text-dark">
-                    {{ policies.staffEarningsDisplayMode === 'GrossOnly' ? ((policies.currencySymbol || '£') + '108.00') : ((policies.currencySymbol || '£') + (108.0 * (1 - (policies.estimatedTaxWithholdingPercent || 0) / 100)).toFixed(2)) }}
-                  </h2>
-                  <span class="badge bg-primary" *ngIf="policies.staffEarningsDisplayMode === 'GrossOnly'">PRE-TAX</span>
-                  <span class="badge bg-success" *ngIf="policies.staffEarningsDisplayMode !== 'GrossOnly'">EST. NET</span>
+            <div class="payroll-preview-body">
+              <!-- Preview Card 1: Earnings Widget Mockup -->
+              <div class="preview-widget-card">
+                <div class="widget-header">
+                  <div class="widget-identity">
+                    <div class="widget-icon-box bg-blue-subtle">
+                      <span class="material-symbols-outlined">payments</span>
+                    </div>
+                    <div class="widget-titles">
+                      <span class="widget-tag">{{ policies.staffEarningsDisplayMode === 'GrossOnly' ? 'ESTIMATED GROSS PAY' : 'ESTIMATED TAKE-HOME PAY' }}</span>
+                      <span class="widget-subtitle">Current Pay Period • Scheduled Rota</span>
+                    </div>
+                  </div>
+                  <span class="badge-status-pill" [class.badge-gross]="policies.staffEarningsDisplayMode === 'GrossOnly'" [class.badge-net]="policies.staffEarningsDisplayMode === 'EstimatedNet'" [class.badge-dual]="policies.staffEarningsDisplayMode === 'Both'">
+                    {{ policies.staffEarningsDisplayMode === 'GrossOnly' ? 'PRE-TAX' : (policies.staffEarningsDisplayMode === 'Both' ? 'DUAL VIEW' : 'EST. NET') }}
+                  </span>
                 </div>
-                <p class="text-muted small mt-2 mb-0" *ngIf="policies.staffEarningsDisplayMode === 'GrossOnly'">
-                  8h across 1 rostered shift &bull; Gross earnings before tax
-                </p>
-                <p class="text-muted small mt-2 mb-0" *ngIf="policies.staffEarningsDisplayMode !== 'GrossOnly'">
-                  Gross: {{ policies.currencySymbol || '£' }}108.00 &bull; {{ policies.estimatedTaxWithholdingPercent || 0 }}% Est. Withheld
-                </p>
+
+                <div class="widget-amount-section">
+                  <div class="widget-primary-amount">
+                    <span class="currency-symbol">{{ policies.currencySymbol || '£' }}</span>
+                    <span class="amount-digits">{{ (policies.staffEarningsDisplayMode === 'GrossOnly' ? previewGrossAmount : previewNetAmount).toFixed(2) }}</span>
+                  </div>
+                  <div class="widget-breakdown-row" *ngIf="policies.staffEarningsDisplayMode === 'GrossOnly'">
+                    <span class="material-symbols-outlined info-sub-icon">schedule</span>
+                    <span>8.0 hrs across 1 duty &bull; Gross earnings before statutory deductions</span>
+                  </div>
+                  <div class="widget-breakdown-row" *ngIf="policies.staffEarningsDisplayMode === 'EstimatedNet'">
+                    <span class="material-symbols-outlined info-sub-icon">toll</span>
+                    <span>Gross: <strong>{{ policies.currencySymbol || '£' }}{{ previewGrossAmount.toFixed(2) }}</strong> &bull; {{ previewWithholdingPercent }}% Est. Withheld (-{{ policies.currencySymbol || '£' }}{{ previewWithheldAmount.toFixed(2) }})</span>
+                  </div>
+                  <div class="widget-dual-breakdown" *ngIf="policies.staffEarningsDisplayMode === 'Both'">
+                    <div class="dual-item">
+                      <span class="dual-label">Gross Scheduled</span>
+                      <span class="dual-val">{{ policies.currencySymbol || '£' }}{{ previewGrossAmount.toFixed(2) }}</span>
+                    </div>
+                    <div class="dual-divider"></div>
+                    <div class="dual-item">
+                      <span class="dual-label">Est. Net ({{ previewWithholdingPercent }}%)</span>
+                      <span class="dual-val text-green">{{ policies.currencySymbol || '£' }}{{ previewNetAmount.toFixed(2) }}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="widget-footer-bar">
+                  <div class="footer-chip">
+                    <span class="material-symbols-outlined">verified</span>
+                    <span>Static Security Guard &bull; {{ policies.currencySymbol || '£' }}13.50 / hr</span>
+                  </div>
+                </div>
               </div>
 
-              <!-- Payday Preview -->
-              <div class="preview-box p-3 border rounded-3 bg-light">
-                <span class="text-muted text-uppercase fw-bold small" style="font-size: 11px; letter-spacing: 0.5px;">
-                  UPCOMING PAYDAY
-                </span>
-                <div class="d-flex align-items-baseline gap-2 mt-1">
-                  <h3 class="mb-0 fw-bold text-dark">{{ policies.paydaySpecificDay || 'Friday' }}</h3>
-                  <span class="badge bg-secondary">{{ policies.paydayFrequency || 'Weekly' }} Cycle</span>
+              <!-- Preview Card 2: Upcoming Payday Mockup -->
+              <div class="preview-widget-card">
+                <div class="widget-header">
+                  <div class="widget-identity">
+                    <div class="widget-icon-box bg-purple-subtle">
+                      <span class="material-symbols-outlined">event_available</span>
+                    </div>
+                    <div class="widget-titles">
+                      <span class="widget-tag">UPCOMING PAYDAY</span>
+                      <span class="widget-subtitle">Next Scheduled Salary / Wage Run</span>
+                    </div>
+                  </div>
+                  <span class="badge-frequency-pill">
+                    {{ policies.paydayFrequency || 'Weekly' }} Cycle
+                  </span>
                 </div>
-                <p class="text-muted small mt-2 mb-0">
-                  Scheduled disbursement per organization payroll policy
+
+                <div class="payday-amount-section">
+                  <div class="payday-day-title">
+                    {{ policies.paydaySpecificDay || 'Friday' }}
+                  </div>
+                  <p class="payday-subtext">
+                    Scheduled disbursement per organization payroll policy via direct bank transfer (BACS).
+                  </p>
+                </div>
+
+                <div class="widget-footer-bar">
+                  <div class="footer-chip text-purple">
+                    <span class="material-symbols-outlined">account_balance</span>
+                    <span>Direct Deposit &bull; BACS Clearing</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Notice Box -->
+              <div class="sync-notice-box">
+                <span class="material-symbols-outlined sync-icon">info</span>
+                <p>
+                  <strong>Advisory Calculation:</strong> The estimated statutory withholding rate ({{ previewWithholdingPercent }}%) is applied for member dashboard visibility only. Final statutory deductions are processed through your official payroll system (e.g. HMRC RTI, PAYE, or Umbrella payroll).
                 </p>
               </div>
             </div>
@@ -2253,6 +2406,38 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
       letter-spacing: 0.5px;
       white-space: nowrap;
     }
+    .badge-accent {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      color: #0369a1;
+      background: #e0f2fe;
+      border: 1px solid #bae6fd;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .badge-neutral {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      color: #4338ca;
+      background: #e0e7ff;
+      border: 1px solid #c7d2fe;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .badge-net-pill {
+      color: #059669 !important;
+      background: #ecfdf5 !important;
+      border-color: #a7f3d0 !important;
+    }
+    .badge-dual-pill {
+      color: #4338ca !important;
+      background: #e0e7ff !important;
+      border-color: #c7d2fe !important;
+    }
 
     /* Shift Format Actions */
     .shift-format-actions {
@@ -2473,6 +2658,372 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
     }
     .sync-notice-box p {
       margin: 0;
+    }
+
+    /* Payroll Configuration Specifics */
+    .payroll-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 1.5rem;
+      align-items: start;
+    }
+    .payroll-config-form {
+      padding: 1.5rem !important;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .payroll-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .payroll-withholding-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .withholding-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+    }
+    .withholding-title-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .withholding-icon {
+      font-size: 20px;
+      color: #0050e5;
+      margin-top: 2px;
+    }
+    .withholding-sub {
+      font-size: 0.75rem;
+      color: #64748b;
+      margin: 2px 0 0 0;
+    }
+    .withholding-input-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .rate-input-wrap {
+      display: inline-flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 0 10px;
+      height: 42px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      transition: all 0.15s ease;
+    }
+    .rate-input-wrap:focus-within {
+      border-color: #0050e5;
+      box-shadow: 0 0 0 3px rgba(0, 80, 229, 0.15);
+    }
+    .rate-icon {
+      font-size: 16px;
+      color: #94a3b8;
+    }
+    .rate-text-input {
+      border: none;
+      outline: none;
+      background: transparent;
+      width: 75px;
+      text-align: center;
+      font-size: 0.9375rem;
+      font-weight: 700;
+      color: #0f172a;
+      padding: 0 4px;
+    }
+    .rate-suffix {
+      font-size: 0.875rem;
+      font-weight: 700;
+      color: #64748b;
+    }
+    .rate-indicator-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      color: #1e40af;
+    }
+    .rate-example {
+      color: #475569;
+    }
+
+    .payroll-schedule-box {
+      border-top: 1px solid #f1f5f9;
+      padding-top: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .schedule-inputs-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 4px;
+    }
+    .schedule-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .schedule-field-label {
+      font-size: 0.8125rem;
+      font-weight: 700;
+      color: #334155;
+      margin: 0;
+    }
+    .select-input-wrap, .text-input-wrap {
+      display: flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 0 10px;
+      height: 42px;
+      transition: all 0.15s ease;
+    }
+    .select-input-wrap:focus-within, .text-input-wrap:focus-within {
+      border-color: #0050e5;
+      box-shadow: 0 0 0 3px rgba(0, 80, 229, 0.15);
+    }
+    .select-icon {
+      font-size: 18px;
+      color: #64748b;
+      margin-right: 8px;
+      flex-shrink: 0;
+    }
+    .schedule-select-input, .schedule-text-input {
+      border: none;
+      outline: none;
+      background: transparent;
+      width: 100%;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #0f172a;
+    }
+
+    .payroll-actions-bar {
+      display: flex;
+      justify-content: flex-end;
+      padding-top: 16px;
+      border-top: 1px solid #e2e8f0;
+      margin-top: 4px;
+    }
+
+    /* Live Member Preview Styling */
+    .payroll-preview-body {
+      padding: 1.5rem !important;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+    .preview-widget-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: all 0.15s ease;
+    }
+    .preview-widget-card:hover {
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    }
+    .widget-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .widget-identity {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .widget-icon-box {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bg-blue-subtle {
+      background: #eff6ff;
+      color: #0050e5;
+    }
+    .bg-purple-subtle {
+      background: #faf5ff;
+      color: #7c3aed;
+    }
+    .widget-titles {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .widget-tag {
+      font-size: 0.6875rem;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #475569;
+      text-transform: uppercase;
+    }
+    .widget-subtitle {
+      font-size: 0.71875rem;
+      color: #94a3b8;
+    }
+    .badge-status-pill {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      letter-spacing: 0.3px;
+    }
+    .badge-gross {
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+    }
+    .badge-net {
+      background: #ecfdf5;
+      color: #059669;
+      border: 1px solid #a7f3d0;
+    }
+    .badge-dual {
+      background: #e0e7ff;
+      color: #4338ca;
+      border: 1px solid #c7d2fe;
+    }
+    .badge-frequency-pill {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: #f3e8ff;
+      color: #7e22ce;
+      border: 1px solid #e9d5ff;
+    }
+    .widget-amount-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .widget-primary-amount {
+      display: flex;
+      align-items: baseline;
+      gap: 2px;
+    }
+    .currency-symbol {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .amount-digits {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.5px;
+      line-height: 1.1;
+    }
+    .widget-breakdown-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: #64748b;
+    }
+    .info-sub-icon {
+      font-size: 14px;
+      color: #94a3b8;
+    }
+    .widget-dual-breakdown {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 8px 12px;
+      border-radius: 8px;
+      margin-top: 4px;
+    }
+    .dual-item {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .dual-label {
+      font-size: 0.6875rem;
+      color: #64748b;
+      font-weight: 600;
+    }
+    .dual-val {
+      font-size: 0.875rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .text-green {
+      color: #059669 !important;
+    }
+    .text-purple {
+      color: #7c3aed !important;
+    }
+    .dual-divider {
+      width: 1px;
+      height: 24px;
+      background: #cbd5e1;
+    }
+    .widget-footer-bar {
+      border-top: 1px solid #f1f5f9;
+      padding-top: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .footer-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.71875rem;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .footer-chip .material-symbols-outlined {
+      font-size: 14px;
+    }
+    .payday-amount-section {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 4px 0;
+    }
+    .payday-day-title {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.3px;
+    }
+    .payday-subtext {
+      font-size: 0.75rem;
+      color: #64748b;
+      margin: 0;
+      line-height: 1.45;
     }
 
     .form-group {
@@ -3221,6 +3772,35 @@ export class WorkforceSettingsComponent implements OnInit {
       return `${pfx}-${dateStr}-001`;
     }
     return `${pfx}-${String(seq).padStart(5, '0')}`;
+  }
+
+  /**
+   * Sample gross remuneration amount used for the live preview widget.
+   */
+  get previewGrossAmount(): number {
+    return 108.0;
+  }
+
+  /**
+   * Normalized statutory withholding rate percentage (0 - 100%).
+   */
+  get previewWithholdingPercent(): number {
+    const rate = Number(this.policies?.estimatedTaxWithholdingPercent);
+    return isNaN(rate) ? 0 : Math.max(0, Math.min(100, rate));
+  }
+
+  /**
+   * Calculated monetary tax and national insurance withheld for the preview shift.
+   */
+  get previewWithheldAmount(): number {
+    return (this.previewGrossAmount * this.previewWithholdingPercent) / 100;
+  }
+
+  /**
+   * Calculated net take-home remuneration for the preview shift.
+   */
+  get previewNetAmount(): number {
+    return Math.max(0, this.previewGrossAmount - this.previewWithheldAmount);
   }
 
   async renumberAllExistingShifts(): Promise<void> {
