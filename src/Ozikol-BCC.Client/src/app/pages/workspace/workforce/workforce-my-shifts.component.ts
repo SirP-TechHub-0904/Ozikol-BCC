@@ -9543,7 +9543,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.paydaySpecificDay = res.data.paydaySpecificDay || 'Friday';
         }
       },
-      error: () => {}
+      error: () => { }
     });
   }
 
@@ -9848,23 +9848,9 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   saveDocument(): void {
-    if (!this.docForm.documentName?.trim() || !this.docForm.fileUrl?.trim()) {
-      this.toast.error('Please provide a document title and attachment.');
-      return;
-    }
-
-    const payload = {
-      documentType: this.docForm.documentType || 'General',
-      documentName: this.docForm.documentName.trim(),
-      description: this.docForm.description?.trim() || null,
-      fileUrl: this.docForm.fileUrl.trim(),
-      expiryDateUtc: this.docForm.expiryDateUtc && this.docForm.expiryDateUtc.toString().trim()
-        ? new Date(this.docForm.expiryDateUtc).toISOString()
-        : null
-    };
-
+    if (!this.docForm.documentName || !this.docForm.fileUrl) return;
     this.isActionLoading = true;
-    this.workforceService.uploadDocument(payload).subscribe({
+    this.workforceService.uploadDocument(this.docForm).subscribe({
       next: (res: any) => {
         this.isActionLoading = false;
         if (res.isSuccess) {
@@ -9872,16 +9858,14 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.loadDocuments();
           this.docForm.documentName = '';
           this.docForm.fileUrl = '';
-          this.docForm.expiryDateUtc = '';
           this.uploadedDocFileName = '';
         } else {
           this.toast.error(res.message || 'Failed to save document.');
         }
       },
-      error: (err: any) => {
+      error: () => {
         this.isActionLoading = false;
-        const msg = err?.error?.message || (err?.error?.errors ? Object.values(err.error.errors).flat().join(', ') : null) || 'Failed to save document. Please check the required fields.';
-        this.toast.error(msg);
+        this.toast.error('Error uploading document.');
       }
     });
   }
@@ -9897,13 +9881,15 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
             const n = parseInt(v, 10);
             return isNaN(n) ? fallback : n;
           };
+          const hasCustom = !!d.hasCustomPreferences;
           this.reminderPrefs = {
-            slot1MinutesBefore: parseMinutes(d.slot1MinutesBefore ?? d.reminderSlot1Minutes, 1440),
-            slot2MinutesBefore: parseMinutes(d.slot2MinutesBefore ?? d.reminderSlot2Minutes, 240),
-            slot3MinutesBefore: parseMinutes(d.slot3MinutesBefore ?? d.reminderSlot3Minutes, 30),
+            hasCustomPreferences: hasCustom,
+            slot1MinutesBefore: parseMinutes(d.slot1MinutesBefore, hasCustom ? 1440 : 60),
+            slot2MinutesBefore: parseMinutes(d.slot2MinutesBefore, hasCustom ? 240 : 0),
+            slot3MinutesBefore: parseMinutes(d.slot3MinutesBefore, hasCustom ? 30 : 0),
             enableSlot1: d.enableSlot1 ?? true,
-            enableSlot2: d.enableSlot2 ?? true,
-            enableSlot3: d.enableSlot3 ?? true,
+            enableSlot2: d.enableSlot2 ?? (hasCustom ? true : false),
+            enableSlot3: d.enableSlot3 ?? (hasCustom ? true : false),
             enableInApp: d.enableInApp !== false && d.allowInApp !== false,
             enableEmail: d.enableEmail !== false && d.allowEmail !== false,
             enableWhatsApp: d.enableWhatsApp !== false && d.allowWhatsApp !== false,
@@ -9915,13 +9901,23 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   saveReminderPreferences(): void {
+    const s1 = this.reminderPrefs.slot1MinutesBefore !== null && this.reminderPrefs.slot1MinutesBefore !== undefined
+      ? Number(this.reminderPrefs.slot1MinutesBefore)
+      : 0;
+    const s2 = this.reminderPrefs.slot2MinutesBefore !== null && this.reminderPrefs.slot2MinutesBefore !== undefined
+      ? Number(this.reminderPrefs.slot2MinutesBefore)
+      : 0;
+    const s3 = this.reminderPrefs.slot3MinutesBefore !== null && this.reminderPrefs.slot3MinutesBefore !== undefined
+      ? Number(this.reminderPrefs.slot3MinutesBefore)
+      : 0;
+
     const payload = {
-      slot1MinutesBefore: Number(this.reminderPrefs.slot1MinutesBefore) || 1440,
-      enableSlot1: (this.reminderPrefs.slot1MinutesBefore ?? 1440) > 0,
-      slot2MinutesBefore: Number(this.reminderPrefs.slot2MinutesBefore) || 240,
-      enableSlot2: (this.reminderPrefs.slot2MinutesBefore ?? 240) > 0,
-      slot3MinutesBefore: Number(this.reminderPrefs.slot3MinutesBefore) || 30,
-      enableSlot3: (this.reminderPrefs.slot3MinutesBefore ?? 30) > 0,
+      slot1MinutesBefore: s1,
+      enableSlot1: s1 > 0,
+      slot2MinutesBefore: s2,
+      enableSlot2: s2 > 0,
+      slot3MinutesBefore: s3,
+      enableSlot3: s3 > 0,
       enableInApp: this.reminderPrefs.enableInApp !== false,
       enableEmail: this.reminderPrefs.enableEmail !== false,
       enableWhatsApp: this.reminderPrefs.enableWhatsApp !== false,
@@ -9931,7 +9927,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     this.workforceService.updateNotificationPreferences(payload).subscribe({
       next: (res: any) => {
         if (res.isSuccess) {
-          this.toast.success('Notification preferences saved.');
+          this.reminderPrefs.hasCustomPreferences = true;
+          this.toast.success('Custom shift reminder schedule saved.');
         } else {
           this.toast.error(res.message || 'Failed to update preferences.');
         }

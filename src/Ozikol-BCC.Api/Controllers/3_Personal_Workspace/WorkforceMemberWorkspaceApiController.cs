@@ -1351,15 +1351,17 @@ namespace Ozikol_BCC.Api.Controllers
             {
                 Id = pref?.Id ?? Guid.Empty,
                 UserId = CurrentUserId,
-                Slot1MinutesBefore = pref?.Slot1MinutesBefore ?? 1440,
-                EnableSlot1 = pref?.EnableSlot1 ?? true,
-                Slot2MinutesBefore = pref?.Slot2MinutesBefore ?? 240,
-                EnableSlot2 = pref?.EnableSlot2 ?? true,
-                Slot3MinutesBefore = pref?.Slot3MinutesBefore ?? 30,
-                EnableSlot3 = pref?.EnableSlot3 ?? true,
+                HasCustomPreferences = pref != null,
+                // Default: 60 minutes (1 hour) before shift start if not customized!
+                Slot1MinutesBefore = pref != null ? pref.Slot1MinutesBefore : 60,
+                EnableSlot1 = pref != null ? pref.EnableSlot1 : true,
+                Slot2MinutesBefore = pref != null ? pref.Slot2MinutesBefore : 0,
+                EnableSlot2 = pref != null ? pref.EnableSlot2 : false,
+                Slot3MinutesBefore = pref != null ? pref.Slot3MinutesBefore : 0,
+                EnableSlot3 = pref != null ? pref.EnableSlot3 : false,
                 EnableInApp = pref?.EnableInApp ?? true,
                 EnableEmail = pref?.EnableEmail ?? true,
-                EnableWhatsApp = pref?.EnableWhatsApp ?? true,
+                EnableWhatsApp = pref?.EnableWhatsApp ?? false,
                 PreferredContactPhone = pref?.PreferredContactPhone
             };
 

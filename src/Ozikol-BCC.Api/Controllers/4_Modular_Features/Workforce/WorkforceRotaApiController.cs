@@ -6890,6 +6890,7 @@ namespace Ozikol_BCC.Api.Controllers
     {
         public Guid Id { get; set; }
         public string UserId { get; set; } = string.Empty;
+        public bool HasCustomPreferences { get; set; }
         public int Slot1MinutesBefore { get; set; }
         public bool EnableSlot1 { get; set; }
         public int Slot2MinutesBefore { get; set; }
