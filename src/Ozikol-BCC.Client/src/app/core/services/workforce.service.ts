@@ -178,12 +178,23 @@ export class WorkforceService {
   private readonly _openShiftsCount = new BehaviorSubject<number>(0);
   public readonly openShiftsCount$ = this._openShiftsCount.asObservable();
 
+  private readonly _staffMessagesCount = new BehaviorSubject<number>(0);
+  public readonly staffMessagesCount$ = this._staffMessagesCount.asObservable();
+
   public get currentOpenShiftsCount(): number {
     return this._openShiftsCount.value;
   }
 
+  public get currentStaffMessagesCount(): number {
+    return this._staffMessagesCount.value;
+  }
+
   public setOpenShiftsCount(count: number): void {
     this._openShiftsCount.next(Math.max(0, count));
+  }
+
+  public setStaffMessagesCount(count: number): void {
+    this._staffMessagesCount.next(Math.max(0, count));
   }
 
   public refreshOpenShiftsCount(): void {
@@ -191,6 +202,18 @@ export class WorkforceService {
       next: (res: any) => {
         if (res?.isSuccess && Array.isArray(res.data)) {
           this._openShiftsCount.next(res.data.length);
+        }
+      },
+      error: () => {}
+    });
+  }
+
+  public refreshStaffMessagesCount(): void {
+    this.getAllMessages().subscribe({
+      next: (res: any) => {
+        if (res?.isSuccess && Array.isArray(res.data)) {
+          const openCount = res.data.filter((t: any) => t.status === 'Open').length;
+          this._staffMessagesCount.next(openCount);
         }
       },
       error: () => {}
@@ -669,15 +692,33 @@ export class WorkforceService {
     topic: string;
     message: string;
   }): Observable<any> {
-    return this.apiService.post<any>('workforce/messages', payload);
+    return this.apiService.post<any>('workforce/messages', payload).pipe(
+      tap((res: any) => {
+        if (res?.isSuccess) {
+          this.refreshStaffMessagesCount();
+        }
+      })
+    );
   }
 
   replyToMessageTicket(ticketId: string, payload: { message: string; senderRole?: string }): Observable<any> {
-    return this.apiService.post<any>(`workforce/messages/${ticketId}/reply`, payload);
+    return this.apiService.post<any>(`workforce/messages/${ticketId}/reply`, payload).pipe(
+      tap((res: any) => {
+        if (res?.isSuccess) {
+          this.refreshStaffMessagesCount();
+        }
+      })
+    );
   }
 
   updateMessageTicketStatus(ticketId: string, status: 'Open' | 'Closed'): Observable<any> {
-    return this.apiService.put<any>(`workforce/messages/${ticketId}/status`, { status });
+    return this.apiService.put<any>(`workforce/messages/${ticketId}/status`, { status }).pipe(
+      tap((res: any) => {
+        if (res?.isSuccess) {
+          this.refreshStaffMessagesCount();
+        }
+      })
+    );
   }
 
   // --- EMERGENCY PROTOCOLS & SHIFT DUTY REPORTS ---

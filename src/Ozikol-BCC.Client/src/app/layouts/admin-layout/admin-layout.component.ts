@@ -84,6 +84,7 @@ export interface SuiteInfoDetail {
               <div class="nav-link-content">
                 <span class="material-symbols-outlined">{{ item.icon }}</span>
                 <span>{{ item.title }}</span>
+                <span class="sub-bracket-count" *ngIf="item.url === '/workforce/console/messages' && staffMessagesCount > 0">({{ staffMessagesCount }})</span>
               </div>
               <button type="button" class="pin-btn pinned" (click)="togglePin(item.title, item.url, item.icon); $event.preventDefault(); $event.stopPropagation();" [title]="'adm.unpin_task' | translate:'Unpin Task'">
                 <span class="material-symbols-outlined">keep_off</span>
@@ -702,7 +703,11 @@ export interface SuiteInfoDetail {
               <li>
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/messages" [class.active]="isCurrentRoute('/workforce/console/messages')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">forum</span>Staff Message Pool</span>
+                    <span class="sub-nav-content">
+                      <span class="material-symbols-outlined sub-icon">forum</span>
+                      Staff Message Pool
+                      <span class="sub-bracket-count" *ngIf="staffMessagesCount > 0">({{ staffMessagesCount }})</span>
+                    </span>
                   </a>
                   <button type="button" class="pin-btn" [class.pinned]="isPinned('/workforce/console/messages')" (click)="togglePin('Staff Message Pool', '/workforce/console/messages', 'forum')" [title]="isPinned('/workforce/console/messages') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/workforce/console/messages') ? 'keep_off' : 'push_pin' }}</span>
@@ -2745,6 +2750,30 @@ export interface SuiteInfoDetail {
       flex-shrink: 0;
       box-shadow: 0 2px 6px rgba(0, 80, 229, 0.35);
     }
+    .sub-bracket-count {
+      display: inline-flex;
+      align-items: center;
+      margin-left: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      color: #0050e5;
+      background: rgba(0, 80, 229, 0.08);
+      padding: 0 6px;
+      border-radius: 999px;
+      line-height: 18px;
+      letter-spacing: 0.2px;
+      flex-shrink: 0;
+    }
+    .sub-nav-item.active .sub-bracket-count {
+      background: rgba(0, 80, 229, 0.16);
+      color: #0050e5;
+    }
+    :host-context(.dark-mode) .sub-bracket-count,
+    .dark-theme .sub-bracket-count,
+    body.dark .sub-bracket-count {
+      color: #60a5fa;
+      background: rgba(96, 165, 250, 0.16);
+    }
 
     /* Sidebar Mode Switcher (Admin Console <-> Users Workspace) */
     .sidebar-mode-switcher {
@@ -3779,6 +3808,8 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   private committeeAliasesSub?: Subscription;
   private openShiftsSub?: Subscription;
   public openShiftsCount = 0;
+  private staffMessagesSub?: Subscription;
+  public staffMessagesCount = 0;
   sidebarCollapsed = false;
   darkMode = false;
 
@@ -4729,6 +4760,15 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     });
     this.workforceService.refreshOpenShiftsCount();
 
+    // 0b. Live staff messages pool indicator for admin sidebar
+    this.staffMessagesSub = this.workforceService.staffMessagesCount$.subscribe(count => {
+      this.staffMessagesCount = count;
+      this.cdr.markForCheck();
+    });
+    if (this.isAdmin) {
+      this.workforceService.refreshStaffMessagesCount();
+    }
+
     // Schedule non-intrusive soft push prompt reminder
     this.schedulePushNotificationSoftPrompt();
 
@@ -4883,6 +4923,9 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       this.updateActiveMenu(this.currentRoute);
       this.handleRouteTab(this.currentRoute);
       this.resetShellViewportOffsets();
+      if (this.isAdmin && this.isFeatureActive('bcp-staff-rota')) {
+        this.workforceService.refreshStaffMessagesCount();
+      }
       if (typeof window !== 'undefined' && window.innerWidth <= 900) {
         this.closeSidebarMobile();
       }
@@ -6377,5 +6420,6 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.committeeAliasesSub?.unsubscribe();
     this.openShiftsSub?.unsubscribe();
+    this.staffMessagesSub?.unsubscribe();
   }
 }
