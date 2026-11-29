@@ -161,14 +161,6 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
             <span class="material-symbols-outlined spin" *ngIf="isSavingPolicies">sync</span>
             {{ isSavingPolicies ? 'Saving...' : 'Save Policies' }}
           </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            *ngIf="activeTab === 'emergency'"
-            (click)="openEmergencyCategoryModal()"
-          >
-            <span class="material-symbols-outlined">add</span> Add Incident Category
-          </button>
         </div>
       </div>
 
@@ -243,8 +235,8 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
           [class.active]="activeTab === 'emergency'"
           (click)="activeTab = 'emergency'"
         >
-          <span class="material-symbols-outlined" style="color: #dc2626;">e911</span>
-          <span>Emergency SOS Protocols</span>
+          <span class="material-symbols-outlined text-danger">warning</span>
+          <span>Emergency Protocols</span>
           <span class="tab-count">{{ emergencyCategories.length }}</span>
         </button>
       </div>
@@ -307,12 +299,14 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
       <!-- TAB 1B: SHIFT ID & NUMBERING FORMAT -->
       <!-- ========================================================================= -->
       <div class="tab-pane" *ngIf="activeTab === 'shift-id'">
-        <div class="policy-grid">
+        <div class="policy-grid shift-id-grid">
           <!-- Left: 3 Format Options & Prefix Configuration -->
-          <div class="content-card">
+          <div class="content-card shift-format-card">
             <div class="card-header-bar">
               <div class="header-bar-left">
-                <span class="material-symbols-outlined text-blue">tag</span>
+                <div class="header-icon-box">
+                  <span class="material-symbols-outlined text-blue">tag</span>
+                </div>
                 <div>
                   <h3 class="card-heading">Shift ID &amp; Reference Code Format</h3>
                   <p class="card-sub">Choose how Shift IDs are automatically generated across the Shift Schedule Directory, Push Alerts, and Timesheets.</p>
@@ -320,116 +314,123 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
               </div>
             </div>
 
-            <div class="policy-form p-4">
-              <!-- Prefix Input -->
-              <div class="form-group mb-4">
-                <label class="form-label fw-bold">Organization / Shift Prefix (2–6 Characters)</label>
-                <p class="text-muted small mb-2">Defaults to your company initials (e.g. <strong>NPS</strong> for NightPress Security) or <strong>SHF</strong>.</p>
-                <div class="d-flex align-items-center gap-2" style="max-width: 240px;">
+            <div class="policy-form shift-config-form">
+              <!-- Prefix Input Group -->
+              <div class="shift-prefix-section">
+                <div class="prefix-header-row">
+                  <label class="section-subheading">Organization / Shift Prefix</label>
+                  <span class="prefix-length-badge">2–6 Characters</span>
+                </div>
+                <p class="prefix-help-text">Defaults to your company initials (e.g. <strong>NPS</strong> for NightPress Security) or <strong>SHF</strong>.</p>
+
+                <div class="prefix-input-wrap">
+                  <span class="prefix-icon material-symbols-outlined">badge</span>
                   <input
                     type="text"
-                    class="form-control text-uppercase fw-bold"
+                    class="prefix-text-input"
                     [(ngModel)]="policies.shiftCodePrefix"
                     name="shiftCodePrefix"
                     maxlength="6"
                     placeholder="e.g. NPS or SHF"
                   />
+                  <div class="prefix-active-chip" *ngIf="policies.shiftCodePrefix">
+                    <span>Active:</span>
+                    <strong>{{ policies.shiftCodePrefix.toUpperCase() }}</strong>
+                  </div>
                 </div>
               </div>
 
               <!-- 3 Visual Radio Options -->
-              <div class="form-group mb-4">
-                <label class="form-label fw-bold mb-2">Select Shift Numbering Standard</label>
-                <div class="d-flex flex-column gap-3">
+              <div class="shift-numbering-section">
+                <div class="section-header-row">
+                  <label class="section-subheading">Select Shift Numbering Standard</label>
+                  <span class="format-rule-hint">Applies to all newly scheduled duties</span>
+                </div>
+
+                <div class="radio-cards-stack">
                   <!-- Option 1 (Default) -->
-                  <label
-                    class="radio-option-card p-3 border rounded-3"
-                    style="cursor: pointer;"
-                    [style.background]="(policies.shiftCodeFormat || 'Sequential') === 'Sequential' ? '#eff6ff' : '#ffffff'"
-                    [style.border-color]="(policies.shiftCodeFormat || 'Sequential') === 'Sequential' ? '#0050e5' : '#e2e8f0'"
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="(policies.shiftCodeFormat || 'Sequential') === 'Sequential'"
+                    (click)="policies.shiftCodeFormat = 'Sequential'"
                   >
-                    <div class="d-flex align-items-start gap-2">
-                      <input
-                        type="radio"
-                        name="shiftCodeFormat"
-                        value="Sequential"
-                        [(ngModel)]="policies.shiftCodeFormat"
-                        style="margin-top: 4px;"
-                      />
-                      <div class="w-100">
-                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                          <strong>Option 1: Continuous Sequential ID (Recommended Default)</strong>
-                          <span class="code-badge">{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-00001</span>
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="(policies.shiftCodeFormat || 'Sequential') === 'Sequential'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Option 1: Continuous Sequential ID</span>
+                          <span class="badge-recommended">Recommended Default</span>
                         </div>
-                        <p class="text-muted small mb-0 mt-1">
-                          Short, invoice-style continuous numbering (<code>{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-00001</code>, <code>{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-00002</code>, <code>{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-00003</code>). Never resets per day, easy to read on mobile push alerts and over the phone.
+                        <p class="option-description">
+                          Short, invoice-style continuous numbering (<code>{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-00001</code>, <code>{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-00002</code>). Never resets per day, highly legible on mobile push alerts, duty SMS, and verbal radio dispatch.
                         </p>
                       </div>
                     </div>
-                  </label>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill">{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-00001</span>
+                    </div>
+                  </div>
 
                   <!-- Option 2 -->
-                  <label
-                    class="radio-option-card p-3 border rounded-3"
-                    style="cursor: pointer;"
-                    [style.background]="policies.shiftCodeFormat === 'SiteSequential' ? '#eff6ff' : '#ffffff'"
-                    [style.border-color]="policies.shiftCodeFormat === 'SiteSequential' ? '#0050e5' : '#e2e8f0'"
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="policies.shiftCodeFormat === 'SiteSequential'"
+                    (click)="policies.shiftCodeFormat = 'SiteSequential'"
                   >
-                    <div class="d-flex align-items-start gap-2">
-                      <input
-                        type="radio"
-                        name="shiftCodeFormat"
-                        value="SiteSequential"
-                        [(ngModel)]="policies.shiftCodeFormat"
-                        style="margin-top: 4px;"
-                      />
-                      <div class="w-100">
-                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                          <strong>Option 2: Venue / Site Code + Continuous Sequence</strong>
-                          <span class="code-badge">WEM-00001 &bull; ABJ-00002</span>
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="policies.shiftCodeFormat === 'SiteSequential'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Option 2: Venue / Site Code + Continuous Sequence</span>
                         </div>
-                        <p class="text-muted small mb-0 mt-1">
-                          Automatically prefixes each shift with the 3-letter Client Site / Venue initials (e.g., <code>WEM-00001</code> for Wembley Stadium, <code>ABJ-00002</code> for Abuja Venue) followed by the continuous shift number.
+                        <p class="option-description">
+                          Automatically prefixes each shift with the 3-letter Client Site or Venue code (e.g., <code>WEM-00001</code> for Wembley Stadium, <code>ABJ-00002</code> for Abuja Venue) followed by the sequential shift counter.
                         </p>
                       </div>
                     </div>
-                  </label>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill">WEM-00001</span>
+                    </div>
+                  </div>
 
                   <!-- Option 3 -->
-                  <label
-                    class="radio-option-card p-3 border rounded-3"
-                    style="cursor: pointer;"
-                    [style.background]="policies.shiftCodeFormat === 'DateDaily' ? '#eff6ff' : '#ffffff'"
-                    [style.border-color]="policies.shiftCodeFormat === 'DateDaily' ? '#0050e5' : '#e2e8f0'"
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="policies.shiftCodeFormat === 'DateDaily'"
+                    (click)="policies.shiftCodeFormat = 'DateDaily'"
                   >
-                    <div class="d-flex align-items-start gap-2">
-                      <input
-                        type="radio"
-                        name="shiftCodeFormat"
-                        value="DateDaily"
-                        [(ngModel)]="policies.shiftCodeFormat"
-                        style="margin-top: 4px;"
-                      />
-                      <div class="w-100">
-                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-                          <strong>Option 3: Date-Stamped Daily Counter</strong>
-                          <span class="code-badge">{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-20261127-001</span>
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="policies.shiftCodeFormat === 'DateDaily'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Option 3: Date-Stamped Daily Counter</span>
                         </div>
-                        <p class="text-muted small mb-0 mt-1">
-                          Embeds the full shift date (<code>YYYYMMDD</code>) and a 3-digit daily counter (<code>-001</code>, <code>-002</code>) that counts how many shifts are scheduled on that specific calendar date.
+                        <p class="option-description">
+                          Embeds the full duty date (<code>YYYYMMDD</code>) and a 3-digit daily counter (<code>-001</code>, <code>-002</code>) that resets daily at midnight.
                         </p>
                       </div>
                     </div>
-                  </label>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill">{{ (policies.shiftCodePrefix || 'SHF').toUpperCase() }}-20261127-001</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 pt-3 border-top">
+              <!-- Action Bar -->
+              <div class="shift-format-actions">
                 <button
                   type="button"
                   class="btn btn-outline"
                   (click)="renumberAllExistingShifts()"
                   [disabled]="isRenumberingShifts"
+                  title="Update and renumber all past and future shifts to match the selected standard"
                 >
                   <span class="material-symbols-outlined" [class.spin]="isRenumberingShifts">autorenew</span>
                   <span>{{ isRenumberingShifts ? 'Re-Numbering Shifts...' : 'Apply Format to Existing Shifts' }}</span>
@@ -450,50 +451,106 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
           </div>
 
           <!-- Right: Live Preview Card -->
-          <div class="content-card">
+          <div class="content-card shift-preview-card">
             <div class="card-header-bar">
               <div class="header-bar-left">
-                <span class="material-symbols-outlined text-blue">preview</span>
+                <div class="header-icon-box preview-icon-box">
+                  <span class="material-symbols-outlined text-blue">preview</span>
+                </div>
                 <div>
                   <h3 class="card-heading">Live Shift Directory &amp; Push Alert Preview</h3>
-                  <p class="card-sub">How your Shift IDs will appear in the Shift Manager table and mobile push notifications.</p>
+                  <p class="card-sub">Real-time simulation of shift references in management tables and officer mobile alerts.</p>
                 </div>
               </div>
             </div>
 
-            <div class="p-4 d-flex flex-column gap-3">
-              <div class="preview-box p-3 border rounded-3 bg-light">
-                <span class="text-muted text-uppercase fw-bold small" style="font-size: 11px; letter-spacing: 0.5px;">
-                  SAMPLE SHIFT SCHEDULE DIRECTORY ROWS
-                </span>
-                <div class="mt-2 d-flex flex-column gap-2">
-                  <div class="d-flex align-items-center justify-content-between p-2 bg-white border rounded-2">
-                    <span class="code-badge">{{ getSampleShiftCode(1, 'WEM', '20261127') }}</span>
-                    <span class="small text-dark fw-semibold">Wembley Stadium &bull; Fri, 27 Nov</span>
+            <div class="shift-preview-body">
+              <!-- Section 1: Directory Table Preview Mockup -->
+              <div class="preview-section-card">
+                <div class="preview-section-title-row">
+                  <span class="material-symbols-outlined title-icon">table_chart</span>
+                  <span class="preview-section-label">ADMINISTRATIVE SHIFT DIRECTORY PREVIEW</span>
+                </div>
+
+                <div class="mock-directory-table">
+                  <div class="mock-table-header">
+                    <span class="col-code">SHIFT CODE</span>
+                    <span class="col-venue">VENUE &amp; DUTY POST</span>
+                    <span class="col-date">DATE</span>
                   </div>
-                  <div class="d-flex align-items-center justify-content-between p-2 bg-white border rounded-2">
-                    <span class="code-badge">{{ getSampleShiftCode(2, 'ABJ', '20261123') }}</span>
-                    <span class="small text-dark fw-semibold">Abuja Venue &bull; Mon, 23 Nov</span>
+                  <div class="mock-table-row">
+                    <span class="col-code">
+                      <span class="code-badge-live">{{ getSampleShiftCode(1, 'WEM', '20261127') }}</span>
+                    </span>
+                    <span class="col-venue">
+                      <span class="venue-name">Wembley Stadium</span>
+                      <span class="post-sub">Static Security Guard</span>
+                    </span>
+                    <span class="col-date">Fri, 27 Nov</span>
                   </div>
-                  <div class="d-flex align-items-center justify-content-between p-2 bg-white border rounded-2">
-                    <span class="code-badge">{{ getSampleShiftCode(3, 'WEM', '20261120') }}</span>
-                    <span class="small text-dark fw-semibold">Wembley Stadium &bull; Fri, 20 Nov</span>
+                  <div class="mock-table-row">
+                    <span class="col-code">
+                      <span class="code-badge-live">{{ getSampleShiftCode(2, 'ABJ', '20261123') }}</span>
+                    </span>
+                    <span class="col-venue">
+                      <span class="venue-name">Abuja Venue</span>
+                      <span class="post-sub">Door Supervisor</span>
+                    </span>
+                    <span class="col-date">Mon, 23 Nov</span>
+                  </div>
+                  <div class="mock-table-row">
+                    <span class="col-code">
+                      <span class="code-badge-live">{{ getSampleShiftCode(3, 'WEM', '20261120') }}</span>
+                    </span>
+                    <span class="col-venue">
+                      <span class="venue-name">Wembley Stadium</span>
+                      <span class="post-sub">CCTV Control Room</span>
+                    </span>
+                    <span class="col-date">Fri, 20 Nov</span>
                   </div>
                 </div>
               </div>
 
-              <div class="preview-box p-3 border rounded-3 bg-light">
-                <span class="text-muted text-uppercase fw-bold small" style="font-size: 11px; letter-spacing: 0.5px;">
-                  SAMPLE MOBILE PUSH NOTIFICATION
-                </span>
-                <div class="mt-2 p-3 bg-white border rounded-3 shadow-sm">
-                  <div class="fw-bold text-dark" style="font-size: 13.5px;">
-                    New Open Shift Available ({{ getSampleShiftCode(4, 'WEM', '20261128') }})
+              <!-- Section 2: Mobile Push Alert Preview -->
+              <div class="preview-section-card">
+                <div class="preview-section-title-row">
+                  <span class="material-symbols-outlined title-icon">smartphone</span>
+                  <span class="preview-section-label">GUARD MOBILE PUSH NOTIFICATION PREVIEW</span>
+                </div>
+
+                <div class="mock-phone-notification">
+                  <div class="notification-header">
+                    <div class="app-identity">
+                      <div class="app-icon-mini">
+                        <span class="material-symbols-outlined">shield</span>
+                      </div>
+                      <span class="app-name">Ozikol BCC</span>
+                      <span class="dot">&bull;</span>
+                      <span class="timestamp">Just now</span>
+                    </div>
+                    <span class="material-symbols-outlined notif-bell">notifications_active</span>
                   </div>
-                  <div class="text-muted small mt-1">
-                    A new open shift ({{ getSampleShiftCode(4, 'WEM', '20261128') }}) has been posted at Wembley Stadium for Sat, 28 Nov 2026 07:00 – 16:00.
+                  <div class="notification-title">
+                    New Open Shift Available: <span class="highlight-code">({{ getSampleShiftCode(4, 'WEM', '20261128') }})</span>
+                  </div>
+                  <div class="notification-body">
+                    A new open shift ({{ getSampleShiftCode(4, 'WEM', '20261128') }}) has been published at Wembley Stadium for Sat, 28 Nov 2026 07:00 – 16:00.
+                  </div>
+                  <div class="notification-action-row">
+                    <span class="action-chip">
+                      <span class="material-symbols-outlined">touch_app</span>
+                      <span>Review &amp; Claim Shift</span>
+                    </span>
                   </div>
                 </div>
+              </div>
+
+              <!-- Synchronization Info Notice -->
+              <div class="sync-notice-box">
+                <span class="material-symbols-outlined sync-icon">sync</span>
+                <p>
+                  Shift references are automatically synchronized across SMS dispatch broadcasts, mobile clock-in geofences, and payroll exports.
+                </p>
               </div>
             </div>
           </div>
@@ -814,7 +871,9 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
         <div class="content-card">
           <div class="card-header-bar">
             <div class="header-bar-left">
-              <span class="material-symbols-outlined" style="color: #dc2626;">e911</span>
+              <div class="header-icon-box icon-box-emergency">
+                <span class="material-symbols-outlined text-danger">warning</span>
+              </div>
               <div>
                 <h3 class="card-heading">Emergency &amp; Security Incident Protocols</h3>
                 <p class="card-sub">
@@ -822,7 +881,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
                 </p>
               </div>
             </div>
-            <div class="header-bar-right d-flex gap-2">
+            <div class="header-bar-right">
               <button type="button" class="btn btn-outline btn-sm" (click)="resetEmergencyCategoriesToDefault()" title="Restore platform baseline categories">
                 <span class="material-symbols-outlined">restart_alt</span> Reset to Baseline
               </button>
@@ -899,12 +958,14 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
       <!-- TAB: STAFF DASHBOARD & PAYROLL DISPLAY POLICY -->
       <!-- ========================================================================= -->
       <div class="tab-pane" *ngIf="activeTab === 'payroll'">
-        <div class="policy-grid">
-          <!-- Earnings Display Mode Card -->
-          <div class="content-card">
+        <div class="policy-grid payroll-grid">
+          <!-- Earnings Display Mode & Policy Config Card -->
+          <div class="content-card payroll-config-card">
             <div class="card-header-bar">
               <div class="header-bar-left">
-                <span class="material-symbols-outlined text-blue">account_balance_wallet</span>
+                <div class="header-icon-box">
+                  <span class="material-symbols-outlined text-blue">account_balance_wallet</span>
+                </div>
                 <div>
                   <h3 class="card-heading">Staff Dashboard Earnings Display</h3>
                   <p class="card-sub">Configure whether officers view gross pay or estimated take-home (after tax) on their personal schedule dashboard.</p>
@@ -912,104 +973,196 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
               </div>
             </div>
 
-            <div class="policy-form p-4">
-              <!-- Radio choices -->
-              <div class="form-group mb-4">
-                <label class="form-label fw-bold mb-2">Earnings Display Mode</label>
-                <div class="d-flex flex-column gap-3">
-                  <label class="radio-option-card p-3 border rounded-3" [style.background]="policies.staffEarningsDisplayMode === 'GrossOnly' ? '#eff6ff' : '#ffffff'" [style.border-color]="policies.staffEarningsDisplayMode === 'GrossOnly' ? '#3b82f6' : '#e2e8f0'">
-                    <div class="d-flex align-items-start gap-2">
-                      <input type="radio" name="staffEarningsDisplayMode" value="GrossOnly" [(ngModel)]="policies.staffEarningsDisplayMode" style="margin-top: 4px;" />
-                      <div>
-                        <strong>Gross Pay (Before Tax) &mdash; Recommended for Subcontractors &amp; Contractors</strong>
-                        <p class="text-muted small mb-0 mt-1">Staff member sees total scheduled gross earnings (Hours &times; Pay Rate) without deductions. Ideal for self-employed and pre-tax rosters.</p>
-                      </div>
-                    </div>
-                  </label>
-
-                  <label class="radio-option-card p-3 border rounded-3" [style.background]="policies.staffEarningsDisplayMode === 'EstimatedNet' ? '#eff6ff' : '#ffffff'" [style.border-color]="policies.staffEarningsDisplayMode === 'EstimatedNet' ? '#3b82f6' : '#e2e8f0'">
-                    <div class="d-flex align-items-start gap-2">
-                      <input type="radio" name="staffEarningsDisplayMode" value="EstimatedNet" [(ngModel)]="policies.staffEarningsDisplayMode" style="margin-top: 4px;" />
-                      <div>
-                        <strong>Estimated Net Take-Home (After Tax) &mdash; Recommended for PAYE Staff</strong>
-                        <p class="text-muted small mb-0 mt-1">Applies an estimated statutory payroll tax &amp; NI withholding deduction percentage.</p>
-                      </div>
-                    </div>
-                  </label>
-
-                  <label class="radio-option-card p-3 border rounded-3" [style.background]="policies.staffEarningsDisplayMode === 'Both' ? '#eff6ff' : '#ffffff'" [style.border-color]="policies.staffEarningsDisplayMode === 'Both' ? '#3b82f6' : '#e2e8f0'">
-                    <div class="d-flex align-items-start gap-2">
-                      <input type="radio" name="staffEarningsDisplayMode" value="Both" [(ngModel)]="policies.staffEarningsDisplayMode" style="margin-top: 4px;" />
-                      <div>
-                        <strong>Dual Display (Gross &amp; Estimated Net)</strong>
-                        <p class="text-muted small mb-0 mt-1">Displays primary Gross Pay with secondary Estimated Net side-by-side.</p>
-                      </div>
-                    </div>
-                  </label>
+            <div class="policy-form payroll-config-form">
+              <!-- Earnings Display Mode Section -->
+              <div class="payroll-section">
+                <div class="section-header-row">
+                  <label class="section-subheading">Earnings Display Mode</label>
+                  <span class="format-rule-hint">Controls staff mobile &amp; web dashboard views</span>
                 </div>
-              </div>
 
-              <!-- Estimated Withholding Rate % -->
-              <div class="form-group mb-4" *ngIf="policies.staffEarningsDisplayMode !== 'GrossOnly'">
-                <label class="form-label fw-bold">Estimated Statutory Withholding Rate (%)</label>
-                <p class="text-muted small mb-2">Estimated income tax and social insurance percentage deducted from gross pay for preview purposes.</p>
-                <div class="d-flex align-items-center gap-2" style="max-width: 200px;">
-                  <input
-                    type="number"
-                    class="form-control text-center"
-                    [(ngModel)]="policies.estimatedTaxWithholdingPercent"
-                    name="estimatedTaxWithholdingPercent"
-                    min="0"
-                    max="60"
-                    step="0.5"
-                    placeholder="e.g. 18.0"
-                  />
-                  <span class="fw-bold text-muted">%</span>
-                </div>
-              </div>
-
-              <!-- Payday Schedule Configurator -->
-              <div class="border-top pt-4">
-                <h4 class="fw-bold mb-1">Payday Distribution Schedule</h4>
-                <p class="text-muted small mb-3">Controls the dynamic date and countdown shown on the member's Upcoming Payday dashboard card.</p>
-
-                <div class="row g-3">
-                  <div class="col-md-6">
-                    <label class="form-label fw-bold">Disbursement Frequency</label>
-                    <select class="form-select" [(ngModel)]="policies.paydayFrequency" name="paydayFrequency">
-                      <option value="Weekly">Weekly (Every Week)</option>
-                      <option value="BiWeekly">Bi-Weekly (Every 2 Weeks)</option>
-                      <option value="Monthly">Monthly</option>
-                    </select>
+                <div class="radio-cards-stack">
+                  <!-- Option 1: Gross Pay (Before Tax) -->
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="(policies.staffEarningsDisplayMode || 'GrossOnly') === 'GrossOnly'"
+                    (click)="policies.staffEarningsDisplayMode = 'GrossOnly'"
+                  >
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="(policies.staffEarningsDisplayMode || 'GrossOnly') === 'GrossOnly'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Gross Pay (Before Tax)</span>
+                          <span class="badge-recommended">Recommended for Contractors</span>
+                        </div>
+                        <p class="option-description">
+                          Staff member sees total scheduled gross earnings (Hours &times; Pay Rate) without deductions. Ideal for self-employed, CIS, and pre-tax rosters.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill">PRE-TAX</span>
+                    </div>
                   </div>
 
-                  <div class="col-md-6">
-                    <label class="form-label fw-bold">Disbursement Day</label>
-                    <select class="form-select" [(ngModel)]="policies.paydaySpecificDay" name="paydaySpecificDay" *ngIf="policies.paydayFrequency !== 'Monthly'">
-                      <option value="Friday">Friday (Default)</option>
-                      <option value="Thursday">Thursday</option>
-                      <option value="Monday">Monday</option>
-                      <option value="Wednesday">Wednesday</option>
-                    </select>
+                  <!-- Option 2: Estimated Net Take-Home (After Tax) -->
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="policies.staffEarningsDisplayMode === 'EstimatedNet'"
+                    (click)="policies.staffEarningsDisplayMode = 'EstimatedNet'"
+                  >
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="policies.staffEarningsDisplayMode === 'EstimatedNet'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Estimated Net Take-Home (After Tax)</span>
+                          <span class="badge-accent">Recommended for PAYE</span>
+                        </div>
+                        <p class="option-description">
+                          Applies an estimated statutory payroll tax &amp; NI withholding deduction percentage to calculate realistic take-home pay.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill badge-net-pill">EST. NET</span>
+                    </div>
+                  </div>
+
+                  <!-- Option 3: Dual Display (Gross & Estimated Net) -->
+                  <div
+                    class="shift-option-card"
+                    [class.selected]="policies.staffEarningsDisplayMode === 'Both'"
+                    (click)="policies.staffEarningsDisplayMode = 'Both'"
+                  >
+                    <div class="option-card-left">
+                      <div class="custom-radio-indicator" [class.checked]="policies.staffEarningsDisplayMode === 'Both'">
+                        <div class="radio-dot"></div>
+                      </div>
+                      <div class="option-details">
+                        <div class="option-title-row">
+                          <span class="option-title">Dual Display (Gross &amp; Estimated Net)</span>
+                          <span class="badge-neutral">Dual View</span>
+                        </div>
+                        <p class="option-description">
+                          Displays primary Gross Pay alongside secondary Estimated Net side-by-side on shift cards and summary widgets.
+                        </p>
+                      </div>
+                    </div>
+                    <div class="option-card-right">
+                      <span class="code-badge-pill badge-dual-pill">DUAL VIEW</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Estimated Statutory Withholding Rate (%) -->
+              <div class="payroll-withholding-box" *ngIf="policies.staffEarningsDisplayMode !== 'GrossOnly'">
+                <div class="withholding-header">
+                  <div class="withholding-title-wrap">
+                    <span class="material-symbols-outlined withholding-icon">account_balance</span>
+                    <div>
+                      <label class="section-subheading">Estimated Statutory Withholding Rate</label>
+                      <p class="withholding-sub">Estimated income tax and social insurance percentage deducted from gross pay for preview purposes.</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="withholding-input-row">
+                  <div class="rate-input-wrap">
+                    <span class="rate-icon material-symbols-outlined">percent</span>
                     <input
-                      type="text"
-                      class="form-control"
-                      [(ngModel)]="policies.paydaySpecificDay"
-                      name="paydaySpecificDay"
-                      *ngIf="policies.paydayFrequency === 'Monthly'"
-                      placeholder="e.g. 28th or Last Working Day"
+                      type="number"
+                      class="rate-text-input"
+                      [(ngModel)]="policies.estimatedTaxWithholdingPercent"
+                      name="estimatedTaxWithholdingPercent"
+                      min="0"
+                      max="60"
+                      step="0.5"
+                      placeholder="e.g. 20.0"
                     />
+                    <span class="rate-suffix">%</span>
+                  </div>
+                  <div class="rate-indicator-chip" *ngIf="previewWithholdingPercent > 0">
+                    <span>Withholding:</span>
+                    <strong>{{ previewWithholdingPercent }}%</strong>
+                    <span class="rate-example">(-{{ policies.currencySymbol || '£' }}{{ previewWithheldAmount.toFixed(2) }} on {{ policies.currencySymbol || '£' }}108 shift)</span>
                   </div>
                 </div>
+              </div>
+
+              <!-- Payday Distribution Schedule -->
+              <div class="payroll-schedule-box">
+                <div class="section-header-row">
+                  <label class="section-subheading">Payday Distribution Schedule</label>
+                  <span class="format-rule-hint">Member dashboard countdown display</span>
+                </div>
+                <p class="prefix-help-text">Controls the dynamic date and countdown shown on the member's Upcoming Payday dashboard card.</p>
+
+                <div class="schedule-inputs-grid">
+                  <div class="schedule-field">
+                    <label class="schedule-field-label">Disbursement Frequency</label>
+                    <div class="select-input-wrap">
+                      <span class="material-symbols-outlined select-icon">event_repeat</span>
+                      <select class="schedule-select-input" [(ngModel)]="policies.paydayFrequency" name="paydayFrequency">
+                        <option value="Weekly">Weekly (Every Week)</option>
+                        <option value="BiWeekly">Bi-Weekly (Every 2 Weeks)</option>
+                        <option value="Monthly">Monthly</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div class="schedule-field">
+                    <label class="schedule-field-label">Disbursement Day</label>
+                    <div class="select-input-wrap" *ngIf="policies.paydayFrequency !== 'Monthly'">
+                      <span class="material-symbols-outlined select-icon">calendar_today</span>
+                      <select class="schedule-select-input" [(ngModel)]="policies.paydaySpecificDay" name="paydaySpecificDay">
+                        <option value="Friday">Friday (Default)</option>
+                        <option value="Thursday">Thursday</option>
+                        <option value="Wednesday">Wednesday</option>
+                        <option value="Monday">Monday</option>
+                      </select>
+                    </div>
+                    <div class="text-input-wrap" *ngIf="policies.paydayFrequency === 'Monthly'">
+                      <span class="material-symbols-outlined select-icon">calendar_month</span>
+                      <input
+                        type="text"
+                        class="schedule-text-input"
+                        [(ngModel)]="policies.paydaySpecificDay"
+                        name="paydaySpecificDay"
+                        placeholder="e.g. 28th or Last Working Day"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Action Bar -->
+              <div class="payroll-actions-bar">
+                <button
+                  type="button"
+                  class="btn btn-primary"
+                  (click)="savePolicies()"
+                  [disabled]="isSavingPolicies"
+                >
+                  <span class="material-symbols-outlined" *ngIf="!isSavingPolicies">save</span>
+                  <span class="material-symbols-outlined spin" *ngIf="isSavingPolicies">sync</span>
+                  <span>{{ isSavingPolicies ? 'Saving Policy...' : 'Save Earnings & Payday Policy' }}</span>
+                </button>
               </div>
             </div>
           </div>
 
-          <!-- Live Preview Card -->
-          <div class="content-card">
+          <!-- Right: Live Member Card Preview -->
+          <div class="content-card payroll-preview-card">
             <div class="card-header-bar">
               <div class="header-bar-left">
-                <span class="material-symbols-outlined text-blue">preview</span>
+                <div class="header-icon-box">
+                  <span class="material-symbols-outlined text-blue">visibility</span>
+                </div>
                 <div>
                   <h3 class="card-heading">Live Member Card Preview</h3>
                   <p class="card-sub">Real-time simulation of the dashboard cards as seen by your staff officers.</p>
@@ -1017,38 +1170,97 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
               </div>
             </div>
 
-            <div class="p-4 d-flex flex-column gap-3">
-              <!-- Earnings Preview -->
-              <div class="preview-box p-3 border rounded-3 bg-light">
-                <span class="text-muted text-uppercase fw-bold small" style="font-size: 11px; letter-spacing: 0.5px;">
-                  {{ policies.staffEarningsDisplayMode === 'GrossOnly' ? 'ESTIMATED GROSS PAY' : 'ESTIMATED TAKE-HOME PAY' }}
-                </span>
-                <div class="d-flex align-items-baseline gap-2 mt-1">
-                  <h2 class="mb-0 fw-bold text-dark">
-                    {{ policies.staffEarningsDisplayMode === 'GrossOnly' ? ((policies.currencySymbol || '£') + '108.00') : ((policies.currencySymbol || '£') + (108.0 * (1 - (policies.estimatedTaxWithholdingPercent || 0) / 100)).toFixed(2)) }}
-                  </h2>
-                  <span class="badge bg-primary" *ngIf="policies.staffEarningsDisplayMode === 'GrossOnly'">PRE-TAX</span>
-                  <span class="badge bg-success" *ngIf="policies.staffEarningsDisplayMode !== 'GrossOnly'">EST. NET</span>
+            <div class="payroll-preview-body">
+              <!-- Preview Card 1: Earnings Widget Mockup -->
+              <div class="preview-widget-card">
+                <div class="widget-header">
+                  <div class="widget-identity">
+                    <div class="widget-icon-box bg-blue-subtle">
+                      <span class="material-symbols-outlined">payments</span>
+                    </div>
+                    <div class="widget-titles">
+                      <span class="widget-tag">{{ policies.staffEarningsDisplayMode === 'GrossOnly' ? 'ESTIMATED GROSS PAY' : 'ESTIMATED TAKE-HOME PAY' }}</span>
+                      <span class="widget-subtitle">Current Pay Period • Scheduled Rota</span>
+                    </div>
+                  </div>
+                  <span class="badge-status-pill" [class.badge-gross]="policies.staffEarningsDisplayMode === 'GrossOnly'" [class.badge-net]="policies.staffEarningsDisplayMode === 'EstimatedNet'" [class.badge-dual]="policies.staffEarningsDisplayMode === 'Both'">
+                    {{ policies.staffEarningsDisplayMode === 'GrossOnly' ? 'PRE-TAX' : (policies.staffEarningsDisplayMode === 'Both' ? 'DUAL VIEW' : 'EST. NET') }}
+                  </span>
                 </div>
-                <p class="text-muted small mt-2 mb-0" *ngIf="policies.staffEarningsDisplayMode === 'GrossOnly'">
-                  8h across 1 rostered shift &bull; Gross earnings before tax
-                </p>
-                <p class="text-muted small mt-2 mb-0" *ngIf="policies.staffEarningsDisplayMode !== 'GrossOnly'">
-                  Gross: {{ policies.currencySymbol || '£' }}108.00 &bull; {{ policies.estimatedTaxWithholdingPercent || 0 }}% Est. Withheld
-                </p>
+
+                <div class="widget-amount-section">
+                  <div class="widget-primary-amount">
+                    <span class="currency-symbol">{{ policies.currencySymbol || '£' }}</span>
+                    <span class="amount-digits">{{ (policies.staffEarningsDisplayMode === 'GrossOnly' ? previewGrossAmount : previewNetAmount).toFixed(2) }}</span>
+                  </div>
+                  <div class="widget-breakdown-row" *ngIf="policies.staffEarningsDisplayMode === 'GrossOnly'">
+                    <span class="material-symbols-outlined info-sub-icon">schedule</span>
+                    <span>8.0 hrs across 1 duty &bull; Gross earnings before statutory deductions</span>
+                  </div>
+                  <div class="widget-breakdown-row" *ngIf="policies.staffEarningsDisplayMode === 'EstimatedNet'">
+                    <span class="material-symbols-outlined info-sub-icon">toll</span>
+                    <span>Gross: <strong>{{ policies.currencySymbol || '£' }}{{ previewGrossAmount.toFixed(2) }}</strong> &bull; {{ previewWithholdingPercent }}% Est. Withheld (-{{ policies.currencySymbol || '£' }}{{ previewWithheldAmount.toFixed(2) }})</span>
+                  </div>
+                  <div class="widget-dual-breakdown" *ngIf="policies.staffEarningsDisplayMode === 'Both'">
+                    <div class="dual-item">
+                      <span class="dual-label">Gross Scheduled</span>
+                      <span class="dual-val">{{ policies.currencySymbol || '£' }}{{ previewGrossAmount.toFixed(2) }}</span>
+                    </div>
+                    <div class="dual-divider"></div>
+                    <div class="dual-item">
+                      <span class="dual-label">Est. Net ({{ previewWithholdingPercent }}%)</span>
+                      <span class="dual-val text-green">{{ policies.currencySymbol || '£' }}{{ previewNetAmount.toFixed(2) }}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="widget-footer-bar">
+                  <div class="footer-chip">
+                    <span class="material-symbols-outlined">verified</span>
+                    <span>Static Security Guard &bull; {{ policies.currencySymbol || '£' }}13.50 / hr</span>
+                  </div>
+                </div>
               </div>
 
-              <!-- Payday Preview -->
-              <div class="preview-box p-3 border rounded-3 bg-light">
-                <span class="text-muted text-uppercase fw-bold small" style="font-size: 11px; letter-spacing: 0.5px;">
-                  UPCOMING PAYDAY
-                </span>
-                <div class="d-flex align-items-baseline gap-2 mt-1">
-                  <h3 class="mb-0 fw-bold text-dark">{{ policies.paydaySpecificDay || 'Friday' }}</h3>
-                  <span class="badge bg-secondary">{{ policies.paydayFrequency || 'Weekly' }} Cycle</span>
+              <!-- Preview Card 2: Upcoming Payday Mockup -->
+              <div class="preview-widget-card">
+                <div class="widget-header">
+                  <div class="widget-identity">
+                    <div class="widget-icon-box bg-purple-subtle">
+                      <span class="material-symbols-outlined">event_available</span>
+                    </div>
+                    <div class="widget-titles">
+                      <span class="widget-tag">UPCOMING PAYDAY</span>
+                      <span class="widget-subtitle">Next Scheduled Salary / Wage Run</span>
+                    </div>
+                  </div>
+                  <span class="badge-frequency-pill">
+                    {{ policies.paydayFrequency || 'Weekly' }} Cycle
+                  </span>
                 </div>
-                <p class="text-muted small mt-2 mb-0">
-                  Scheduled disbursement per organization payroll policy
+
+                <div class="payday-amount-section">
+                  <div class="payday-day-title">
+                    {{ policies.paydaySpecificDay || 'Friday' }}
+                  </div>
+                  <p class="payday-subtext">
+                    Scheduled disbursement per organization payroll policy via direct bank transfer (BACS).
+                  </p>
+                </div>
+
+                <div class="widget-footer-bar">
+                  <div class="footer-chip text-purple">
+                    <span class="material-symbols-outlined">account_balance</span>
+                    <span>Direct Deposit &bull; BACS Clearing</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Notice Box -->
+              <div class="sync-notice-box">
+                <span class="material-symbols-outlined sync-icon">info</span>
+                <p>
+                  <strong>Advisory Calculation:</strong> The estimated statutory withholding rate ({{ previewWithholdingPercent }}%) is applied for member dashboard visibility only. Final statutory deductions are processed through your official payroll system (e.g. HMRC RTI, PAYE, or Umbrella payroll).
                 </p>
               </div>
             </div>
@@ -1280,7 +1492,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
         <div class="modal-card" style="max-width: 520px;" (click)="$event.stopPropagation()">
           <div class="modal-header">
             <div class="modal-title-group">
-              <span class="material-symbols-outlined" style="color: #dc2626;">e911</span>
+              <span class="material-symbols-outlined text-danger">warning</span>
               <div>
                 <h3>{{ isEditingEmergencyCategory ? 'Edit Emergency Category' : 'Add Incident Category' }}</h3>
                 <p class="modal-subtitle">Define emergency classifications for staff SOS panic dispatches.</p>
@@ -1691,12 +1903,21 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
       padding: 1.25rem 1.5rem;
       border-bottom: 1px solid #f1f5f9;
       background: #ffffff;
+      gap: 1rem;
     }
 
     .header-bar-left {
       display: flex;
       align-items: center;
       gap: 0.75rem;
+      min-width: 0;
+    }
+
+    .header-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
     }
 
     .card-heading {
@@ -1917,6 +2138,902 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
 
     .policy-form {
       padding: 1.5rem;
+    }
+
+    /* Shift ID Format Tab Layout & Polish */
+    .shift-id-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+      gap: 1.5rem;
+      align-items: start;
+    }
+    @media (max-width: 1100px) {
+      .shift-id-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .header-icon-box {
+      width: 42px;
+      height: 42px;
+      border-radius: 10px;
+      background: #eff6ff;
+      border: 1px solid #dbeafe;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .header-icon-box .material-symbols-outlined {
+      font-size: 22px;
+      color: #0050e5;
+    }
+    .header-icon-box.preview-icon-box {
+      background: #f5f3ff;
+      border-color: #ede9fe;
+    }
+    .header-icon-box.preview-icon-box .material-symbols-outlined {
+      color: #7c3aed;
+    }
+    .header-icon-box.icon-box-emergency {
+      background: #fef2f2;
+      border-color: #fee2e2;
+    }
+    .header-icon-box.icon-box-emergency .material-symbols-outlined {
+      color: #dc2626;
+    }
+
+    .shift-config-form {
+      padding: 1.75rem !important;
+      display: flex;
+      flex-direction: column;
+      gap: 1.75rem;
+    }
+
+    /* Prefix Section */
+    .shift-prefix-section {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 16px 20px;
+    }
+    .prefix-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 4px;
+    }
+    .section-subheading {
+      font-size: 0.9375rem;
+      font-weight: 700;
+      color: #0f172a;
+      margin: 0;
+    }
+    .prefix-length-badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #475569;
+      background: #e2e8f0;
+      padding: 2px 8px;
+      border-radius: 9999px;
+    }
+    .prefix-help-text {
+      font-size: 0.8125rem;
+      color: #64748b;
+      margin: 0 0 12px 0;
+      line-height: 1.45;
+    }
+    .prefix-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      position: relative;
+    }
+    .prefix-icon {
+      position: absolute;
+      left: 12px;
+      color: #64748b;
+      font-size: 20px;
+      pointer-events: none;
+    }
+    .prefix-text-input {
+      width: 220px;
+      height: 44px;
+      padding: 0 14px 0 40px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 0.9375rem;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      background: #ffffff;
+      color: #0f172a;
+      transition: all 0.15s ease;
+    }
+    .prefix-text-input:focus {
+      outline: none;
+      border-color: #0050e5;
+      box-shadow: 0 0 0 3px rgba(0, 80, 229, 0.12);
+    }
+    .prefix-active-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+      font-size: 0.8125rem;
+    }
+    .prefix-active-chip strong {
+      font-weight: 800;
+      color: #0050e5;
+    }
+
+    /* Shift Numbering Section */
+    .shift-numbering-section {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .section-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .format-rule-hint {
+      font-size: 0.75rem;
+      color: #64748b;
+      font-style: italic;
+    }
+    .radio-cards-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .shift-option-card {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 18px;
+      border-radius: 12px;
+      border: 1.5px solid #e2e8f0;
+      background: #ffffff;
+      cursor: pointer;
+      transition: all 0.18s ease;
+      user-select: none;
+    }
+    .shift-option-card:hover {
+      border-color: #94a3b8;
+      background: #f8fafc;
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.04);
+    }
+    .shift-option-card.selected {
+      border-color: #0050e5;
+      background: #f8faff;
+      box-shadow: 0 0 0 1px #0050e5, 0 6px 16px rgba(0, 80, 229, 0.08);
+    }
+    .option-card-left {
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+      flex: 1;
+      min-width: 0;
+    }
+    .custom-radio-indicator {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid #cbd5e1;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 3px;
+      flex-shrink: 0;
+      transition: all 0.15s ease;
+    }
+    .custom-radio-indicator.checked {
+      border-color: #0050e5;
+    }
+    .radio-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #0050e5;
+      opacity: 0;
+      transform: scale(0.6);
+      transition: all 0.15s ease;
+    }
+    .custom-radio-indicator.checked .radio-dot {
+      opacity: 1;
+      transform: scale(1);
+    }
+    .option-details {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+      min-width: 0;
+    }
+    .option-title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .option-title {
+      font-size: 0.9375rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .shift-option-card.selected .option-title {
+      color: #0050e5;
+    }
+    .badge-recommended {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      color: #15803d;
+      background: #dcfce7;
+      border: 1px solid #bbf7d0;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .option-description {
+      font-size: 0.8125rem;
+      color: #64748b;
+      margin: 0;
+      line-height: 1.5;
+    }
+    .option-description code {
+      background: #e2e8f0;
+      color: #0f172a;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .option-card-right {
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .code-badge-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.8125rem;
+      font-weight: 700;
+      color: #0050e5;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      padding: 4px 10px;
+      border-radius: 6px;
+      letter-spacing: 0.5px;
+      white-space: nowrap;
+    }
+    .badge-accent {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      color: #0369a1;
+      background: #e0f2fe;
+      border: 1px solid #bae6fd;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .badge-neutral {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      color: #4338ca;
+      background: #e0e7ff;
+      border: 1px solid #c7d2fe;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .badge-net-pill {
+      color: #059669 !important;
+      background: #ecfdf5 !important;
+      border-color: #a7f3d0 !important;
+    }
+    .badge-dual-pill {
+      color: #4338ca !important;
+      background: #e0e7ff !important;
+      border-color: #c7d2fe !important;
+    }
+
+    /* Shift Format Actions */
+    .shift-format-actions {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-top: 20px;
+      border-top: 1px solid #e2e8f0;
+      margin-top: 6px;
+    }
+
+    /* Preview Card & Body */
+    .shift-preview-body {
+      padding: 1.75rem !important;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .preview-section-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 16px 18px;
+    }
+    .preview-section-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .preview-section-title-row .title-icon {
+      font-size: 18px;
+      color: #0050e5;
+    }
+    .preview-section-label {
+      font-size: 0.6875rem;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      color: #475569;
+      text-transform: uppercase;
+    }
+
+    /* Mock Directory Table */
+    .mock-directory-table {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+    }
+    .mock-table-header {
+      display: flex;
+      align-items: center;
+      background: #f1f5f9;
+      padding: 8px 12px;
+      font-size: 0.6875rem;
+      font-weight: 700;
+      color: #64748b;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .mock-table-row {
+      display: flex;
+      align-items: center;
+      padding: 10px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 0.8125rem;
+      transition: background 0.12s ease;
+    }
+    .mock-table-row:last-child {
+      border-bottom: none;
+    }
+    .mock-table-row:hover {
+      background: #f8fafc;
+    }
+    .col-code {
+      flex: 0 0 135px;
+    }
+    .code-badge-live {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #0f172a;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      padding: 2px 7px;
+      border-radius: 5px;
+      letter-spacing: 0.4px;
+    }
+    .col-venue {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .venue-name {
+      font-weight: 700;
+      color: #0f172a;
+      font-size: 0.8125rem;
+    }
+    .post-sub {
+      font-size: 0.71875rem;
+      color: #64748b;
+    }
+    .col-date {
+      flex: 0 0 85px;
+      text-align: right;
+      font-size: 0.75rem;
+      color: #64748b;
+      font-weight: 600;
+    }
+
+    /* Mock Phone Notification */
+    .mock-phone-notification {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .notification-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .app-identity {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .app-icon-mini {
+      width: 20px;
+      height: 20px;
+      border-radius: 5px;
+      background: #0050e5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+    }
+    .app-icon-mini .material-symbols-outlined {
+      font-size: 13px;
+    }
+    .app-name {
+      font-size: 0.6875rem;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: 0.4px;
+      text-transform: uppercase;
+    }
+    .app-identity .dot, .app-identity .timestamp {
+      font-size: 0.6875rem;
+      color: #94a3b8;
+    }
+    .notif-bell {
+      font-size: 16px;
+      color: #0050e5;
+    }
+    .notification-title {
+      font-size: 0.875rem;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1.35;
+    }
+    .highlight-code {
+      color: #0050e5;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    .notification-body {
+      font-size: 0.8125rem;
+      color: #475569;
+      line-height: 1.45;
+    }
+    .notification-action-row {
+      display: flex;
+      margin-top: 4px;
+    }
+    .action-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #0050e5;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .action-chip .material-symbols-outlined {
+      font-size: 14px;
+    }
+
+    /* Sync Notice Box */
+    .sync-notice-box {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      color: #475569;
+      font-size: 0.8125rem;
+      line-height: 1.45;
+    }
+    .sync-icon {
+      font-size: 18px;
+      color: #0050e5;
+      margin-top: 1px;
+      flex-shrink: 0;
+    }
+    .sync-notice-box p {
+      margin: 0;
+    }
+
+    /* Payroll Configuration Specifics */
+    .payroll-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 1.5rem;
+      align-items: start;
+    }
+    .payroll-config-form {
+      padding: 1.5rem !important;
+      display: flex;
+      flex-direction: column;
+      gap: 1.5rem;
+    }
+    .payroll-section {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .payroll-withholding-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .withholding-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+    }
+    .withholding-title-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .withholding-icon {
+      font-size: 20px;
+      color: #0050e5;
+      margin-top: 2px;
+    }
+    .withholding-sub {
+      font-size: 0.75rem;
+      color: #64748b;
+      margin: 2px 0 0 0;
+    }
+    .withholding-input-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .rate-input-wrap {
+      display: inline-flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 0 10px;
+      height: 42px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      transition: all 0.15s ease;
+    }
+    .rate-input-wrap:focus-within {
+      border-color: #0050e5;
+      box-shadow: 0 0 0 3px rgba(0, 80, 229, 0.15);
+    }
+    .rate-icon {
+      font-size: 16px;
+      color: #94a3b8;
+    }
+    .rate-text-input {
+      border: none;
+      outline: none;
+      background: transparent;
+      width: 75px;
+      text-align: center;
+      font-size: 0.9375rem;
+      font-weight: 700;
+      color: #0f172a;
+      padding: 0 4px;
+    }
+    .rate-suffix {
+      font-size: 0.875rem;
+      font-weight: 700;
+      color: #64748b;
+    }
+    .rate-indicator-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 6px;
+      font-size: 0.75rem;
+      color: #1e40af;
+    }
+    .rate-example {
+      color: #475569;
+    }
+
+    .payroll-schedule-box {
+      border-top: 1px solid #f1f5f9;
+      padding-top: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .schedule-inputs-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-top: 4px;
+    }
+    .schedule-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .schedule-field-label {
+      font-size: 0.8125rem;
+      font-weight: 700;
+      color: #334155;
+      margin: 0;
+    }
+    .select-input-wrap, .text-input-wrap {
+      display: flex;
+      align-items: center;
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 0 10px;
+      height: 42px;
+      transition: all 0.15s ease;
+    }
+    .select-input-wrap:focus-within, .text-input-wrap:focus-within {
+      border-color: #0050e5;
+      box-shadow: 0 0 0 3px rgba(0, 80, 229, 0.15);
+    }
+    .select-icon {
+      font-size: 18px;
+      color: #64748b;
+      margin-right: 8px;
+      flex-shrink: 0;
+    }
+    .schedule-select-input, .schedule-text-input {
+      border: none;
+      outline: none;
+      background: transparent;
+      width: 100%;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #0f172a;
+    }
+
+    .payroll-actions-bar {
+      display: flex;
+      justify-content: flex-end;
+      padding-top: 16px;
+      border-top: 1px solid #e2e8f0;
+      margin-top: 4px;
+    }
+
+    /* Live Member Preview Styling */
+    .payroll-preview-body {
+      padding: 1.5rem !important;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+    .preview-widget-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transition: all 0.15s ease;
+    }
+    .preview-widget-card:hover {
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+    }
+    .widget-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .widget-identity {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .widget-icon-box {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .bg-blue-subtle {
+      background: #eff6ff;
+      color: #0050e5;
+    }
+    .bg-purple-subtle {
+      background: #faf5ff;
+      color: #7c3aed;
+    }
+    .widget-titles {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .widget-tag {
+      font-size: 0.6875rem;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #475569;
+      text-transform: uppercase;
+    }
+    .widget-subtitle {
+      font-size: 0.71875rem;
+      color: #94a3b8;
+    }
+    .badge-status-pill {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      letter-spacing: 0.3px;
+    }
+    .badge-gross {
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+    }
+    .badge-net {
+      background: #ecfdf5;
+      color: #059669;
+      border: 1px solid #a7f3d0;
+    }
+    .badge-dual {
+      background: #e0e7ff;
+      color: #4338ca;
+      border: 1px solid #c7d2fe;
+    }
+    .badge-frequency-pill {
+      font-size: 0.6875rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 9999px;
+      background: #f3e8ff;
+      color: #7e22ce;
+      border: 1px solid #e9d5ff;
+    }
+    .widget-amount-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .widget-primary-amount {
+      display: flex;
+      align-items: baseline;
+      gap: 2px;
+    }
+    .currency-symbol {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .amount-digits {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.5px;
+      line-height: 1.1;
+    }
+    .widget-breakdown-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      color: #64748b;
+    }
+    .info-sub-icon {
+      font-size: 14px;
+      color: #94a3b8;
+    }
+    .widget-dual-breakdown {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      padding: 8px 12px;
+      border-radius: 8px;
+      margin-top: 4px;
+    }
+    .dual-item {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+    .dual-label {
+      font-size: 0.6875rem;
+      color: #64748b;
+      font-weight: 600;
+    }
+    .dual-val {
+      font-size: 0.875rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .text-green {
+      color: #059669 !important;
+    }
+    .text-purple {
+      color: #7c3aed !important;
+    }
+    .dual-divider {
+      width: 1px;
+      height: 24px;
+      background: #cbd5e1;
+    }
+    .widget-footer-bar {
+      border-top: 1px solid #f1f5f9;
+      padding-top: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .footer-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.71875rem;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .footer-chip .material-symbols-outlined {
+      font-size: 14px;
+    }
+    .payday-amount-section {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 4px 0;
+    }
+    .payday-day-title {
+      font-size: 1.5rem;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.3px;
+    }
+    .payday-subtext {
+      font-size: 0.75rem;
+      color: #64748b;
+      margin: 0;
+      line-height: 1.45;
     }
 
     .form-group {
@@ -2665,6 +3782,35 @@ export class WorkforceSettingsComponent implements OnInit {
       return `${pfx}-${dateStr}-001`;
     }
     return `${pfx}-${String(seq).padStart(5, '0')}`;
+  }
+
+  /**
+   * Sample gross remuneration amount used for the live preview widget.
+   */
+  get previewGrossAmount(): number {
+    return 108.0;
+  }
+
+  /**
+   * Normalized statutory withholding rate percentage (0 - 100%).
+   */
+  get previewWithholdingPercent(): number {
+    const rate = Number(this.policies?.estimatedTaxWithholdingPercent);
+    return isNaN(rate) ? 0 : Math.max(0, Math.min(100, rate));
+  }
+
+  /**
+   * Calculated monetary tax and national insurance withheld for the preview shift.
+   */
+  get previewWithheldAmount(): number {
+    return (this.previewGrossAmount * this.previewWithholdingPercent) / 100;
+  }
+
+  /**
+   * Calculated net take-home remuneration for the preview shift.
+   */
+  get previewNetAmount(): number {
+    return Math.max(0, this.previewGrossAmount - this.previewWithheldAmount);
   }
 
   async renumberAllExistingShifts(): Promise<void> {

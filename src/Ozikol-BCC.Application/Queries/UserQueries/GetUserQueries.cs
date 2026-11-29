@@ -275,6 +275,8 @@ namespace Ozikol_BCC.Application.Queries.UserQueries
                 BcpUserGroupId = resolvedGroupId,
                 UserGroupName = resolvedGroupName,
                 UserGroupColor = resolvedGroupColor,
+                EmailConfirmed = u.EmailConfirmed,
+                PhoneNumberConfirmed = u.PhoneNumberConfirmed,
                 Roles = assignedRoles,
                 AccessFailedCount = u.AccessFailedCount,
                 LockoutEnd = u.LockoutEnd,

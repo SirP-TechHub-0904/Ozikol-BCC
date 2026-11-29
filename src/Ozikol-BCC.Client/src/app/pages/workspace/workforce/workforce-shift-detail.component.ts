@@ -333,7 +333,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <div class="card-section emergency-card mt-4" *ngIf="isShiftActive(shift)">
               <div class="cs-header emergency-header">
                 <div class="d-flex align-items-center gap-2">
-                  <span class="material-symbols-outlined text-danger pulse-icon">e911</span>
+                  <span class="material-symbols-outlined text-danger pulse-icon">warning</span>
                   <h3 class="text-danger">EMERGENCY SOS</h3>
                 </div>
               </div>

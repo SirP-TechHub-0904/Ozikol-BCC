@@ -30,10 +30,10 @@ import { ToastService } from '../../../core/services/toast.service';
               {{ shift?.siteName || 'Venue Duty Hub' }}
             </a>
             <span class="sep">/</span>
-            <span class="current">Duty Report: {{ shift?.shiftCode || 'Shift' }}</span>
+            <span class="current">Shift Details: {{ shift?.shiftCode || 'Shift' }}</span>
           </div>
           <div class="title-row">
-            <h1>Duty Report &amp; Inspection Sheet</h1>
+            <h1>Shift Details &amp; Duty Inspection</h1>
             <span class="code-badge" *ngIf="shift?.shiftCode">{{ shift?.shiftCode }}</span>
             <span class="status-pill" [ngClass]="getStatusClass(shift)">{{ shift?.status || 'Scheduled' }}</span>
           </div>
@@ -405,6 +405,66 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span>{{ isSaving ? 'Saving Records...' : 'Save Duty Report & Fines' }}</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom: Administrative Lifecycle & Governance Controls -->
+        <div class="cms-card danger-lifecycle-card">
+          <div class="card-header danger-header">
+            <div class="card-title-group">
+              <span class="material-symbols-outlined text-danger">admin_panel_settings</span>
+              <div>
+                <h3>Administrative Shift Governance &amp; Lifecycle Controls</h3>
+                <p class="card-subtitle">Manage shift lifecycle states, suspend duty allocation without destroying logs, or decommission this record.</p>
+              </div>
+            </div>
+            <span class="lifecycle-status-badge" [class.suspended]="shift.status === 'Suspended' || shift.status === 'Cancelled'">
+              Status: {{ shift.status || 'Scheduled' }}
+            </span>
+          </div>
+
+          <div class="card-body danger-body">
+            <!-- Action 1: Suspend / Disable / Reactivate Shift -->
+            <div class="lifecycle-item">
+              <div class="lifecycle-text">
+                <strong *ngIf="shift.status !== 'Suspended' && shift.status !== 'Cancelled'">Suspend / Disable Shift</strong>
+                <strong *ngIf="shift.status === 'Suspended' || shift.status === 'Cancelled'">Reactivate Shift Schedule</strong>
+                <p>
+                  {{ (shift.status === 'Suspended' || shift.status === 'Cancelled')
+                    ? 'Reactivate this shift to restore it to the active roster and permit officer assignments.'
+                    : 'Suspends the scheduled duty, prevents clock-ins, and marks the shift inactive while safely preserving all historical logs, GPS checks, and audit trails.' }}
+                </p>
+              </div>
+              <button
+                type="button"
+                class="btn-lifecycle-action"
+                [class.btn-warning-outline]="shift.status !== 'Suspended' && shift.status !== 'Cancelled'"
+                [class.btn-success-outline]="shift.status === 'Suspended' || shift.status === 'Cancelled'"
+                (click)="toggleSuspendShift()"
+                [disabled]="isPerformingLifecycle"
+              >
+                <span class="material-symbols-outlined" *ngIf="!isPerformingLifecycle">{{ (shift.status === 'Suspended' || shift.status === 'Cancelled') ? 'play_circle' : 'pause_circle' }}</span>
+                <span class="material-symbols-outlined spin" *ngIf="isPerformingLifecycle">sync</span>
+                <span>{{ isPerformingLifecycle ? 'Updating...' : ((shift.status === 'Suspended' || shift.status === 'Cancelled') ? 'Reactivate Shift' : 'Suspend / Disable Shift') }}</span>
+              </button>
+            </div>
+
+            <!-- Action 2: Protected Permanent Decommission / Delete -->
+            <div class="lifecycle-item danger-item">
+              <div class="lifecycle-text">
+                <strong class="text-danger">Decommission &amp; Delete Shift Record</strong>
+                <p>Permanently deletes this shift schedule and unassigns all personnel. Requires confirmation of the shift code to prevent accidental deletions.</p>
+              </div>
+              <button
+                type="button"
+                class="btn-lifecycle-action btn-danger-action"
+                (click)="confirmDecommissionShift()"
+                [disabled]="isPerformingLifecycle"
+              >
+                <span class="material-symbols-outlined">delete_forever</span>
+                <span>Decommission Shift</span>
+              </button>
             </div>
           </div>
         </div>
@@ -1061,6 +1121,116 @@ import { ToastService } from '../../../core/services/toast.service';
       color: #0050e5;
       margin-bottom: 0.5rem;
     }
+
+    /* Danger & Lifecycle Governance Controls */
+    .danger-lifecycle-card {
+      margin-top: 1.5rem;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      border-radius: 0.75rem;
+      overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.02);
+    }
+    .danger-header {
+      background: #fafbfc;
+      border-bottom: 1px solid #f1f5f9;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1rem 1.25rem;
+    }
+    .text-danger { color: #dc2626 !important; }
+    .lifecycle-status-badge {
+      font-size: 0.75rem;
+      font-weight: 700;
+      padding: 0.25rem 0.625rem;
+      border-radius: 9999px;
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+    }
+    .lifecycle-status-badge.suspended {
+      background: #fff7ed;
+      color: #c2410c;
+      border-color: #ffedd5;
+    }
+    .danger-body {
+      padding: 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .lifecycle-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 1rem;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 0.5rem;
+      gap: 1rem;
+    }
+    .lifecycle-item.danger-item {
+      background: #fff5f5;
+      border-color: #fed7d7;
+    }
+    .lifecycle-text strong {
+      font-size: 0.875rem;
+      color: #0f172a;
+      display: block;
+      margin-bottom: 0.25rem;
+    }
+    .lifecycle-text p {
+      margin: 0;
+      font-size: 0.75rem;
+      color: #64748b;
+      line-height: 1.4;
+    }
+    .btn-lifecycle-action {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      padding: 0.5rem 1rem;
+      border-radius: 0.5rem;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+      border: 1px solid transparent;
+      flex-shrink: 0;
+    }
+    .btn-warning-outline {
+      background: #ffffff;
+      color: #c2410c;
+      border-color: #fdba74;
+    }
+    .btn-warning-outline:hover:not(:disabled) {
+      background: #fff7ed;
+      border-color: #f97316;
+    }
+    .btn-success-outline {
+      background: #ffffff;
+      color: #059669;
+      border-color: #a7f3d0;
+    }
+    .btn-success-outline:hover:not(:disabled) {
+      background: #ecfdf5;
+      border-color: #34d399;
+    }
+    .btn-danger-action {
+      background: #dc2626;
+      color: #ffffff;
+      border-color: #dc2626;
+    }
+    .btn-danger-action:hover:not(:disabled) {
+      background: #b91c1c;
+      border-color: #b91c1c;
+    }
+    .btn-lifecycle-action:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
   `]
 })
 export class WorkforceDutyDetailComponent implements OnInit {
@@ -1068,6 +1238,7 @@ export class WorkforceDutyDetailComponent implements OnInit {
   shift: any = null;
   isLoading = false;
   isSaving = false;
+  isPerformingLifecycle = false;
   currencySymbol = '';
 
   // Form State
@@ -1087,7 +1258,7 @@ export class WorkforceDutyDetailComponent implements OnInit {
     private router: Router,
     private workforceService: WorkforceService,
     private toast: ToastService
-  ) {}
+  ) { }
 
   ngOnInit(): void {
     this.workforceService.getTenantCurrency().subscribe({
@@ -1096,7 +1267,7 @@ export class WorkforceDutyDetailComponent implements OnInit {
           this.currencySymbol = res.data.currencySymbol;
         }
       },
-      error: () => {}
+      error: () => { }
     });
 
     this.route.params.subscribe((params) => {
@@ -1191,11 +1362,63 @@ export class WorkforceDutyDetailComponent implements OnInit {
   }
 
   goBack(): void {
-    if (this.shift?.clientSiteId) {
-      this.router.navigate(['/workforce/console/sites', this.shift.clientSiteId, 'activity']);
-    } else {
-      this.router.navigate(['/workforce/console/sites']);
+    this.router.navigate(['/workforce/console/shifts']);
+  }
+
+  toggleSuspendShift(): void {
+    if (!this.shift) return;
+    const isCurrentlySuspended = this.shift.status === 'Suspended' || this.shift.status === 'Cancelled';
+    const newStatus = isCurrentlySuspended ? 'Scheduled' : 'Suspended';
+    const actionLabel = isCurrentlySuspended ? 'reactivate' : 'suspend';
+
+    if (!confirm(`Are you sure you want to ${actionLabel} shift ${this.shift.shiftCode || ''}?`)) {
+      return;
     }
+
+    this.isPerformingLifecycle = true;
+    const updated = {
+      ...this.shift,
+      status: newStatus
+    };
+
+    this.workforceService.updateShift(this.shift.id, updated).subscribe({
+      next: () => {
+        this.isPerformingLifecycle = false;
+        this.shift.status = newStatus;
+        this.dutyStatus = newStatus;
+        this.toast.success(`Shift ${this.shift.shiftCode || ''} ${actionLabel}d successfully.`);
+      },
+      error: (err) => {
+        this.isPerformingLifecycle = false;
+        this.toast.error(err?.error?.message || `Failed to ${actionLabel} shift.`);
+      }
+    });
+  }
+
+  confirmDecommissionShift(): void {
+    if (!this.shift) return;
+    const code = this.shift.shiftCode || 'this shift';
+    const input = prompt(`PERMANENT DECOMMISSION WARNING:\nAre you sure you want to delete and decommission shift ${code}?\n\nThis will release all allocated staff members.\nType "${code}" below to confirm:`);
+
+    if (input !== code) {
+      if (input !== null) {
+        this.toast.warning('Shift code did not match. Decommission cancelled.');
+      }
+      return;
+    }
+
+    this.isPerformingLifecycle = true;
+    this.workforceService.deleteShift(this.shift.id).subscribe({
+      next: () => {
+        this.isPerformingLifecycle = false;
+        this.toast.success(`Shift ${code} decommissioned successfully.`);
+        this.router.navigate(['/workforce/console/shifts']);
+      },
+      error: (err) => {
+        this.isPerformingLifecycle = false;
+        this.toast.error(err?.error?.message || 'Failed to decommission shift.');
+      }
+    });
   }
 
   getStatusClass(s: any): string {
@@ -1203,6 +1426,7 @@ export class WorkforceDutyDetailComponent implements OnInit {
     if (s.isFlagged || s.fineAttached) return 'status-flagged';
     if (s.status === 'Completed') return 'status-completed';
     if (s.status === 'InProgress') return 'status-in-progress';
+    if (s.status === 'Suspended' || s.status === 'Cancelled') return 'status-flagged';
     return 'status-scheduled';
   }
 

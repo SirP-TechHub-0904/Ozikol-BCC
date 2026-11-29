@@ -1,4 +1,4 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -68,10 +68,86 @@ import { TranslationService } from '../../../core/services/translation.service';
                     <option [ngValue]="1">{{ 'user_edit.gender_female' | translate:'Female' }}</option>
                   </select>
                 </div>
-                <div class="form-group">
-                  <label>{{ 'user_edit.field_work_email' | translate:'Work Email Address' }}</label>
-                  <input type="email" [value]="model.email" readonly style="background:#f8fafc; color:#64748b;" />
-                  <div class="field-hint">{{ 'user_edit.work_email_hint' | translate:'Email address is permanently bound to the identity record.' }}</div>
+                <div class="form-group email-management-group">
+                  <div class="email-label-row">
+                    <label>{{ 'user_edit.field_work_email' | translate:'Work Email Address' }}</label>
+                    <span class="status-badge-chip" [class.verified]="model.emailConfirmed" [class.unverified]="!model.emailConfirmed">
+                      <span class="material-symbols-outlined">{{ model.emailConfirmed ? 'verified' : 'mark_email_unread' }}</span>
+                      <span>{{ model.emailConfirmed ? ('user_edit.status_verified' | translate:'Verified & Active') : ('user_edit.status_unverified' | translate:'Pending Invite / Unconfirmed') }}</span>
+                    </span>
+                  </div>
+
+                  <!-- Readonly View with Action Triggers -->
+                  <div class="email-display-card" *ngIf="!isChangingEmail">
+                    <div class="email-info">
+                      <span class="material-symbols-outlined email-icon">mail</span>
+                      <span class="email-text">{{ model.email || ('user_edit.no_email' | translate:'No email assigned') }}</span>
+                    </div>
+                    <div class="email-actions">
+                      <button type="button" class="btn-email-action" (click)="startChangingEmail()" [title]="'user_edit.btn_change_email' | translate:'Change Email'">
+                        <span class="material-symbols-outlined">edit</span>
+                        <span>{{ 'user_edit.btn_change_email' | translate:'Change Email' }}</span>
+                      </button>
+                      <button type="button" class="btn-email-action resend" *ngIf="!model.emailConfirmed" (click)="resendInvite()" [disabled]="isResendingInvite" [title]="'user_edit.btn_resend_invite' | translate:'Resend Invitation Email'">
+                        <span class="material-symbols-outlined" [class.spinning]="isResendingInvite">{{ isResendingInvite ? 'sync' : 'send' }}</span>
+                        <span>{{ isResendingInvite ? ('user_edit.resending' | translate:'Resending...') : ('user_edit.btn_resend_invite' | translate:'Resend Invite') }}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <!-- Change Email Box (Inline Form) -->
+                  <div class="change-email-card" *ngIf="isChangingEmail">
+                    <div class="change-email-header">
+                      <div class="change-email-title">
+                        <span class="material-symbols-outlined">mark_email_read</span>
+                        <span>{{ 'user_edit.update_email_title' | translate:'Update Work Email Address' }}</span>
+                      </div>
+                      <button type="button" class="btn-close-change" (click)="cancelChangingEmail()">
+                        <span class="material-symbols-outlined">close</span>
+                      </button>
+                    </div>
+
+                    <p class="change-email-hint">
+                      {{ 'user_edit.change_email_expl' | translate:'Changing the email will update their login identity. If this member has not yet activated their account, a fresh invitation and activation link will be automatically dispatched to this new address.' }}
+                    </p>
+
+                    <div class="change-input-group">
+                      <div class="input-with-validation">
+                        <input
+                          type="email"
+                          [(ngModel)]="newEmail"
+                          name="newEmailInput"
+                          [placeholder]="'user_edit.new_email_ph' | translate:'e.g. name@company.com'"
+                          (input)="onNewEmailInput()"
+                          [class.is-invalid]="emailCheckError"
+                          [class.is-valid]="emailCheckValid"
+                        />
+                        <span *ngIf="isCheckingEmail" class="validation-spinner material-symbols-outlined spinning">sync</span>
+                        <span *ngIf="!isCheckingEmail && emailCheckValid" class="validation-icon valid material-symbols-outlined">check_circle</span>
+                        <span *ngIf="!isCheckingEmail && emailCheckError" class="validation-icon invalid material-symbols-outlined">error</span>
+                      </div>
+                      
+                      <div class="change-email-actions">
+                        <button type="button" class="btn btn-outline btn-sm" (click)="cancelChangingEmail()" [disabled]="isSavingEmail">
+                          {{ 'user_edit.btn_cancel' | translate:'Cancel' }}
+                        </button>
+                        <button type="button" class="btn btn-primary btn-sm" (click)="applyEmailChange()" [disabled]="!canApplyEmailChange || isSavingEmail">
+                          <span class="material-symbols-outlined" *ngIf="!isSavingEmail">save</span>
+                          <span class="material-symbols-outlined spinning" *ngIf="isSavingEmail">sync</span>
+                          <span>{{ isSavingEmail ? ('user_edit.saving' | translate:'Saving...') : ('user_edit.btn_update_email' | translate:'Update Email & Notify') }}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="validation-msg error" *ngIf="emailCheckError">
+                      <span class="material-symbols-outlined">warning</span>
+                      <span>{{ emailCheckError }}</span>
+                    </div>
+                    <div class="validation-msg success" *ngIf="emailCheckValid">
+                      <span class="material-symbols-outlined">check_circle</span>
+                      <span>{{ 'user_edit.email_available' | translate:'This email address is available.' }}</span>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -203,13 +279,76 @@ import { TranslationService } from '../../../core/services/translation.service';
     .btn-primary:hover:not(:disabled) span, .btn-primary:hover:not(:disabled) .material-symbols-outlined { color: #ffffff !important; }
     .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; color: #ffffff !important; }
     .btn-primary:disabled span, .btn-primary:disabled .material-symbols-outlined { color: #ffffff !important; }
+
+    /* Email Management & Change Email Card */
+    .email-management-group { display: flex; flex-direction: column; gap: 8px; }
+    .email-label-row { display: flex; justify-content: space-between; align-items: center; }
+    .status-badge-chip { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; display: inline-flex; align-items: center; gap: 4px; }
+    .status-badge-chip .material-symbols-outlined { font-size: 13px; }
+    .status-badge-chip.verified { background: #ecfdf5; color: #059669; border: 1px solid #a7f3d0; }
+    .status-badge-chip.unverified { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+
+    .email-display-card { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; min-height: 42px; box-sizing: border-box; }
+    .email-info { display: flex; align-items: center; gap: 8px; overflow: hidden; }
+    .email-icon { font-size: 18px; color: #64748b; }
+    .email-text { font-size: 13px; font-weight: 600; color: #1e293b; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+    .email-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .btn-email-action { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 6px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; color: #0050e5; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; transition: all 0.15s ease; }
+    .btn-email-action .material-symbols-outlined { font-size: 14px; }
+    .btn-email-action:hover { background: #eff6ff; border-color: #93c5fd; }
+    .btn-email-action.resend { color: #059669; border-color: #a7f3d0; background: #ecfdf5; }
+    .btn-email-action.resend:hover { background: #d1fae5; border-color: #6ee7b7; }
+    .btn-email-action:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .change-email-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+    .change-email-header { display: flex; justify-content: space-between; align-items: center; }
+    .change-email-title { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #0050e5; }
+    .change-email-title .material-symbols-outlined { font-size: 16px; }
+    .btn-close-change { background: none; border: none; cursor: pointer; color: #94a3b8; display: inline-flex; padding: 2px; border-radius: 4px; }
+    .btn-close-change:hover { color: #475569; background: #e2e8f0; }
+    .change-email-hint { margin: 0; font-size: 11px; color: #64748b; line-height: 1.4; }
+
+    .change-input-group { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .input-with-validation { position: relative; flex: 1 1 200px; display: flex; align-items: center; }
+    .input-with-validation input { width: 100%; height: 38px; border: 1px solid #cbd5e1; border-radius: 6px; padding: 0 32px 0 10px; font-size: 13px; color: #0f172a; background: #ffffff; outline: none; }
+    .input-with-validation input:focus { border-color: #0050e5; box-shadow: 0 0 0 2px rgba(0, 80, 229, 0.1); }
+    .input-with-validation input.is-invalid { border-color: #ef4444; }
+    .input-with-validation input.is-valid { border-color: #10b981; }
+    .validation-icon { position: absolute; right: 8px; font-size: 18px; pointer-events: none; }
+    .validation-icon.valid { color: #10b981; }
+    .validation-icon.invalid { color: #ef4444; }
+    .validation-spinner { position: absolute; right: 8px; font-size: 18px; color: #0050e5; pointer-events: none; }
+    .spinning { animation: spin 1s linear infinite; }
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+    .change-email-actions { display: flex; gap: 6px; align-items: center; }
+    .btn-sm { height: 36px; padding: 0 12px; font-size: 12px; }
+    .validation-msg { font-size: 11px; display: flex; align-items: center; gap: 4px; margin-top: -4px; }
+    .validation-msg.error { color: #dc2626; }
+    .validation-msg.error .material-symbols-outlined { font-size: 14px; }
+    .validation-msg.success { color: #059669; }
+    .validation-msg.success .material-symbols-outlined { font-size: 14px; }
   `]
 })
-export class UserEditComponent implements OnInit {
+export class UserEditComponent implements OnInit, OnDestroy {
   userId = '';
   isLoading = false;
   isSaving = false;
   categories: any[] = [];
+
+  // Change Email Card State & Live Validation
+  isChangingEmail = false;
+  newEmail = '';
+  isCheckingEmail = false;
+  emailCheckError = '';
+  emailCheckValid = false;
+  isSavingEmail = false;
+  isResendingInvite = false;
+  private emailDebounceTimer: any = null;
+
+  get canApplyEmailChange(): boolean {
+    return this.emailCheckValid && !this.isCheckingEmail && !!this.newEmail && this.newEmail.toLowerCase() !== (this.model.email || '').toLowerCase();
+  }
 
   userSettings: any = {
     enableTitle: true,
@@ -225,6 +364,7 @@ export class UserEditComponent implements OnInit {
     suffix: '',
     gender: 0,
     email: '',
+    emailConfirmed: false,
     phoneNumber: '',
     designation: '',
     role: 'Member',
@@ -318,6 +458,12 @@ export class UserEditComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    if (this.emailDebounceTimer) {
+      clearTimeout(this.emailDebounceTimer);
+    }
+  }
+
   loadUserData(): void {
     this.isLoading = true;
     this.api.get<any>(`UsersApi/${this.userId}`).subscribe({
@@ -333,6 +479,7 @@ export class UserEditComponent implements OnInit {
             fullName: u.fullName,
             gender: u.gender === 'Female' || u.gender === 1 ? 1 : 0,
             email: u.email,
+            emailConfirmed: !!u.emailConfirmed,
             phoneNumber: u.phoneNumber,
             designation: u.designation,
             role: u.roles && u.roles.length > 0 ? u.roles[0] : 'Member',
@@ -346,6 +493,112 @@ export class UserEditComponent implements OnInit {
         this.isLoading = false;
         this.toast.error('Failed to load member profile.');
         this.router.navigate(['/users/console/list']);
+      }
+    });
+  }
+
+  startChangingEmail(): void {
+    this.isChangingEmail = true;
+    this.newEmail = '';
+    this.emailCheckError = '';
+    this.emailCheckValid = false;
+  }
+
+  cancelChangingEmail(): void {
+    this.isChangingEmail = false;
+    this.newEmail = '';
+    this.emailCheckError = '';
+    this.emailCheckValid = false;
+    if (this.emailDebounceTimer) {
+      clearTimeout(this.emailDebounceTimer);
+    }
+  }
+
+  onNewEmailInput(): void {
+    if (this.emailDebounceTimer) {
+      clearTimeout(this.emailDebounceTimer);
+    }
+    this.emailCheckError = '';
+    this.emailCheckValid = false;
+
+    const trimmed = (this.newEmail || '').trim();
+    if (!trimmed) {
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(trimmed)) {
+      this.emailCheckError = this.translationService.translate('user_edit.err_invalid_email', 'Please enter a valid email address.');
+      return;
+    }
+
+    if (trimmed.toLowerCase() === (this.model.email || '').toLowerCase()) {
+      this.emailCheckError = this.translationService.translate('user_edit.err_same_email', 'This is already the member’s current email address.');
+      return;
+    }
+
+    this.isCheckingEmail = true;
+    this.emailDebounceTimer = setTimeout(() => {
+      this.checkEmailAvailability(trimmed);
+    }, 350);
+  }
+
+  checkEmailAvailability(email: string): void {
+    this.api.get<any>(`UsersApi/check-email?email=${encodeURIComponent(email)}&excludeUserId=${this.userId}`).subscribe({
+      next: (res) => {
+        this.isCheckingEmail = false;
+        if (res?.data?.isAvailable) {
+          this.emailCheckValid = true;
+          this.emailCheckError = '';
+        } else {
+          this.emailCheckValid = false;
+          this.emailCheckError = res?.data?.message || this.translationService.translate('user_edit.err_email_taken', 'This email address is already in use by another account.');
+        }
+      },
+      error: (err) => {
+        this.isCheckingEmail = false;
+        this.emailCheckValid = false;
+        this.emailCheckError = err?.error?.message || this.translationService.translate('user_edit.err_check_failed', 'Could not verify email availability. Please try again.');
+      }
+    });
+  }
+
+  applyEmailChange(): void {
+    if (!this.canApplyEmailChange) return;
+
+    this.isSavingEmail = true;
+    const updatePayload = {
+      ...this.model,
+      email: this.newEmail.trim()
+    };
+
+    this.api.put<any>(`UsersApi/${this.userId}`, updatePayload).subscribe({
+      next: (res) => {
+        this.isSavingEmail = false;
+        this.model.email = this.newEmail.trim();
+        this.model.emailConfirmed = false;
+        this.isChangingEmail = false;
+        this.toast.success(res?.message || 'Email updated successfully! Notification dispatched to the new address.');
+      },
+      error: (err) => {
+        this.isSavingEmail = false;
+        this.toast.error(err?.error?.message || 'Failed to update email address.');
+      }
+    });
+  }
+
+  resendInvite(): void {
+    if (this.isResendingInvite || !this.userId) return;
+
+    this.isResendingInvite = true;
+    this.api.post<any>(`UsersApi/${this.userId}/resend-invite`, {}).subscribe({
+      next: (res) => {
+        this.isResendingInvite = false;
+        this.toast.success(res?.message || 'Invitation email resent successfully!');
+      },
+      error: (err) => {
+        this.isResendingInvite = false;
+        this.toast.error(err?.error?.message || 'Failed to resend invitation email.');
       }
     });
   }

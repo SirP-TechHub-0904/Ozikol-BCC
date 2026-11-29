@@ -19,6 +19,8 @@ export interface ClientSite {
   siteAssignmentInstructions?: string;
   requiredSiaLicenceType?: string;
   activeShiftsCount: number;
+  totalShiftsCount?: number;
+  isActive?: boolean;
   clientOrganizationId?: string;
   clientOrganizationName?: string;
 }
@@ -176,12 +178,23 @@ export class WorkforceService {
   private readonly _openShiftsCount = new BehaviorSubject<number>(0);
   public readonly openShiftsCount$ = this._openShiftsCount.asObservable();
 
+  private readonly _staffMessagesCount = new BehaviorSubject<number>(0);
+  public readonly staffMessagesCount$ = this._staffMessagesCount.asObservable();
+
   public get currentOpenShiftsCount(): number {
     return this._openShiftsCount.value;
   }
 
+  public get currentStaffMessagesCount(): number {
+    return this._staffMessagesCount.value;
+  }
+
   public setOpenShiftsCount(count: number): void {
     this._openShiftsCount.next(Math.max(0, count));
+  }
+
+  public setStaffMessagesCount(count: number): void {
+    this._staffMessagesCount.next(Math.max(0, count));
   }
 
   public refreshOpenShiftsCount(): void {
@@ -195,11 +208,23 @@ export class WorkforceService {
     });
   }
 
+  public refreshStaffMessagesCount(): void {
+    this.getAllMessages().subscribe({
+      next: (res: any) => {
+        if (res?.isSuccess && Array.isArray(res.data)) {
+          const openCount = res.data.filter((t: any) => t.status === 'Open').length;
+          this._staffMessagesCount.next(openCount);
+        }
+      },
+      error: () => {}
+    });
+  }
+
   constructor(private readonly apiService: ApiService) {}
 
   // --- SITES ---
-  getSites(): Observable<any> {
-    return this.apiService.get<any>('workforce/sites');
+  getSites(includeArchived = false): Observable<any> {
+    return this.apiService.get<any>(`workforce/sites${includeArchived ? '?includeArchived=true' : ''}`);
   }
 
   getSiteById(id: string): Observable<any> {
@@ -208,6 +233,14 @@ export class WorkforceService {
 
   getSiteActivity(siteId: string): Observable<any> {
     return this.apiService.get<any>(`workforce/sites/${siteId}/activity`);
+  }
+
+  archiveSite(siteId: string, archive = true): Observable<any> {
+    return this.apiService.post<any>(`workforce/sites/${siteId}/archive?archive=${archive}`, {});
+  }
+
+  deleteSite(siteId: string): Observable<any> {
+    return this.apiService.delete<any>(`workforce/sites/${siteId}`);
   }
 
   getShiftReport(shiftId: string): Observable<any> {
@@ -505,8 +538,18 @@ export class WorkforceService {
     return this.apiService.get<any>('workforce/documents', userId ? { userId } : undefined);
   }
 
-  uploadDocument(doc: { documentType: string; documentName: string; description?: string; fileUrl: string; expiryDateUtc?: string }): Observable<any> {
-    return this.apiService.post<any>('workforce/documents', doc);
+  uploadDocument(doc: { userId?: string; documentType: string; documentName: string; referenceNumber?: string; description?: string; fileUrl: string; expiryDateUtc?: string | null }): Observable<any> {
+    const rawExpiry = doc.expiryDateUtc ? doc.expiryDateUtc.toString().trim() : '';
+    const payload = {
+      ...doc,
+      documentType: doc.documentType?.trim() || 'General',
+      documentName: doc.documentName?.trim() || '',
+      fileUrl: doc.fileUrl?.trim() || '',
+      expiryDateUtc: rawExpiry && rawExpiry !== 'null' && rawExpiry !== 'undefined'
+        ? new Date(rawExpiry).toISOString()
+        : null
+    };
+    return this.apiService.post<any>('workforce/documents', payload);
   }
 
   uploadComplianceMedia(file: File): Observable<any> {
@@ -649,15 +692,33 @@ export class WorkforceService {
     topic: string;
     message: string;
   }): Observable<any> {
-    return this.apiService.post<any>('workforce/messages', payload);
+    return this.apiService.post<any>('workforce/messages', payload).pipe(
+      tap((res: any) => {
+        if (res?.isSuccess) {
+          this.refreshStaffMessagesCount();
+        }
+      })
+    );
   }
 
   replyToMessageTicket(ticketId: string, payload: { message: string; senderRole?: string }): Observable<any> {
-    return this.apiService.post<any>(`workforce/messages/${ticketId}/reply`, payload);
+    return this.apiService.post<any>(`workforce/messages/${ticketId}/reply`, payload).pipe(
+      tap((res: any) => {
+        if (res?.isSuccess) {
+          this.refreshStaffMessagesCount();
+        }
+      })
+    );
   }
 
   updateMessageTicketStatus(ticketId: string, status: 'Open' | 'Closed'): Observable<any> {
-    return this.apiService.put<any>(`workforce/messages/${ticketId}/status`, { status });
+    return this.apiService.put<any>(`workforce/messages/${ticketId}/status`, { status }).pipe(
+      tap((res: any) => {
+        if (res?.isSuccess) {
+          this.refreshStaffMessagesCount();
+        }
+      })
+    );
   }
 
   // --- EMERGENCY PROTOCOLS & SHIFT DUTY REPORTS ---

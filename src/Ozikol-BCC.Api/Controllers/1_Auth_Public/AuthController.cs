@@ -2255,7 +2255,7 @@ namespace Ozikol_BCC.Api.Controllers
                             CreatedUtc = DateTime.UtcNow,
                             AverageRating = 0m,
                             TotalRatingsCount = 0,
-                            PunctualityScorePercent = 100
+                            PunctualityScorePercent = 0
                         });
                     }
                 }

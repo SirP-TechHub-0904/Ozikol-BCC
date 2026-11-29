@@ -65,6 +65,32 @@ import { ToastService } from '../../../core/services/toast.service';
             <option value="">All Credential Requirements</option>
             <option *ngFor="let cat of documentCategories" [value]="cat.name">{{ cat.name }}</option>
           </select>
+          <div class="status-filter-pills">
+            <button
+              type="button"
+              class="status-pill-btn"
+              [class.active]="statusFilter === 'active'"
+              (click)="statusFilter = 'active'"
+            >
+              Active Sites ({{ activeSitesCount }})
+            </button>
+            <button
+              type="button"
+              class="status-pill-btn"
+              [class.active]="statusFilter === 'archived'"
+              (click)="statusFilter = 'archived'"
+            >
+              Archived ({{ archivedSitesCount }})
+            </button>
+            <button
+              type="button"
+              class="status-pill-btn"
+              [class.active]="statusFilter === 'all'"
+              (click)="statusFilter = 'all'"
+            >
+              All ({{ sites.length }})
+            </button>
+          </div>
         </div>
         <div class="toolbar-right">
           <span class="count-badge">{{ filteredSites.length }} Sites</span>
@@ -103,11 +129,16 @@ import { ToastService } from '../../../core/services/toast.service';
       <div class="sites-grid" *ngIf="!isLoading && viewMode === 'cards' && filteredSites.length > 0">
         <div class="site-card" *ngFor="let s of filteredSites">
           <div class="site-card-header">
-            <div class="code-badge">{{ s.siteCode }}</div>
-            <span class="status-badge active" *ngIf="s.activeShiftsCount > 0">
+            <div class="header-badges-left">
+              <div class="code-badge">{{ s.siteCode }}</div>
+              <span class="status-badge archived" *ngIf="s.isActive === false">
+                <span class="material-symbols-outlined archived-icon">archive</span> Archived
+              </span>
+            </div>
+            <span class="status-badge active" *ngIf="s.isActive !== false && s.activeShiftsCount > 0">
               <span class="live-dot"></span> {{ s.activeShiftsCount }} Active Shifts
             </span>
-            <span class="status-badge idle" *ngIf="s.activeShiftsCount === 0">0 Active Shifts</span>
+            <span class="status-badge idle" *ngIf="s.isActive !== false && s.activeShiftsCount === 0">0 Active Shifts</span>
           </div>
 
           <a [routerLink]="['/workforce/console/sites', s.id, 'activity']" class="site-title-link">
@@ -164,6 +195,47 @@ import { ToastService } from '../../../core/services/toast.service';
               <span class="material-symbols-outlined">tune</span>
               <span>Edit Geofence &amp; Orders</span>
             </a>
+            <div class="site-card-subactions">
+              <button
+                type="button"
+                class="btn-subaction"
+                *ngIf="s.isActive !== false"
+                (click)="openArchiveModal(s, true)"
+                title="Archive site to hide from active roster creation"
+              >
+                <span class="material-symbols-outlined">archive</span>
+                <span>Archive</span>
+              </button>
+              <button
+                type="button"
+                class="btn-subaction text-success"
+                *ngIf="s.isActive === false"
+                (click)="openArchiveModal(s, false)"
+                title="Restore site to active scheduling"
+              >
+                <span class="material-symbols-outlined">unarchive</span>
+                <span>Restore</span>
+              </button>
+
+              <button
+                type="button"
+                class="btn-subaction text-danger"
+                *ngIf="(s.totalShiftsCount || 0) === 0"
+                (click)="openDeleteModal(s)"
+                title="Permanently delete site (0 shifts recorded)"
+              >
+                <span class="material-symbols-outlined">delete</span>
+                <span>Delete</span>
+              </button>
+              <span
+                class="btn-subaction-disabled"
+                *ngIf="(s.totalShiftsCount || 0) > 0"
+                [title]="'Cannot delete: site has ' + s.totalShiftsCount + ' recorded shift(s). Use Archive instead.'"
+              >
+                <span class="material-symbols-outlined">lock</span>
+                <span>{{ s.totalShiftsCount }} Shifts</span>
+              </span>
+            </div>
           </div>
         </div>
       </div>
@@ -230,10 +302,14 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="text-muted-mini" *ngIf="!s.requiredSiaLicenceType">None</span>
                 </td>
                 <td>
-                  <span class="status-badge active" *ngIf="s.activeShiftsCount > 0">
+                  <span class="status-badge archived-sm" *ngIf="s.isActive === false">
+                    <span class="material-symbols-outlined archived-icon-sm">archive</span> Archived
+                  </span>
+                  <span class="status-badge active" *ngIf="s.isActive !== false && s.activeShiftsCount > 0">
                     <span class="live-dot"></span> {{ s.activeShiftsCount }} Active
                   </span>
-                  <span class="status-badge idle" *ngIf="s.activeShiftsCount === 0">0 Active</span>
+                  <span class="status-badge idle" *ngIf="s.isActive !== false && s.activeShiftsCount === 0">0 Active</span>
+                  <div class="total-shifts-sub">{{ s.totalShiftsCount || 0 }} total shifts</div>
                 </td>
                 <td style="text-align: right;">
                   <div class="table-actions-row">
@@ -245,6 +321,44 @@ import { ToastService } from '../../../core/services/toast.service';
                       <span class="material-symbols-outlined">edit</span>
                       <span>Edit</span>
                     </a>
+                    <button
+                      type="button"
+                      class="btn-action-sm"
+                      *ngIf="s.isActive !== false"
+                      (click)="openArchiveModal(s, true)"
+                      title="Archive Site"
+                    >
+                      <span class="material-symbols-outlined">archive</span>
+                      <span>Archive</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-action-sm btn-action-restore"
+                      *ngIf="s.isActive === false"
+                      (click)="openArchiveModal(s, false)"
+                      title="Restore Site"
+                    >
+                      <span class="material-symbols-outlined">unarchive</span>
+                      <span>Restore</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn-action-sm btn-action-danger"
+                      *ngIf="(s.totalShiftsCount || 0) === 0"
+                      (click)="openDeleteModal(s)"
+                      title="Delete Site (0 shifts recorded)"
+                    >
+                      <span class="material-symbols-outlined">delete</span>
+                      <span>Delete</span>
+                    </button>
+                    <span
+                      class="btn-action-sm btn-action-locked"
+                      *ngIf="(s.totalShiftsCount || 0) > 0"
+                      [title]="'Cannot delete: site has ' + s.totalShiftsCount + ' recorded shift(s). Use Archive instead.'"
+                    >
+                      <span class="material-symbols-outlined">lock</span>
+                      <span>Locked ({{ s.totalShiftsCount }})</span>
+                    </span>
                   </div>
                 </td>
               </tr>
@@ -302,6 +416,88 @@ import { ToastService } from '../../../core/services/toast.service';
 
           <div class="modal-footer">
             <button type="button" class="btn btn-primary" (click)="showInfoModal = false">Understood</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7. Delete Site Confirmation Modal -->
+      <div class="modal-backdrop" *ngIf="showDeleteModal && selectedSiteForAction">
+        <div class="modal-card">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="material-symbols-outlined text-danger">delete_forever</span>
+              <div>
+                <h3>Delete Client Site</h3>
+                <p class="modal-subtitle">Permanent removal of client location</p>
+              </div>
+            </div>
+            <button type="button" class="btn-close" (click)="showDeleteModal = false">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p>
+              Are you sure you want to permanently delete <strong>{{ selectedSiteForAction.siteName }}</strong> (<code>{{ selectedSiteForAction.siteCode }}</code>)?
+            </p>
+            <div class="alert-info-box alert-warning-box">
+              <span class="material-symbols-outlined">info</span>
+              <div>
+                <strong>Zero-Shift Deletion Policy:</strong> This site has 0 recorded shifts and can be safely removed. Once deleted, this operating location and its geofence perimeter cannot be recovered.
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" (click)="showDeleteModal = false" [disabled]="isActionBusy">Cancel</button>
+            <button type="button" class="btn btn-danger" (click)="executeDeleteSite()" [disabled]="isActionBusy">
+              <span class="material-symbols-outlined" *ngIf="!isActionBusy">delete</span>
+              <span class="material-symbols-outlined spin" *ngIf="isActionBusy">sync</span>
+              <span>{{ isActionBusy ? 'Deleting...' : 'Delete' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 8. Archive / Restore Site Confirmation Modal -->
+      <div class="modal-backdrop" *ngIf="showArchiveModal && selectedSiteForAction">
+        <div class="modal-card">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="material-symbols-outlined text-blue" *ngIf="archiveActionTarget">archive</span>
+              <span class="material-symbols-outlined text-success" *ngIf="!archiveActionTarget">unarchive</span>
+              <div>
+                <h3>{{ archiveActionTarget ? 'Archive Client Site' : 'Restore Client Site' }}</h3>
+                <p class="modal-subtitle">{{ archiveActionTarget ? 'Hide site from active roster creation' : 'Reactivate site for scheduling' }}</p>
+              </div>
+            </div>
+            <button type="button" class="btn-close" (click)="showArchiveModal = false">&times;</button>
+          </div>
+          <div class="modal-body">
+            <p *ngIf="archiveActionTarget">
+              Are you sure you want to archive <strong>{{ selectedSiteForAction.siteName }}</strong> (<code>{{ selectedSiteForAction.siteCode }}</code>)?
+            </p>
+            <p *ngIf="!archiveActionTarget">
+              Are you sure you want to restore <strong>{{ selectedSiteForAction.siteName }}</strong> (<code>{{ selectedSiteForAction.siteCode }}</code>) to active duty?
+            </p>
+            <div class="alert-info-box">
+              <span class="material-symbols-outlined">info</span>
+              <div *ngIf="archiveActionTarget">
+                Archiving hides this site from active roster creation and open shift listings, while preserving all historical attendance, reports, and staff duty records.
+              </div>
+              <div *ngIf="!archiveActionTarget">
+                Restoring this site will immediately re-enable it for roster planning, guard allocations, and shift scheduling.
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline" (click)="showArchiveModal = false" [disabled]="isActionBusy">Cancel</button>
+            <button
+              type="button"
+              [ngClass]="archiveActionTarget ? 'btn btn-primary' : 'btn btn-success'"
+              (click)="executeArchiveSite()"
+              [disabled]="isActionBusy"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isActionBusy">{{ archiveActionTarget ? 'archive' : 'unarchive' }}</span>
+              <span class="material-symbols-outlined spin" *ngIf="isActionBusy">sync</span>
+              <span>{{ isActionBusy ? 'Updating...' : (archiveActionTarget ? 'Archive' : 'Restore') }}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1154,6 +1350,248 @@ import { ToastService } from '../../../core/services/toast.service';
       margin: 0 auto 16px auto;
       animation: spin 0.8s linear infinite;
     }
+
+    /* Status Filter Pills */
+    .status-filter-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: #f1f5f9;
+      padding: 3px;
+      border-radius: 8px;
+    }
+    .status-pill-btn {
+      padding: 5px 12px;
+      border: none;
+      background: transparent;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+    .status-pill-btn:hover {
+      color: #0f172a;
+    }
+    .status-pill-btn.active {
+      background: #ffffff;
+      color: #0050e5;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+
+    /* Header Badges Left */
+    .header-badges-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .status-badge.archived {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fde68a;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+    }
+    .archived-icon {
+      font-size: 14px;
+      color: #92400e;
+    }
+    .status-badge.archived-sm {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fde68a;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 4px;
+      margin-bottom: 3px;
+    }
+    .archived-icon-sm {
+      font-size: 13px;
+      color: #92400e;
+    }
+    .total-shifts-sub {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: 3px;
+      font-weight: 500;
+    }
+
+    /* Subactions on Card */
+    .site-card-subactions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 4px;
+      padding-top: 10px;
+      border-top: 1px dashed #e2e8f0;
+    }
+    .btn-subaction {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 7px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #f8fafc;
+      font-size: 12px;
+      font-weight: 600;
+      color: #475569;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn-subaction:hover {
+      background: #f1f5f9;
+      border-color: #cbd5e1;
+      color: #0f172a;
+    }
+    .btn-subaction.text-danger {
+      color: #dc2626;
+      border-color: #fecaca;
+      background: #fff5f5;
+    }
+    .btn-subaction.text-danger:hover {
+      background: #fee2e2;
+      border-color: #f87171;
+    }
+    .btn-subaction.text-success {
+      color: #16a34a;
+      border-color: #bbf7d0;
+      background: #f0fdf4;
+    }
+    .btn-subaction.text-success:hover {
+      background: #dcfce7;
+      border-color: #86efac;
+    }
+    .btn-subaction-disabled {
+      flex: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 7px 10px;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      background: #f8fafc;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #94a3b8;
+      cursor: not-allowed;
+    }
+    .btn-subaction-disabled .material-symbols-outlined {
+      font-size: 14px;
+      color: #94a3b8;
+    }
+
+    /* Table Actions Extras */
+    .btn-action-restore {
+      color: #16a34a !important;
+      border-color: #bbf7d0 !important;
+      background: #f0fdf4 !important;
+    }
+    .btn-action-restore .material-symbols-outlined {
+      color: #16a34a !important;
+    }
+    .btn-action-danger {
+      color: #dc2626 !important;
+      border-color: #fecaca !important;
+      background: #fff5f5 !important;
+    }
+    .btn-action-danger .material-symbols-outlined {
+      color: #dc2626 !important;
+    }
+    .btn-action-locked {
+      background: #f8fafc;
+      border: 1px dashed #cbd5e1;
+      color: #94a3b8;
+      cursor: not-allowed;
+      padding: 5px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .btn-action-locked .material-symbols-outlined {
+      font-size: 13px;
+      color: #94a3b8;
+    }
+
+    /* Alert Info & Warning Boxes in Modals */
+    .alert-info-box {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    .alert-info-box .material-symbols-outlined {
+      font-size: 20px;
+      color: #0050e5;
+      flex-shrink: 0;
+    }
+    .alert-warning-box {
+      background: #fffbeb;
+      border-color: #fde68a;
+      color: #92400e;
+    }
+    .alert-warning-box .material-symbols-outlined {
+      color: #d97706;
+    }
+    .text-danger { color: #dc2626 !important; }
+    .text-success { color: #16a34a !important; }
+    .btn-danger {
+      background: #dc2626;
+      color: #ffffff;
+      border: 1px solid #b91c1c;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s;
+    }
+    .btn-danger:hover {
+      background: #b91c1c;
+    }
+    .btn-success {
+      background: #16a34a;
+      color: #ffffff;
+      border: 1px solid #15803d;
+      padding: 8px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s;
+    }
+    .btn-success:hover {
+      background: #15803d;
+    }
   `]
 })
 export class WorkforceSitesComponent implements OnInit {
@@ -1164,10 +1602,26 @@ export class WorkforceSitesComponent implements OnInit {
   // Search, Filter & Sort (Default: Backend Latest-First order until user clicks a column)
   searchQuery = '';
   selectedLicenceFilter = '';
+  statusFilter: 'all' | 'active' | 'archived' = 'active';
   viewMode: 'cards' | 'table' = 'cards';
   documentCategories: any[] = [];
   sortCol = '';
   sortDir: 'asc' | 'desc' = 'desc';
+
+  // Lifecycle & Management Modals
+  showDeleteModal = false;
+  showArchiveModal = false;
+  selectedSiteForAction: ClientSite | null = null;
+  archiveActionTarget = true;
+  isActionBusy = false;
+
+  get activeSitesCount(): number {
+    return this.sites.filter(s => s.isActive !== false).length;
+  }
+
+  get archivedSitesCount(): number {
+    return this.sites.filter(s => s.isActive === false).length;
+  }
 
   toggleSort(col: string): void {
     if (this.sortCol === col) {
@@ -1206,7 +1660,7 @@ export class WorkforceSitesComponent implements OnInit {
 
   loadSites(): void {
     this.isLoading = true;
-    this.workforceService.getSites().subscribe({
+    this.workforceService.getSites(true).subscribe({
       next: (res: any) => {
         this.sites = res?.data || [];
         this.isLoading = false;
@@ -1218,8 +1672,72 @@ export class WorkforceSitesComponent implements OnInit {
     });
   }
 
+  openDeleteModal(site: ClientSite): void {
+    this.selectedSiteForAction = site;
+    this.showDeleteModal = true;
+  }
+
+  executeDeleteSite(): void {
+    if (!this.selectedSiteForAction) return;
+    const site = this.selectedSiteForAction;
+    this.isActionBusy = true;
+
+    this.workforceService.deleteSite(site.id).subscribe({
+      next: () => {
+        this.isActionBusy = false;
+        this.showDeleteModal = false;
+        this.sites = this.sites.filter(s => s.id !== site.id);
+        this.selectedSiteForAction = null;
+        this.toast.success(`Site '${site.siteName}' was permanently deleted.`);
+      },
+      error: (err: any) => {
+        this.isActionBusy = false;
+        const msg = err?.error?.message || err?.message || 'Failed to delete site.';
+        this.toast.error(msg);
+      }
+    });
+  }
+
+  openArchiveModal(site: ClientSite, archive: boolean): void {
+    this.selectedSiteForAction = site;
+    this.archiveActionTarget = archive;
+    this.showArchiveModal = true;
+  }
+
+  executeArchiveSite(): void {
+    if (!this.selectedSiteForAction) return;
+    const site = this.selectedSiteForAction;
+    const targetArchive = this.archiveActionTarget;
+    this.isActionBusy = true;
+
+    this.workforceService.archiveSite(site.id, targetArchive).subscribe({
+      next: () => {
+        this.isActionBusy = false;
+        this.showArchiveModal = false;
+        site.isActive = !targetArchive;
+        this.selectedSiteForAction = null;
+        this.toast.success(targetArchive
+          ? `Site '${site.siteName}' has been archived.`
+          : `Site '${site.siteName}' has been restored to active scheduling.`);
+      },
+      error: (err: any) => {
+        this.isActionBusy = false;
+        const msg = err?.error?.message || err?.message || 'Failed to update site archive status.';
+        this.toast.error(msg);
+      }
+    });
+  }
+
   get filteredSites(): ClientSite[] {
     let list = this.sites;
+
+    // Status Filter (Active, Archived, All)
+    if (this.statusFilter === 'active') {
+      list = list.filter(s => s.isActive !== false);
+    } else if (this.statusFilter === 'archived') {
+      list = list.filter(s => s.isActive === false);
+    }
+
     if (this.selectedLicenceFilter) {
       list = list.filter(s => s.requiredSiaLicenceType === this.selectedLicenceFilter);
     }

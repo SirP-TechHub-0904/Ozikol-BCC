@@ -1052,6 +1052,8 @@ namespace Ozikol_BCC.Api.Controllers
                 user.Gender = request.Gender.Value;
             }
 
+            bool emailChanged = false;
+            string? previousEmail = null;
             if (!string.IsNullOrWhiteSpace(request.Email))
             {
                 var cleanEmail = request.Email.Trim().ToLowerInvariant();
@@ -1061,12 +1063,27 @@ namespace Ozikol_BCC.Api.Controllers
                     if (emailExists)
                         return BadRequest(ApiResponse<object>.FailureResponse($"A member with email address '{cleanEmail}' is already registered."));
 
+                    previousEmail = user.Email;
                     profileDiffs.Add($"Email: '{user.Email}' ➔ '{cleanEmail}'");
                     user.Email = cleanEmail;
                     user.NormalizedEmail = cleanEmail.ToUpperInvariant();
                     user.UserName = cleanEmail;
                     user.NormalizedUserName = cleanEmail.ToUpperInvariant();
                     user.EmailConfirmed = false;
+                    emailChanged = true;
+
+                    // Update any pending unredeemed invitations matching the old email address
+                    if (!string.IsNullOrWhiteSpace(previousEmail))
+                    {
+                        var pendingOldInvites = await _dbContext.Invitations
+                            .Where(i => i.Email != null && i.Email.ToLower() == previousEmail.ToLower() && !i.IsUsed)
+                            .ToListAsync();
+                        foreach (var inv in pendingOldInvites)
+                        {
+                            inv.Email = cleanEmail;
+                            inv.ExpiresUtc = DateTime.UtcNow.AddDays(7);
+                        }
+                    }
                 }
             }
 
@@ -1203,9 +1220,171 @@ namespace Ozikol_BCC.Api.Controllers
                 }
             }
 
+            if (emailChanged && _notificationDispatcher != null && !string.IsNullOrWhiteSpace(user.Email))
+            {
+                try
+                {
+                    bool isPendingActivation = !user.EmailConfirmed || user.MustChangePassword || user.UserStatus == UserStatus.Pending || user.RegistrationSource == "Admin";
+                    var origin = Request.Headers["Origin"].FirstOrDefault() ?? $"{Request.Scheme}://{Request.Host}";
+
+                    if (isPendingActivation)
+                    {
+                        var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
+                        var encodedToken = Uri.EscapeDataString(resetToken);
+                        var encodedEmail = Uri.EscapeDataString(user.Email);
+                        var setPasswordUrl = $"{origin}/auth/reset-password?token={encodedToken}&email={encodedEmail}&isInvite=true";
+
+                        await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
+                        {
+                            TargetType = NotificationDispatchTarget.SingleUser,
+                            TargetUserId = user.Id,
+                            RecipientEmail = user.Email,
+                            RecipientName = !string.IsNullOrWhiteSpace(user.FirstName) ? user.FirstName : user.FullName,
+                            Title = "Welcome to Your Portal - Set Your Account Password",
+                            Message = "Your member account email has been updated. Please set your password to activate your account.",
+                            EmailSubject = "Welcome to Your Portal - Set Your Account Password",
+                            EmailHtmlBody = $@"
+                                <p style='color:#334155; font-size:14px; line-height:1.6; margin-top:0;'>Your member account email address was updated by administration.</p>
+                                <p style='color:#334155; font-size:14px; line-height:1.6;'>To complete your account activation, please click the secure link below to choose your personal password:</p>
+                                
+                                <div style='background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:16px; margin:18px 0;'>
+                                    <div style='margin-bottom:8px;'><span style='font-size:12px; color:#64748b;'>Member ID:</span> <strong style='color:#0f172a;'>{user.MemberId}</strong></div>
+                                    <div><span style='font-size:12px; color:#64748b;'>Updated Email:</span> <strong style='color:#0f172a;'>{user.Email}</strong></div>
+                                </div>
+
+                                <div style='text-align:center; margin:26px 0 16px;'>
+                                    <a href='{setPasswordUrl}' style='display:inline-block; background:#0050e5; color:#ffffff; font-size:14px; font-weight:700; padding:12px 28px; text-decoration:none; border-radius:8px;'>Activate Account &amp; Set Password</a>
+                                </div>
+
+                                <p style='color:#64748b; font-size:12px; line-height:1.5; margin-top:16px;'>If the button above does not work, copy and paste this link into your browser:<br/><a href='{setPasswordUrl}' style='color:#0050e5; word-break:break-all;'>{setPasswordUrl}</a></p>",
+                            ActionUrl = setPasswordUrl,
+                            Category = BcpMessageCategory.Security,
+                            Priority = BcpMessagePriority.Urgent,
+                            Severity = NotificationSeverity.Success,
+                            EventType = BcpEventType.PasswordReset,
+                            Channels = NotificationChannels.Email
+                        });
+                    }
+                    else
+                    {
+                        await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
+                        {
+                            TargetType = NotificationDispatchTarget.SingleUser,
+                            TargetUserId = user.Id,
+                            RecipientEmail = user.Email,
+                            RecipientName = !string.IsNullOrWhiteSpace(user.FirstName) ? user.FirstName : user.FullName,
+                            Title = "Account Email Address Updated",
+                            Message = $"Your registered member email address has been updated to {user.Email}.",
+                            EmailSubject = "Account Email Address Updated",
+                            EmailHtmlBody = $@"
+                                <p style='color:#334155; font-size:14px; line-height:1.6;'>Hello {user.FirstName ?? user.FullName},</p>
+                                <p style='color:#334155; font-size:14px; line-height:1.6;'>Your registered member email address for the command portal has been updated to <strong>{user.Email}</strong> by administration.</p>
+                                <p style='color:#334155; font-size:14px; line-height:1.6;'>You can now use this email address to log in to your account with your existing password.</p>",
+                            Category = BcpMessageCategory.Security,
+                            Priority = BcpMessagePriority.Normal,
+                            Severity = NotificationSeverity.Success,
+                            EventType = BcpEventType.ProfileUpdated,
+                            Channels = NotificationChannels.Email
+                        });
+                    }
+                }
+                catch
+                {
+                    // Fail-safe logging
+                }
+            }
+
             var diffSummary = profileDiffs.Count > 0 ? $"Updated profile for '{user.FullName}': [{string.Join(", ", profileDiffs)}]" : $"Updated profile for '{user.FullName}' (no field changes)";
             await LogActivityAsync("Update Profile", diffSummary, user.Id, user.FullName, profileDiffs.Count > 0 ? JsonSerializer.Serialize(new { changes = profileDiffs }) : null);
             return Ok(ApiResponse<object>.SuccessResponse(null, "User profile updated successfully."));
+        }
+
+        /// <summary>
+        /// Validates whether an email address is available for registration or profile update.
+        /// </summary>
+        [HttpGet("check-email")]
+        public async Task<IActionResult> CheckEmailAvailability([FromQuery] string email, [FromQuery] string? excludeUserId = null)
+        {
+            if (string.IsNullOrWhiteSpace(email))
+                return BadRequest(ApiResponse<object>.FailureResponse("Email is required."));
+
+            var cleanEmail = email.Trim().ToLowerInvariant();
+            var exists = await _dbContext.Users.AnyAsync(u => u.Email != null && u.Email.ToLower() == cleanEmail && (excludeUserId == null || u.Id != excludeUserId));
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                isAvailable = !exists,
+                email = cleanEmail
+            }, exists ? "Email address is already registered to another member." : "Email address is available."));
+        }
+
+        /// <summary>
+        /// Resends an invitation or account activation email to a member.
+        /// </summary>
+        [HttpPost("{id}/resend-invite")]
+        public async Task<IActionResult> ResendMemberInvite(string id)
+        {
+            var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == id);
+            if (user == null) return NotFound(ApiResponse<object>.FailureResponse("Member not found."));
+
+            if (string.IsNullOrWhiteSpace(user.Email))
+                return BadRequest(ApiResponse<object>.FailureResponse("Member does not have a registered email address."));
+
+            if (_notificationDispatcher == null)
+                return StatusCode(500, ApiResponse<object>.FailureResponse("Notification dispatcher service is unavailable."));
+
+            var origin = Request.Headers["Origin"].FirstOrDefault() ?? $"{Request.Scheme}://{Request.Host}";
+            var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
+            var encodedToken = Uri.EscapeDataString(resetToken);
+            var encodedEmail = Uri.EscapeDataString(user.Email);
+            var setPasswordUrl = $"{origin}/auth/reset-password?token={encodedToken}&email={encodedEmail}&isInvite=true";
+
+            // Update any pending unredeemed Invitations record
+            var pendingInvites = await _dbContext.Invitations
+                .Where(i => i.Email != null && i.Email.ToLower() == user.Email.ToLower() && !i.IsUsed)
+                .ToListAsync();
+            foreach (var inv in pendingInvites)
+            {
+                inv.ExpiresUtc = DateTime.UtcNow.AddDays(7);
+            }
+            if (pendingInvites.Count > 0)
+            {
+                await _dbContext.SaveChangesAsync();
+            }
+
+            await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
+            {
+                TargetType = NotificationDispatchTarget.SingleUser,
+                TargetUserId = user.Id,
+                RecipientEmail = user.Email,
+                RecipientName = !string.IsNullOrWhiteSpace(user.FirstName) ? user.FirstName : user.FullName,
+                Title = "Invitation / Account Activation Link",
+                Message = "Your account activation link has been resent. Please set your password to access the portal.",
+                EmailSubject = "Invitation / Account Activation - Set Your Password",
+                EmailHtmlBody = $@"
+                    <p style='color:#334155; font-size:14px; line-height:1.6;'>Hello {user.FirstName ?? user.FullName},</p>
+                    <p style='color:#334155; font-size:14px; line-height:1.6;'>Here is your secure invitation link to activate your account and choose your personal password:</p>
+                    
+                    <div style='background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px; padding:16px; margin:18px 0;'>
+                        <div style='margin-bottom:8px;'><span style='font-size:12px; color:#64748b;'>Member ID:</span> <strong style='color:#0f172a;'>{user.MemberId}</strong></div>
+                        <div><span style='font-size:12px; color:#64748b;'>Registered Email:</span> <strong style='color:#0f172a;'>{user.Email}</strong></div>
+                    </div>
+
+                    <div style='text-align:center; margin:26px 0 16px;'>
+                        <a href='{setPasswordUrl}' style='display:inline-block; background:#0050e5; color:#ffffff; font-size:14px; font-weight:700; padding:12px 28px; text-decoration:none; border-radius:8px;'>Activate Account &amp; Set Password</a>
+                    </div>
+
+                    <p style='color:#64748b; font-size:12px; line-height:1.5; margin-top:16px;'>If the button above does not work, copy and paste this link into your browser:<br/><a href='{setPasswordUrl}' style='color:#0050e5; word-break:break-all;'>{setPasswordUrl}</a></p>",
+                ActionUrl = setPasswordUrl,
+                Category = BcpMessageCategory.Security,
+                Priority = BcpMessagePriority.Urgent,
+                Severity = NotificationSeverity.Success,
+                EventType = BcpEventType.PasswordReset,
+                Channels = NotificationChannels.Email
+            });
+
+            await LogActivityAsync("Resend Invite", $"Resent invitation / activation email to '{user.FullName}' ({user.Email})", user.Id, user.FullName);
+            return Ok(ApiResponse<object>.SuccessResponse(null, $"Invitation / activation email resent successfully to {user.Email}."));
         }
 
         /// <summary>

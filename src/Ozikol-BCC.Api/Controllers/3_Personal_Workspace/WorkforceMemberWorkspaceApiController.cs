@@ -1161,26 +1161,38 @@ namespace Ozikol_BCC.Api.Controllers
                 return BadRequest(ApiResponse<Guid>.FailureResponse("Document name and file URL are mandatory.", errorCode: "ERR-2002"));
             }
 
-            var doc = new BcpShiftDocument
+            try
             {
-                Id = Guid.CreateVersion7(),
-                TenantKey = CurrentTenantKey,
-                UserId = CurrentUserId,
-                DocumentType = string.IsNullOrWhiteSpace(request.DocumentType) ? "General" : request.DocumentType.Trim(),
-                DocumentName = request.DocumentName.Trim(),
-                Description = request.Description?.Trim(),
-                ReferenceNumber = request.ReferenceNumber?.Trim(),
-                FileUrl = request.FileUrl.Trim(),
-                UploadedBy = CurrentUserName,
-                ExpiryDateUtc = request.ExpiryDateUtc,
-                IsVerified = false,
-                CreatedUtc = DateTime.UtcNow
-            };
+                var targetUserId = !string.IsNullOrWhiteSpace(request.UserId) && (User.IsInRole("Admin") || User.IsInRole("SuperAdmin"))
+                    ? request.UserId.Trim()
+                    : CurrentUserId;
 
-            _db.BcpShiftDocuments.Add(doc);
-            await _db.SaveChangesAsync(ct);
+                var doc = new BcpShiftDocument
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantKey = CurrentTenantKey,
+                    UserId = targetUserId,
+                    DocumentType = string.IsNullOrWhiteSpace(request.DocumentType) ? "General" : request.DocumentType.Trim(),
+                    DocumentName = request.DocumentName.Trim(),
+                    Description = request.Description?.Trim(),
+                    ReferenceNumber = request.ReferenceNumber?.Trim(),
+                    FileUrl = request.FileUrl.Trim(),
+                    UploadedBy = CurrentUserName,
+                    ExpiryDateUtc = request.ExpiryDateUtc,
+                    IsVerified = false,
+                    CreatedUtc = DateTime.UtcNow
+                };
 
-            return Ok(ApiResponse<Guid>.SuccessResponse(doc.Id, "Compliance document uploaded successfully."));
+                _db.BcpShiftDocuments.Add(doc);
+                await _db.SaveChangesAsync(ct);
+
+                return Ok(ApiResponse<Guid>.SuccessResponse(doc.Id, "Compliance document uploaded successfully."));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Failed to upload compliance document for user {UserId} in tenant {TenantKey}", CurrentUserId, CurrentTenantKey);
+                return StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<Guid>.FailureResponse("An unexpected error occurred while saving the document record. Please try again."));
+            }
         }
 
         /// <summary>
@@ -1339,15 +1351,17 @@ namespace Ozikol_BCC.Api.Controllers
             {
                 Id = pref?.Id ?? Guid.Empty,
                 UserId = CurrentUserId,
-                Slot1MinutesBefore = pref?.Slot1MinutesBefore ?? 1440,
-                EnableSlot1 = pref?.EnableSlot1 ?? true,
-                Slot2MinutesBefore = pref?.Slot2MinutesBefore ?? 240,
-                EnableSlot2 = pref?.EnableSlot2 ?? true,
-                Slot3MinutesBefore = pref?.Slot3MinutesBefore ?? 30,
-                EnableSlot3 = pref?.EnableSlot3 ?? true,
+                HasCustomPreferences = pref != null,
+                // Default: 60 minutes (1 hour) before shift start if not customized!
+                Slot1MinutesBefore = pref != null ? pref.Slot1MinutesBefore : 60,
+                EnableSlot1 = pref != null ? pref.EnableSlot1 : true,
+                Slot2MinutesBefore = pref != null ? pref.Slot2MinutesBefore : 0,
+                EnableSlot2 = pref != null ? pref.EnableSlot2 : false,
+                Slot3MinutesBefore = pref != null ? pref.Slot3MinutesBefore : 0,
+                EnableSlot3 = pref != null ? pref.EnableSlot3 : false,
                 EnableInApp = pref?.EnableInApp ?? true,
                 EnableEmail = pref?.EnableEmail ?? true,
-                EnableWhatsApp = pref?.EnableWhatsApp ?? true,
+                EnableWhatsApp = pref?.EnableWhatsApp ?? false,
                 PreferredContactPhone = pref?.PreferredContactPhone
             };
 

@@ -513,14 +513,24 @@ namespace Ozikol_BCC.Api.Controllers
         // =========================================================================
 
         /// <summary>
-        /// Retrieves the list of active client operating sites with geofence profiles and post assignment instructions.
+        /// Retrieves the list of client operating sites with geofence profiles and post assignment instructions.
+        /// Supports optional inclusion of archived sites.
         /// </summary>
+        /// <param name="includeArchived">When true, returns both active and archived client sites.</param>
+        /// <param name="ct">Cancellation token.</param>
         [HttpGet("sites")]
-        public async Task<ActionResult<ApiResponse<List<ClientSiteDto>>>> GetSites(CancellationToken ct)
+        public async Task<ActionResult<ApiResponse<List<ClientSiteDto>>>> GetSites([FromQuery] bool includeArchived = false, CancellationToken ct = default)
         {
-            var sites = await _db.BcpClientSites
+            var query = _db.BcpClientSites
                 .AsNoTracking()
-                .Where(s => s.TenantKey == CurrentTenantKey && s.IsActive)
+                .Where(s => s.TenantKey == CurrentTenantKey);
+
+            if (!includeArchived)
+            {
+                query = query.Where(s => s.IsActive);
+            }
+
+            var sites = await query
                 .OrderByDescending(s => s.CreatedUtc)
                 .ThenBy(s => s.SiteName)
                 .Select(s => new ClientSiteDto
@@ -540,6 +550,8 @@ namespace Ozikol_BCC.Api.Controllers
                     SiteAssignmentInstructions = s.SiteAssignmentInstructions,
                     RequiredSiaLicenceType = s.RequiredSiaLicenceType,
                     ActiveShiftsCount = s.Shifts.Count(sh => sh.Status == "Scheduled" || sh.Status == "InProgress"),
+                    TotalShiftsCount = s.Shifts.Count(),
+                    IsActive = s.IsActive,
                     ClientOrganizationId = s.ClientOrganizationId,
                     ClientOrganizationName = s.ClientOrganizationName
                 })
@@ -556,7 +568,7 @@ namespace Ozikol_BCC.Api.Controllers
         {
             var s = await _db.BcpClientSites
                 .AsNoTracking()
-                .Where(s => s.TenantKey == CurrentTenantKey && s.Id == id && s.IsActive)
+                .Where(s => s.TenantKey == CurrentTenantKey && s.Id == id)
                 .Select(s => new ClientSiteDto
                 {
                     Id = s.Id,
@@ -574,6 +586,8 @@ namespace Ozikol_BCC.Api.Controllers
                     SiteAssignmentInstructions = s.SiteAssignmentInstructions,
                     RequiredSiaLicenceType = s.RequiredSiaLicenceType,
                     ActiveShiftsCount = s.Shifts.Count(sh => sh.Status == "Scheduled" || sh.Status == "InProgress"),
+                    TotalShiftsCount = s.Shifts.Count(),
+                    IsActive = s.IsActive,
                     ClientOrganizationId = s.ClientOrganizationId,
                     ClientOrganizationName = s.ClientOrganizationName
                 })
@@ -726,7 +740,7 @@ namespace Ozikol_BCC.Api.Controllers
                 TotalShiftsCount = shifts.Count,
                 ActiveShiftsCount = shifts.Count(s => s.Status == "InProgress"),
                 CompletedShiftsCount = shifts.Count(s => s.Status == "Completed"),
-                ScheduledShiftsCount = shifts.Count(s => s.Status == "Scheduled" || s.Status == "Confirmed"),
+                ScheduledShiftsCount = shifts.Count(s => s.Status == "Scheduled" || s.Status == "Confirmed" || s.Status == "Open"),
                 TotalHoursLogged = shifts.Sum(s => s.ActualDurationHours ?? (s.Status == "Completed" ? s.PlannedDurationHours : 0m)),
                 TotalFinesAmount = shifts.Where(s => s.FineAttached).Sum(s => s.FineAmount ?? 0m),
                 UniqueStaffCount = roster.Count,
@@ -861,7 +875,7 @@ namespace Ozikol_BCC.Api.Controllers
             var totalHours = shifts.Sum(s => s.ActualDurationHours ?? (s.Status == "Completed" ? s.PlannedDurationHours : 0m));
             var totalFines = shifts.Where(s => s.FineAttached).Sum(s => s.FineAmount ?? 0m);
             var lateCount = shifts.Count(s => s.LateArrivalMinutes > 0);
-            var punctualityScore = shifts.Count > 0 ? Math.Round(((shifts.Count - lateCount) / (decimal)shifts.Count) * 100, 1) : 100m;
+            var punctualityScore = shifts.Count > 0 ? Math.Round(((shifts.Count - lateCount) / (decimal)shifts.Count) * 100, 1) : 0m;
 
             var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
             var fullName = user != null ? $"{user.FirstName} {user.LastName}".Trim() : (shifts.FirstOrDefault()?.AssignedUserName ?? "Staff Member");
@@ -875,7 +889,7 @@ namespace Ozikol_BCC.Api.Controllers
                 TotalShiftsCount = shifts.Count,
                 CompletedShiftsCount = completedShifts.Count,
                 TotalHoursWorked = totalHours,
-                PunctualityScorePercent = profile != null ? profile.PunctualityScorePercent : punctualityScore,
+                PunctualityScorePercent = (profile != null && profile.TotalShiftsCompleted > 0) ? profile.PunctualityScorePercent : (shifts.Count > 0 ? punctualityScore : 0m),
                 TotalFinesCount = shifts.Count(s => s.FineAttached),
                 TotalFinesAmount = totalFines,
                 Shifts = shifts
@@ -947,6 +961,62 @@ namespace Ozikol_BCC.Api.Controllers
 
             await _db.SaveChangesAsync(ct);
             return Ok(ApiResponse<Guid>.SuccessResponse(site.Id, "Client site saved successfully."));
+        }
+
+        /// <summary>
+        /// Archives or reactivates a client operating site, controlling its visibility in shift scheduling.
+        /// </summary>
+        /// <param name="id">Unique identifier of the client site.</param>
+        /// <param name="archive">True to archive (deactivate) the site; false to unarchive (reactivate).</param>
+        /// <param name="ct">Cancellation token.</param>
+        /// <returns>API response confirming the site's new active status.</returns>
+        [HttpPost("sites/{id:guid}/archive")]
+        public async Task<ActionResult<ApiResponse<bool>>> ArchiveSite(Guid id, [FromQuery] bool archive = true, CancellationToken ct = default)
+        {
+            var site = await _db.BcpClientSites.FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
+            if (site == null)
+            {
+                return NotFound(ApiResponse<bool>.FailureResponse("Client site not found.", errorCode: "ERR-2004"));
+            }
+
+            site.IsActive = !archive;
+            site.UpdatedUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+
+            string msg = archive
+                ? $"Site '{site.SiteName}' has been archived and hidden from active rota scheduling."
+                : $"Site '{site.SiteName}' has been restored to active scheduling.";
+            return Ok(ApiResponse<bool>.SuccessResponse(!archive, msg));
+        }
+
+        /// <summary>
+        /// Permanently deletes a client site only if it has zero associated shift records.
+        /// If shifts exist, deletion is rejected and archiving is suggested to safeguard audit trails.
+        /// </summary>
+        /// <param name="id">Unique identifier of the client site.</param>
+        /// <param name="ct">Cancellation token.</param>
+        /// <returns>API response confirming permanent deletion.</returns>
+        [HttpDelete("sites/{id:guid}")]
+        public async Task<ActionResult<ApiResponse<bool>>> DeleteSite(Guid id, CancellationToken ct = default)
+        {
+            var site = await _db.BcpClientSites.FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
+            if (site == null)
+            {
+                return NotFound(ApiResponse<bool>.FailureResponse("Client site not found.", errorCode: "ERR-2004"));
+            }
+
+            int shiftCount = await _db.BcpShifts.CountAsync(s => s.ClientSiteId == id && s.TenantKey == CurrentTenantKey, ct);
+            if (shiftCount > 0)
+            {
+                return BadRequest(ApiResponse<bool>.FailureResponse(
+                    $"Cannot delete '{site.SiteName}' because it has {shiftCount} recorded shift(s). You can archive the site instead to preserve duty records while removing it from active scheduling.",
+                    errorCode: "ERR-2005"));
+            }
+
+            _db.BcpClientSites.Remove(site);
+            await _db.SaveChangesAsync(ct);
+
+            return Ok(ApiResponse<bool>.SuccessResponse(true, $"Site '{site.SiteName}' was permanently deleted."));
         }
 
         // =========================================================================
@@ -3248,7 +3318,7 @@ namespace Ozikol_BCC.Api.Controllers
                     CreatedUtc = DateTime.UtcNow,
                     AverageRating = 0m,
                     TotalRatingsCount = 0,
-                    PunctualityScorePercent = 100
+                    PunctualityScorePercent = 0
                 };
                 _db.BcpShiftStaffProfiles.Add(invitedStaffProfile);
             }
@@ -4125,7 +4195,7 @@ namespace Ozikol_BCC.Api.Controllers
                     AverageRating = (p.TotalRatingsCount > 0 && p.AverageRating > 0) ? p.AverageRating : 0m,
                     TotalRatingsCount = p.TotalRatingsCount,
                     TotalShiftsCompleted = p.TotalShiftsCompleted,
-                    PunctualityScorePercent = p.PunctualityScorePercent > 0 ? p.PunctualityScorePercent : 100,
+                    PunctualityScorePercent = p.TotalShiftsCompleted > 0 ? p.PunctualityScorePercent : 0m,
                     NoShowCount = p.NoShowCount,
                     IsActive = p.IsActive,
                     IsPendingOnboarding = string.Equals(p.WorkingAvailability, "Pending Onboarding", StringComparison.OrdinalIgnoreCase),
@@ -5702,7 +5772,7 @@ namespace Ozikol_BCC.Api.Controllers
                 AverageRating = (profile != null && profile.TotalRatingsCount > 0 && profile.AverageRating > 0) ? profile.AverageRating : 0m,
                 TotalRatingsCount = profile?.TotalRatingsCount ?? 0,
                 TotalShiftsCompleted = profile?.TotalShiftsCompleted ?? 0,
-                PunctualityScorePercent = profile?.PunctualityScorePercent ?? 100.0m,
+                PunctualityScorePercent = (profile != null && profile.TotalShiftsCompleted > 0) ? profile.PunctualityScorePercent : 0.0m,
                 NoShowCount = profile?.NoShowCount ?? 0,
                 IsActive = profile?.IsActive ?? true,
                 EnrolledUtc = profile?.CreatedUtc ?? user?.JoinDate ?? DateTime.UtcNow,
@@ -6275,6 +6345,8 @@ namespace Ozikol_BCC.Api.Controllers
         public string? SiteAssignmentInstructions { get; set; }
         public string? RequiredSiaLicenceType { get; set; }
         public int ActiveShiftsCount { get; set; }
+        public int TotalShiftsCount { get; set; }
+        public bool IsActive { get; set; } = true;
         public Guid? ClientOrganizationId { get; set; }
         public string? ClientOrganizationName { get; set; }
     }
@@ -6722,6 +6794,8 @@ namespace Ozikol_BCC.Api.Controllers
         public string? ReferenceNumber { get; set; }
         public string? Description { get; set; }
         public string FileUrl { get; set; } = string.Empty;
+
+        [System.Text.Json.Serialization.JsonConverter(typeof(NullableDateTimeJsonConverter))]
         public DateTime? ExpiryDateUtc { get; set; }
     }
 
@@ -6816,6 +6890,7 @@ namespace Ozikol_BCC.Api.Controllers
     {
         public Guid Id { get; set; }
         public string UserId { get; set; } = string.Empty;
+        public bool HasCustomPreferences { get; set; }
         public int Slot1MinutesBefore { get; set; }
         public bool EnableSlot1 { get; set; }
         public int Slot2MinutesBefore { get; set; }
@@ -6857,6 +6932,43 @@ namespace Ozikol_BCC.Api.Controllers
             if (value.HasValue)
             {
                 writer.WriteStringValue(value.Value.ToString());
+            }
+            else
+            {
+                writer.WriteNullValue();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Custom JSON converter that safely parses DateTimes and transparently converts empty or whitespace strings to null.
+    /// </summary>
+    public class NullableDateTimeJsonConverter : System.Text.Json.Serialization.JsonConverter<DateTime?>
+    {
+        public override DateTime? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+        {
+            if (reader.TokenType == System.Text.Json.JsonTokenType.Null) return null;
+            if (reader.TokenType == System.Text.Json.JsonTokenType.String)
+            {
+                var val = reader.GetString();
+                if (string.IsNullOrWhiteSpace(val) || val.Equals("null", StringComparison.OrdinalIgnoreCase) || val.Equals("undefined", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+                if (DateTime.TryParse(val, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
+                {
+                    return parsed;
+                }
+                return null;
+            }
+            return null;
+        }
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, DateTime? value, System.Text.Json.JsonSerializerOptions options)
+        {
+            if (value.HasValue)
+            {
+                writer.WriteStringValue(value.Value.ToString("o"));
             }
             else
             {

@@ -803,6 +803,8 @@ export class WorkforceMessagePoolComponent implements OnInit {
         if (this.activeTicket) {
           this.activeTicket = this.tickets.find(t => t.id === this.activeTicket.id) || null;
         }
+        const openCount = this.tickets.filter(t => t.status === 'Open').length;
+        this.workforceService.setStaffMessagesCount(openCount);
       },
       error: () => {
         this.isLoading = false;

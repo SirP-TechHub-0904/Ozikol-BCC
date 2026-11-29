@@ -93,7 +93,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">schedule</span>
           </div>
           <div class="kpi-info">
-            <span class="kpi-val">{{ averagePunctuality }}%</span>
+            <span class="kpi-val">{{ averagePunctuality > 0 ? (averagePunctuality + '%') : '— (No Duty)' }}</span>
             <span class="kpi-lbl">Avg Punctuality Score</span>
           </div>
         </div>
@@ -243,15 +243,15 @@ import { ToastService } from '../../../core/services/toast.service';
                     <span class="avail-pill" [ngClass]="isPending(m) ? 'avail-amber' : (isAvailable(m) ? 'avail-green' : 'avail-gray')">
                       {{ m.workingAvailability || 'Available' }}
                     </span>
-                    <span class="pref-text">Pref: {{ m.preferredWorkingTime || 'Any Shift' }}</span>
+                    <span class="pref-text">{{ (!m.preferredWorkingTime || m.preferredWorkingTime === 'Any') ? 'Shift Preference: Any Shift' : (m.preferredWorkingTime === 'Day' ? 'Shift Preference: Day Shifts' : (m.preferredWorkingTime === 'Night' ? 'Shift Preference: Night Shifts' : ('Shift Preference: ' + m.preferredWorkingTime))) }}</span>
                   </div>
                 </td>
 
                 <!-- 5. Shifts & Punctuality -->
                 <td>
                   <div class="perf-cell">
-                    <strong class="shifts-count">{{ m.completedShiftsCount || 0 }} completed</strong>
-                    <span class="punct-text">Punctuality: {{ m.punctualityPercent ?? 100 }}%</span>
+                    <strong class="shifts-count">{{ (m.totalShiftsCompleted ?? m.completedShiftsCount) || 0 }} completed</strong>
+                    <span class="punct-text">Punctuality: {{ (m.totalShiftsCompleted ?? m.completedShiftsCount ?? 0) > 0 ? (((m.punctualityScorePercent ?? m.punctualityPercent ?? 0) | number:'1.0-0') + '%') : '— (No Duty)' }}</span>
                   </div>
                 </td>
 
@@ -976,9 +976,10 @@ export class WorkforceStaffManagerComponent implements OnInit {
   }
 
   get averagePunctuality(): number {
-    if (this.members.length === 0) return 100;
-    const sum = this.members.reduce((acc, m) => acc + (m.punctualityPercent ?? 100), 0);
-    return Math.round(sum / this.members.length);
+    const withShifts = this.members.filter(m => (m.totalShiftsCompleted ?? m.completedShiftsCount ?? 0) > 0);
+    if (withShifts.length === 0) return 0;
+    const sum = withShifts.reduce((acc, m) => acc + (m.punctualityScorePercent ?? m.punctualityPercent ?? 0), 0);
+    return Math.round(sum / withShifts.length);
   }
 
   isAvailable(m: any): boolean {
