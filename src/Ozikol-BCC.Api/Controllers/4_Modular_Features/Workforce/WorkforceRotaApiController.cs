@@ -6794,6 +6794,8 @@ namespace Ozikol_BCC.Api.Controllers
         public string? ReferenceNumber { get; set; }
         public string? Description { get; set; }
         public string FileUrl { get; set; } = string.Empty;
+
+        [System.Text.Json.Serialization.JsonConverter(typeof(NullableDateTimeJsonConverter))]
         public DateTime? ExpiryDateUtc { get; set; }
     }
 
@@ -6929,6 +6931,43 @@ namespace Ozikol_BCC.Api.Controllers
             if (value.HasValue)
             {
                 writer.WriteStringValue(value.Value.ToString());
+            }
+            else
+            {
+                writer.WriteNullValue();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Custom JSON converter that safely parses DateTimes and transparently converts empty or whitespace strings to null.
+    /// </summary>
+    public class NullableDateTimeJsonConverter : System.Text.Json.Serialization.JsonConverter<DateTime?>
+    {
+        public override DateTime? Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options)
+        {
+            if (reader.TokenType == System.Text.Json.JsonTokenType.Null) return null;
+            if (reader.TokenType == System.Text.Json.JsonTokenType.String)
+            {
+                var val = reader.GetString();
+                if (string.IsNullOrWhiteSpace(val) || val.Equals("null", StringComparison.OrdinalIgnoreCase) || val.Equals("undefined", StringComparison.OrdinalIgnoreCase))
+                {
+                    return null;
+                }
+                if (DateTime.TryParse(val, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
+                {
+                    return parsed;
+                }
+                return null;
+            }
+            return null;
+        }
+
+        public override void Write(System.Text.Json.Utf8JsonWriter writer, DateTime? value, System.Text.Json.JsonSerializerOptions options)
+        {
+            if (value.HasValue)
+            {
+                writer.WriteStringValue(value.Value.ToString("o"));
             }
             else
             {

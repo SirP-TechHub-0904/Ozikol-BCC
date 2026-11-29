@@ -515,8 +515,18 @@ export class WorkforceService {
     return this.apiService.get<any>('workforce/documents', userId ? { userId } : undefined);
   }
 
-  uploadDocument(doc: { documentType: string; documentName: string; description?: string; fileUrl: string; expiryDateUtc?: string }): Observable<any> {
-    return this.apiService.post<any>('workforce/documents', doc);
+  uploadDocument(doc: { userId?: string; documentType: string; documentName: string; referenceNumber?: string; description?: string; fileUrl: string; expiryDateUtc?: string | null }): Observable<any> {
+    const rawExpiry = doc.expiryDateUtc ? doc.expiryDateUtc.toString().trim() : '';
+    const payload = {
+      ...doc,
+      documentType: doc.documentType?.trim() || 'General',
+      documentName: doc.documentName?.trim() || '',
+      fileUrl: doc.fileUrl?.trim() || '',
+      expiryDateUtc: rawExpiry && rawExpiry !== 'null' && rawExpiry !== 'undefined'
+        ? new Date(rawExpiry).toISOString()
+        : null
+    };
+    return this.apiService.post<any>('workforce/documents', payload);
   }
 
   uploadComplianceMedia(file: File): Observable<any> {

@@ -9848,9 +9848,23 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   saveDocument(): void {
-    if (!this.docForm.documentName || !this.docForm.fileUrl) return;
+    if (!this.docForm.documentName?.trim() || !this.docForm.fileUrl?.trim()) {
+      this.toast.error('Please provide a document title and attachment.');
+      return;
+    }
+
+    const payload = {
+      documentType: this.docForm.documentType || 'General',
+      documentName: this.docForm.documentName.trim(),
+      description: this.docForm.description?.trim() || null,
+      fileUrl: this.docForm.fileUrl.trim(),
+      expiryDateUtc: this.docForm.expiryDateUtc && this.docForm.expiryDateUtc.toString().trim()
+        ? new Date(this.docForm.expiryDateUtc).toISOString()
+        : null
+    };
+
     this.isActionLoading = true;
-    this.workforceService.uploadDocument(this.docForm).subscribe({
+    this.workforceService.uploadDocument(payload).subscribe({
       next: (res: any) => {
         this.isActionLoading = false;
         if (res.isSuccess) {
@@ -9858,14 +9872,16 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.loadDocuments();
           this.docForm.documentName = '';
           this.docForm.fileUrl = '';
+          this.docForm.expiryDateUtc = '';
           this.uploadedDocFileName = '';
         } else {
           this.toast.error(res.message || 'Failed to save document.');
         }
       },
-      error: () => {
+      error: (err: any) => {
         this.isActionLoading = false;
-        this.toast.error('Error uploading document.');
+        const msg = err?.error?.message || (err?.error?.errors ? Object.values(err.error.errors).flat().join(', ') : null) || 'Failed to save document. Please check the required fields.';
+        this.toast.error(msg);
       }
     });
   }

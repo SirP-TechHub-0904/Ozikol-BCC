@@ -1161,26 +1161,38 @@ namespace Ozikol_BCC.Api.Controllers
                 return BadRequest(ApiResponse<Guid>.FailureResponse("Document name and file URL are mandatory.", errorCode: "ERR-2002"));
             }
 
-            var doc = new BcpShiftDocument
+            try
             {
-                Id = Guid.CreateVersion7(),
-                TenantKey = CurrentTenantKey,
-                UserId = CurrentUserId,
-                DocumentType = string.IsNullOrWhiteSpace(request.DocumentType) ? "General" : request.DocumentType.Trim(),
-                DocumentName = request.DocumentName.Trim(),
-                Description = request.Description?.Trim(),
-                ReferenceNumber = request.ReferenceNumber?.Trim(),
-                FileUrl = request.FileUrl.Trim(),
-                UploadedBy = CurrentUserName,
-                ExpiryDateUtc = request.ExpiryDateUtc,
-                IsVerified = false,
-                CreatedUtc = DateTime.UtcNow
-            };
+                var targetUserId = !string.IsNullOrWhiteSpace(request.UserId) && (User.IsInRole("Admin") || User.IsInRole("SuperAdmin"))
+                    ? request.UserId.Trim()
+                    : CurrentUserId;
 
-            _db.BcpShiftDocuments.Add(doc);
-            await _db.SaveChangesAsync(ct);
+                var doc = new BcpShiftDocument
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantKey = CurrentTenantKey,
+                    UserId = targetUserId,
+                    DocumentType = string.IsNullOrWhiteSpace(request.DocumentType) ? "General" : request.DocumentType.Trim(),
+                    DocumentName = request.DocumentName.Trim(),
+                    Description = request.Description?.Trim(),
+                    ReferenceNumber = request.ReferenceNumber?.Trim(),
+                    FileUrl = request.FileUrl.Trim(),
+                    UploadedBy = CurrentUserName,
+                    ExpiryDateUtc = request.ExpiryDateUtc,
+                    IsVerified = false,
+                    CreatedUtc = DateTime.UtcNow
+                };
 
-            return Ok(ApiResponse<Guid>.SuccessResponse(doc.Id, "Compliance document uploaded successfully."));
+                _db.BcpShiftDocuments.Add(doc);
+                await _db.SaveChangesAsync(ct);
+
+                return Ok(ApiResponse<Guid>.SuccessResponse(doc.Id, "Compliance document uploaded successfully."));
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Failed to upload compliance document for user {UserId} in tenant {TenantKey}", CurrentUserId, CurrentTenantKey);
+                return StatusCode(StatusCodes.Status500InternalServerError, ApiResponse<Guid>.FailureResponse("An unexpected error occurred while saving the document record. Please try again."));
+            }
         }
 
         /// <summary>

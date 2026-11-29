@@ -2641,14 +2641,23 @@ export class WorkforceMemberProfileComponent implements OnInit {
   }
 
   submitUpload(): void {
-    if (!this.uploadForm.documentName || !this.uploadForm.fileUrl) {
+    if (!this.uploadForm.documentName?.trim() || !this.uploadForm.fileUrl?.trim()) {
       this.toast.error('Please specify both document title and file link.');
       return;
     }
 
     this.uploadForm.userId = this.userId;
+    const payload = {
+      ...this.uploadForm,
+      documentName: this.uploadForm.documentName.trim(),
+      fileUrl: this.uploadForm.fileUrl.trim(),
+      expiryDateUtc: this.uploadForm.expiryDateUtc && this.uploadForm.expiryDateUtc.toString().trim()
+        ? new Date(this.uploadForm.expiryDateUtc).toISOString()
+        : null
+    };
+
     this.isUploading = true;
-    this.workforceService.uploadDocument(this.uploadForm).subscribe({
+    this.workforceService.uploadDocument(payload).subscribe({
       next: () => {
         this.isUploading = false;
         this.showUploadModal = false;
