@@ -1266,7 +1266,7 @@ interface YearMonthGrid {
                     (click)="openEmergencySosModal(s)"
                     title="Engage Immediate Emergency SOS Security Panic Alert"
                   >
-                    <span class="material-symbols-outlined pulse-icon" style="font-size: 15px;">e911</span>
+                    <span class="material-symbols-outlined pulse-icon" style="font-size: 15px;">warning</span>
                     <span>Emergency SOS</span>
                   </button>
                   <button type="button" class="btn btn-sm btn-confirm" *ngIf="!s.isConfirmedByGuard && s.status !== 'ClaimPending' && s.status !== 'PendingClaim'" (click)="confirmShift(s)" [disabled]="isActionLoading || isShiftExpired(s)">
@@ -2689,7 +2689,7 @@ interface YearMonthGrid {
           <div class="modal-header-custom" style="background: #fef2f2; border-bottom: 2px solid #fee2e2;">
             <div class="modal-title-group">
               <div class="emergency-badge-pulse">
-                <span class="material-symbols-outlined" style="font-size: 26px; color: #fff;">e911</span>
+                <span class="material-symbols-outlined" style="font-size: 26px; color: #fff;">warning</span>
               </div>
               <div>
                 <h3 style="color: #b91c1c; margin: 0; font-size: 1.15rem; font-weight: 700;">EMERGENCY SOS DISPATCH</h3>
@@ -2775,7 +2775,7 @@ interface YearMonthGrid {
               (click)="dispatchEmergencySos()"
               [disabled]="isTransmittingSos || !selectedSosCategory || !sosDescription.trim()"
             >
-              <span class="material-symbols-outlined" *ngIf="!isTransmittingSos">e911</span>
+              <span class="material-symbols-outlined" *ngIf="!isTransmittingSos">warning</span>
               <span class="material-symbols-outlined spin" *ngIf="isTransmittingSos">sync</span>
               <strong>{{ isTransmittingSos ? 'Broadcasting Alert...' : '🚨 TRANSMIT EMERGENCY SOS NOW' }}</strong>
             </button>

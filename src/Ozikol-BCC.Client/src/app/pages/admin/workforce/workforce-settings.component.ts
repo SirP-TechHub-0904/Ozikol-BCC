@@ -161,14 +161,6 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
             <span class="material-symbols-outlined spin" *ngIf="isSavingPolicies">sync</span>
             {{ isSavingPolicies ? 'Saving...' : 'Save Policies' }}
           </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            *ngIf="activeTab === 'emergency'"
-            (click)="openEmergencyCategoryModal()"
-          >
-            <span class="material-symbols-outlined">add</span> Add Incident Category
-          </button>
         </div>
       </div>
 
@@ -243,8 +235,8 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
           [class.active]="activeTab === 'emergency'"
           (click)="activeTab = 'emergency'"
         >
-          <span class="material-symbols-outlined" style="color: #dc2626;">emergency</span>
-          <span>Emergency SOS Protocols</span>
+          <span class="material-symbols-outlined text-danger">warning</span>
+          <span>Emergency Protocols</span>
           <span class="tab-count">{{ emergencyCategories.length }}</span>
         </button>
       </div>
@@ -879,7 +871,9 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
         <div class="content-card">
           <div class="card-header-bar">
             <div class="header-bar-left">
-              <span class="material-symbols-outlined" style="color: #dc2626;">e911</span>
+              <div class="header-icon-box icon-box-emergency">
+                <span class="material-symbols-outlined text-danger">warning</span>
+              </div>
               <div>
                 <h3 class="card-heading">Emergency &amp; Security Incident Protocols</h3>
                 <p class="card-sub">
@@ -887,7 +881,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
                 </p>
               </div>
             </div>
-            <div class="header-bar-right d-flex gap-2">
+            <div class="header-bar-right">
               <button type="button" class="btn btn-outline btn-sm" (click)="resetEmergencyCategoriesToDefault()" title="Restore platform baseline categories">
                 <span class="material-symbols-outlined">restart_alt</span> Reset to Baseline
               </button>
@@ -1498,7 +1492,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
         <div class="modal-card" style="max-width: 520px;" (click)="$event.stopPropagation()">
           <div class="modal-header">
             <div class="modal-title-group">
-              <span class="material-symbols-outlined" style="color: #dc2626;">e911</span>
+              <span class="material-symbols-outlined text-danger">warning</span>
               <div>
                 <h3>{{ isEditingEmergencyCategory ? 'Edit Emergency Category' : 'Add Incident Category' }}</h3>
                 <p class="modal-subtitle">Define emergency classifications for staff SOS panic dispatches.</p>
@@ -1909,12 +1903,21 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
       padding: 1.25rem 1.5rem;
       border-bottom: 1px solid #f1f5f9;
       background: #ffffff;
+      gap: 1rem;
     }
 
     .header-bar-left {
       display: flex;
       align-items: center;
       gap: 0.75rem;
+      min-width: 0;
+    }
+
+    .header-bar-right {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
     }
 
     .card-heading {
@@ -2170,6 +2173,13 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
     }
     .header-icon-box.preview-icon-box .material-symbols-outlined {
       color: #7c3aed;
+    }
+    .header-icon-box.icon-box-emergency {
+      background: #fef2f2;
+      border-color: #fee2e2;
+    }
+    .header-icon-box.icon-box-emergency .material-symbols-outlined {
+      color: #dc2626;
     }
 
     .shift-config-form {
