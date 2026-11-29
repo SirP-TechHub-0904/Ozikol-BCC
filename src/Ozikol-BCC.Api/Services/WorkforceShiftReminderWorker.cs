@@ -139,7 +139,8 @@ namespace Ozikol_BCC.Api.Services
             var prefLookup = preferences.ToDictionary(p => $"{p.TenantKey}|{p.UserId}");
 
             // Load user profiles for direct email and display names
-            var profiles = await db.Profiles
+            var profiles = await db.Users
+                .IgnoreQueryFilters()
                 .AsNoTracking()
                 .Where(p => allUserIds.Contains(p.Id))
                 .ToListAsync(ct);
