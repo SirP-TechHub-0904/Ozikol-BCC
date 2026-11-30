@@ -293,7 +293,7 @@ interface YearMonthGrid {
                 <span class="metric-pill pill-green" *ngIf="cell.activeNowCount > 0" title="Staff currently clocked in on duty">
                   {{ cell.activeNowCount }} Active Now
                 </span>
-                <span class="metric-pill pill-orange" *ngIf="cell.openCount > 0" title="Open unassigned shifts needing coverage">
+                <span class="metric-pill pill-orange" *ngIf="!cell.isPast && cell.openCount > 0" title="Open unassigned shifts needing coverage">
                   {{ cell.openCount }} Open
                 </span>
                 <span class="metric-pill pill-purple" *ngIf="cell.leaveCount > 0" title="Staff on leave or excused absence">
@@ -312,8 +312,9 @@ interface YearMonthGrid {
                 <div
                   *ngFor="let s of cell.shifts.slice(0, 2)"
                   class="cell-event-chip"
-                  [class.chip-open]="isOpenShift(s)"
+                  [class.chip-open]="isOpenShift(s) && !hasShiftEnded(s)"
                   [class.chip-done]="isShiftDone(s)"
+                  [class.chip-past]="hasShiftEnded(s) && !isShiftDone(s)"
                   [class.chip-archived]="s.assignedUserName === 'Archived Staff'"
                 >
                   <span class="ev-time">{{ s.startsAtUtc | date:'HH:mm' }}</span>
@@ -400,7 +401,7 @@ interface YearMonthGrid {
               <div class="cell-metrics-wrap" style="margin-top: 4px;">
                 <span class="metric-pill pill-blue">{{ selectedDayCell.shiftsCount }} Shifts</span>
                 <span class="metric-pill pill-green">{{ selectedDayCell.activeNowCount }} Active Now</span>
-                <span class="metric-pill pill-orange">{{ selectedDayCell.openCount }} Open</span>
+                <span class="metric-pill pill-orange" *ngIf="!selectedDayCell.isPast && selectedDayCell.openCount > 0">{{ selectedDayCell.openCount }} Open</span>
                 <span class="metric-pill pill-purple">{{ selectedDayCell.leaveCount }} Excused / Leave</span>
                 <span class="metric-pill pill-yellow">{{ selectedDayCell.swapCount }} Swaps</span>
               </div>
@@ -559,7 +560,8 @@ interface YearMonthGrid {
             <span class="material-symbols-outlined">event_note</span>
             <div>
               <strong>{{ selectedDayCell.shiftsCount }}</strong>
-              <span>Scheduled Shifts ({{ selectedDayCell.openCount }} Open, {{ selectedDayCell.doneCount }} Done)</span>
+              <span *ngIf="!selectedDayCell.isPast">Scheduled Shifts ({{ selectedDayCell.openCount }} Open, {{ selectedDayCell.doneCount }} Done)</span>
+              <span *ngIf="selectedDayCell.isPast">Scheduled Shifts ({{ selectedDayCell.doneCount }} Done{{ (selectedDayCell.shiftsCount - selectedDayCell.doneCount) > 0 ? ', ' + (selectedDayCell.shiftsCount - selectedDayCell.doneCount) + ' Past' : '' }})</span>
             </div>
           </div>
           <div class="insp-stat green">
@@ -605,8 +607,9 @@ interface YearMonthGrid {
                 *ngFor="let s of selectedDayCell.shifts; let i = index"
                 class="day-shift-card"
                 [class.card-upcoming]="selectedDayCell.isFuture && !isOpenShift(s)"
-                [class.card-open]="isOpenShift(s)"
+                [class.card-open]="isOpenShift(s) && !hasShiftEnded(s)"
                 [class.card-done]="isShiftDone(s)"
+                [class.card-past]="hasShiftEnded(s) && !isShiftDone(s)"
               >
                 <div class="dsc-top">
                   <span class="sn-badge">#{{ i + 1 }} &bull; {{ s.shiftCode }}</span>
@@ -635,7 +638,7 @@ interface YearMonthGrid {
                   <div class="dsc-staff-info">
                     <div class="staff-primary-line">
                       <strong *ngIf="getAssignedCount(s) === 0">
-                        Open Shift &bull; {{ getRequiredCount(s) }} Personnel Required
+                        {{ hasShiftEnded(s) ? 'Unassigned Past Shift' : 'Open Shift &bull; ' + getRequiredCount(s) + ' Personnel Required' }}
                       </strong>
                       <strong *ngIf="getAssignedCount(s) > 0">
                         {{ s.assignedUserName || (getAssignedCount(s) + ' Staff Assigned') }}
@@ -653,13 +656,13 @@ interface YearMonthGrid {
                   </div>
                 </div>
                 <div class="dsc-actions">
-                  <a *ngIf="!isShiftDone(s)" [routerLink]="['/workforce/console/schedule/edit', s.id]" class="btn btn-outline btn-sm">
+                  <a *ngIf="!hasShiftEnded(s)" [routerLink]="['/workforce/console/schedule/edit', s.id]" class="btn btn-outline btn-sm">
                     <span class="material-symbols-outlined">edit</span>
                     <span>Edit</span>
                   </a>
                   <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" class="btn btn-outline btn-sm">
                     <span class="material-symbols-outlined">assignment</span>
-                    <span>Duty Report</span>
+                    <span>{{ hasShiftEnded(s) ? 'Details' : 'Duty Report' }}</span>
                   </a>
                 </div>
               </div>
@@ -711,8 +714,8 @@ interface YearMonthGrid {
                     <td><span class="status-pill" [ngClass]="getStatusClass(s)">{{ getDisplayStatus(s) }}</span></td>
                     <td class="text-right">
                       <div style="display: inline-flex; gap: 6px;">
-                        <a *ngIf="!isShiftDone(s)" [routerLink]="['/workforce/console/schedule/edit', s.id]" class="btn btn-outline btn-sm">Edit</a>
-                        <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" class="btn btn-outline btn-sm">Report</a>
+                        <a *ngIf="!hasShiftEnded(s)" [routerLink]="['/workforce/console/schedule/edit', s.id]" class="btn btn-outline btn-sm">Edit</a>
+                        <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" class="btn btn-outline btn-sm">{{ hasShiftEnded(s) ? 'Details' : 'Report' }}</a>
                       </div>
                     </td>
                   </tr>
@@ -1195,7 +1198,8 @@ interface YearMonthGrid {
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
     }
     .cell-event-chip.chip-open { border-left-color: #d97706; background: #fffbeb; color: #92400e; }
-    .cell-event-chip.chip-done { border-left-color: #64748b; opacity: 0.85; }
+    .cell-event-chip.chip-done { border-left-color: #10b981; background: #ecfdf5; color: #047857; opacity: 0.95; }
+    .cell-event-chip.chip-past { border-left-color: #94a3b8; background: #f8fafc; color: #64748b; }
     .cell-event-chip.chip-archived { border-left-color: #94a3b8; background: #f8fafc; color: #64748b; }
     .ev-time { font-weight: 800; color: #0050e5; flex-shrink: 0; }
     .ev-title { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
@@ -1500,6 +1504,10 @@ interface YearMonthGrid {
     .day-shift-card.card-open {
       background: #fffbeb;
       border-color: #fde68a;
+    }
+    .day-shift-card.card-past {
+      background: #f8fafc;
+      border-color: #e2e8f0;
     }
     .dsc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .dsc-top-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -1980,7 +1988,7 @@ export class WorkforceScheduleComponent implements OnInit {
       (s as any).isClockedIn && !(s as any).isClockedOut || (s.status || '').toLowerCase() === 'inprogress'
     ).length;
 
-    const openCount = dayShifts.filter(s => this.isOpenShift(s)).length;
+    const openCount = isPast ? 0 : dayShifts.filter(s => this.isOpenShift(s) && !this.hasShiftEnded(s)).length;
     const doneCount = dayShifts.filter(s => this.isShiftDone(s)).length;
 
     return {
@@ -2050,10 +2058,20 @@ export class WorkforceScheduleComponent implements OnInit {
     return st === 'completed' || st === 'done' || st === 'closed';
   }
 
+  hasShiftEnded(shift: any): boolean {
+    if (this.isShiftDone(shift)) return true;
+    if (shift?.endsAtUtc) {
+      const end = new Date(shift.endsAtUtc).getTime();
+      return !isNaN(end) && end < Date.now();
+    }
+    return false;
+  }
+
   getDisplayStatus(shift: any): string {
     if (this.isShiftDone(shift)) return 'Completed';
     const st = (shift?.status || '').toLowerCase();
     if (st === 'cancelled') return 'Cancelled';
+    if (this.hasShiftEnded(shift)) return 'Ended / Past';
     if (st === 'inprogress' || st === 'active') return 'Active Now';
     if (this.isOpenShift(shift)) return 'Open Shift';
     if (st === 'confirmed') return 'Confirmed';
@@ -2063,6 +2081,8 @@ export class WorkforceScheduleComponent implements OnInit {
   getStatusClass(shift: any): string {
     if (this.isShiftDone(shift)) return 'status-completed';
     const st = (shift?.status || '').toLowerCase();
+    if (st === 'cancelled') return 'status-cancelled';
+    if (this.hasShiftEnded(shift)) return 'status-completed';
     if (st === 'inprogress' || st === 'active') return 'status-active';
     if (this.isOpenShift(shift)) return 'status-open';
     return 'status-scheduled';
