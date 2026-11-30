@@ -742,8 +742,8 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
     /* Active Duty Card Layout */
     .duty-workspace-layout {
       width: 100%;
-      max-width: 820px;
-      margin: 0 auto;
+      max-width: 100%;
+      margin: 0;
     }
 
     .duty-card {
