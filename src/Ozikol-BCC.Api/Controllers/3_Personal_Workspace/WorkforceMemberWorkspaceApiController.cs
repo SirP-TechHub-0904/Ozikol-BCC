@@ -1418,7 +1418,8 @@ namespace Ozikol_BCC.Api.Controllers
         public async Task<ActionResult<ApiResponse<object>>> GetTenantCurrency(CancellationToken ct)
         {
             var (code, symbol) = await ResolveTenantCurrencyAsync(ct);
-            return Ok(ApiResponse<object>.SuccessResponse(new { currencyCode = code, currencySymbol = symbol }, "Tenant currency resolved successfully."));
+            var country = code == "NGN" ? "NG" : (code == "USD" ? "US" : (code == "GBP" ? "GB" : "NG"));
+            return Ok(ApiResponse<object>.SuccessResponse(new { currencyCode = code, currencySymbol = symbol, operatingCountry = country }, "Tenant currency resolved successfully."));
         }
 
         // =========================================================================

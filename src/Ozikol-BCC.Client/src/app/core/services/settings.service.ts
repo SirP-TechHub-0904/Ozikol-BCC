@@ -89,9 +89,9 @@ export class SettingsService {
   public clientConfig$ = this.clientConfigSubject.asObservable();
 
   private regionalSubject = new BehaviorSubject<WorkspaceRegionalSettings>({
-    currencyCode: 'GBP',
-    currencySymbol: '£',
-    operatingCountry: 'GB'
+    currencyCode: 'NGN',
+    currencySymbol: '₦',
+    operatingCountry: 'NG'
   });
   public regional$ = this.regionalSubject.asObservable();
 
@@ -159,10 +159,14 @@ export class SettingsService {
     this.api.get<any>('SettingsApi/currency').subscribe({
       next: (res) => {
         if (res && res.isSuccess && res.data) {
+          const code = res.data.currencyCode || 'NGN';
+          const defaultCountry = code === 'NGN' ? 'NG' : (code === 'USD' ? 'US' : (code === 'GBP' ? 'GB' : 'NG'));
           this.regionalSubject.next({
-            currencyCode: res.data.currencyCode || 'GBP',
-            currencySymbol: res.data.currencySymbol || '£',
-            operatingCountry: res.data.operatingCountry || 'GB'
+            currencyCode: code,
+            currencySymbol: res.data.currencySymbol || (code === 'NGN' ? '₦' : '$'),
+            operatingCountry: (res.data.operatingCountry && (code !== 'NGN' || res.data.operatingCountry !== 'GB'))
+              ? res.data.operatingCountry
+              : defaultCountry
           });
         }
       },

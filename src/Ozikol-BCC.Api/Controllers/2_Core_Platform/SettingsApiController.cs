@@ -942,11 +942,15 @@ namespace Ozikol_BCC.Api.Controllers
                 }
             }
 
+            string operatingCountry = !string.IsNullOrWhiteSpace(config?.OperatingCountry) && (config.OperatingCountry != "GB" || tenantCode == "GBP")
+                ? config.OperatingCountry.Trim().ToUpperInvariant()
+                : (tenantCode == "NGN" ? "NG" : (tenantCode == "USD" ? "US" : (tenantCode == "CAD" ? "CA" : (tenantCode == "GHS" ? "GH" : (tenantCode == "KES" ? "KE" : (tenantCode == "ZAR" ? "ZA" : (!string.IsNullOrWhiteSpace(config?.OperatingCountry) ? config.OperatingCountry.Trim().ToUpperInvariant() : "NG")))))));
+
             var dto = new WorkspaceCurrencySettingsDto
             {
                 CurrencyCode = tenantCode,
                 CurrencySymbol = tenantSymbol,
-                OperatingCountry = !string.IsNullOrWhiteSpace(config?.OperatingCountry) ? config.OperatingCountry.Trim().ToUpperInvariant() : "GB",
+                OperatingCountry = operatingCountry,
                 PlatformBillingCurrencyCode = billingCode,
                 PlatformBillingCurrencySymbol = billingSymbol
             };
@@ -980,7 +984,9 @@ namespace Ozikol_BCC.Api.Controllers
 
             var code = dto.CurrencyCode.Trim().ToUpperInvariant();
             var symbol = !string.IsNullOrWhiteSpace(dto.CurrencySymbol) ? dto.CurrencySymbol.Trim() : (code == "NGN" ? "₦" : "$");
-            var country = !string.IsNullOrWhiteSpace(dto.OperatingCountry) ? dto.OperatingCountry.Trim().ToUpperInvariant() : "GB";
+            var country = !string.IsNullOrWhiteSpace(dto.OperatingCountry) && (dto.OperatingCountry != "GB" || code == "GBP")
+                ? dto.OperatingCountry.Trim().ToUpperInvariant()
+                : (code == "NGN" ? "NG" : (code == "USD" ? "US" : (code == "CAD" ? "CA" : (code == "GHS" ? "GH" : (code == "KES" ? "KE" : (code == "ZAR" ? "ZA" : (!string.IsNullOrWhiteSpace(dto.OperatingCountry) ? dto.OperatingCountry.Trim().ToUpperInvariant() : "NG")))))));
 
             config.CurrencyCode = code;
             config.CurrencySymbol = symbol;
