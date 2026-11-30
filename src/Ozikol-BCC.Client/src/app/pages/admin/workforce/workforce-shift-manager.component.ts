@@ -333,7 +333,7 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
                         <span>Open &bull; {{ getRequiredCount(shift) }} Required</span>
                       </span>
                       <button
-                        *ngIf="!isShiftDone(shift)"
+                        *ngIf="!hasShiftEnded(shift)"
                         type="button"
                         class="btn-broadcast-mini"
                         (click)="broadcastShift(shift)"
@@ -394,7 +394,7 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
                     </button>
 
                     <a
-                      *ngIf="!isShiftDone(shift)"
+                      *ngIf="!hasShiftEnded(shift)"
                       [routerLink]="['/workforce/console/schedule/edit', shift.id]"
                       class="action-btn btn-edit"
                       title="Edit Shift Details, Venue, or Assigned Staff"
@@ -404,12 +404,13 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
                     </a>
 
                     <span
-                      *ngIf="isShiftDone(shift)"
+                      *ngIf="hasShiftEnded(shift)"
                       class="completed-lock-chip"
-                      title="This shift has already been completed and is locked from editing"
+                      [class.past]="!isShiftDone(shift)"
+                      [title]="isShiftDone(shift) ? 'This shift has been marked completed and locked' : 'This shift scheduled time has passed and cannot be directly edited from the roster. Manage from Shift Details.'"
                     >
-                      <span class="material-symbols-outlined">lock</span>
-                      <span>Done</span>
+                      <span class="material-symbols-outlined">{{ isShiftDone(shift) ? 'check_circle' : 'lock_clock' }}</span>
+                      <span>{{ isShiftDone(shift) ? 'Done' : 'Past' }}</span>
                     </span>
 
                     <a
@@ -1010,7 +1011,7 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
     .status-mandatory { background: #f5f3ff; color: #6d28d9; border: 1px solid #ddd6fe; }
     .status-accepted { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
     .status-active { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
-    .status-completed { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    .status-completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-weight: 700; }
     .status-cancelled { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 
     .actions-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
@@ -1029,7 +1030,8 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
     .action-btn.btn-delete { color: #dc2626; }
     .action-btn.btn-delete:hover { background: #fef2f2; border-color: #fecaca; }
 
-    .completed-lock-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+    .completed-lock-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .completed-lock-chip.past { background: #f8fafc; color: #64748b; border: 1px solid #e2e8f0; }
     .completed-lock-chip .material-symbols-outlined { font-size: 14px; }
 
     .loading-box, .empty-box { padding: 48px 24px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; color: #64748b; }
@@ -1528,10 +1530,20 @@ export class WorkforceShiftManagerComponent implements OnInit {
     return status === 'completed' || status === 'done' || status === 'closed';
   }
 
+  hasShiftEnded(shift: any): boolean {
+    if (this.isShiftDone(shift)) return true;
+    if (shift?.endsAtUtc) {
+      const end = new Date(shift.endsAtUtc).getTime();
+      return !isNaN(end) && end < Date.now();
+    }
+    return false;
+  }
+
   getDisplayStatus(shift: any): string {
-    if (this.isShiftDone(shift)) return 'Completed';
     const st = (shift?.status || '').toLowerCase();
     if (st === 'cancelled') return 'Cancelled';
+    if (this.isShiftDone(shift)) return 'Completed';
+    if (this.hasShiftEnded(shift)) return 'Ended / Past';
     if (st === 'inprogress' || st === 'active') return 'On Duty';
     if (st === 'claimpending' || st === 'pendingclaim') return 'Claim Pending';
     if (this.isOpenShift(shift)) return 'Open Shift';
@@ -1553,7 +1565,7 @@ export class WorkforceShiftManagerComponent implements OnInit {
   }
 
   canRevokeShift(shift: any): boolean {
-    if (this.isShiftDone(shift)) return false;
+    if (this.hasShiftEnded(shift)) return false;
     const st = (shift?.status || '').toLowerCase();
     if (st === 'inprogress' || st === 'completed' || st === 'cancelled' || st === 'claimpending' || st === 'pendingclaim') return false;
     return !!shift.assignedUserId && !shift.isConfirmedByGuard;

@@ -39,7 +39,7 @@ import { ToastService } from '../../../core/services/toast.service';
           </div>
           <p class="subtitle" *ngIf="shift">
             Duty inspection records, GPS geofence compliance, post incident report, and fine/penalty deductions for
-            <strong>{{ shift.assignedUserName || 'Unassigned Post' }}</strong> at <strong>{{ shift.siteName }}</strong>.
+            <strong>{{ getAssignedStaffSummary() }}</strong> at <strong>{{ shift.siteName }}</strong>.
           </p>
         </div>
         <div class="header-actions">
@@ -47,6 +47,14 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">arrow_back</span>
             <span>Back</span>
           </button>
+          <a
+            [routerLink]="['/workforce/console/schedule/edit', shiftId]"
+            class="btn btn-outline"
+            title="Manage Shift Details, Venue, Headcount, or Assigned Personnel"
+          >
+            <span class="material-symbols-outlined">tune</span>
+            <span>Manage Shift / Settings</span>
+          </a>
           <button
             type="button"
             class="btn btn-primary"
@@ -70,38 +78,88 @@ import { ToastService } from '../../../core/services/toast.service';
       <div class="detail-layout" *ngIf="!isLoading && shift">
         <!-- Left Column: Identity & Attendance Geofence Verification -->
         <div class="column">
-          <!-- Card 1: Staff Identity & Assignment -->
+          <!-- Card 1: Assigned Personnel & Duty Roster -->
           <div class="cms-card">
             <div class="card-header">
               <div class="card-title-group">
-                <span class="material-symbols-outlined text-blue">person</span>
+                <span class="material-symbols-outlined text-blue">badge</span>
                 <div>
-                  <h3>Staff Identity &amp; Duty Post</h3>
-                  <p class="card-subtitle">Assigned personnel profile and venue location assignment.</p>
+                  <h3>Assigned Personnel &amp; Duty Roster</h3>
+                  <p class="card-subtitle">Personnel deployed to this shift, duty post allocations, and confirmation status.</p>
                 </div>
               </div>
-              <a
-                *ngIf="shift.assignedUserId"
-                [routerLink]="['/workforce/console/members', shift.assignedUserId]"
-                class="btn-text-sm"
-              >
-                View Staff Profile &rarr;
-              </a>
+              <div class="header-roster-meta">
+                <span class="headcount-badge" [class.fully-staffed]="isFullyStaffed()">
+                  <span class="material-symbols-outlined">{{ getRequiredCount() > 1 ? 'group' : 'person' }}</span>
+                  <span>{{ getStaffList().length }} / {{ getRequiredCount() }} Staff Assigned</span>
+                </span>
+              </div>
             </div>
 
             <div class="card-body">
-              <div class="staff-profile-banner">
-                <div class="staff-avatar-lg">
-                  {{ getInitials(shift.assignedUserName || 'Staff Member') }}
-                </div>
-                <div class="staff-details">
-                  <h3 class="staff-name">{{ shift.assignedUserName || 'Open Shift (Unassigned)' }}</h3>
-                  <span class="staff-post-badge">{{ shift.postName }}</span>
-                  <div class="meta-row">
-                    <span class="meta-pill" *ngIf="shift.assignedUserId">ID: {{ shift.assignedUserId }}</span>
-                    <span class="meta-pill" *ngIf="shift.facilityName">{{ shift.facilityName }}</span>
+              <!-- Staff Roster Items List -->
+              <div class="roster-list" *ngIf="getStaffList().length > 0">
+                <div class="roster-item-card" *ngFor="let staff of getStaffList()">
+                  <div class="roster-avatar">
+                    {{ getInitials(staff.staffFullName || staff.fullName || 'Staff Member') }}
+                  </div>
+                  <div class="roster-details">
+                    <div class="roster-name-row">
+                      <strong class="roster-name">{{ staff.staffFullName || staff.fullName || 'Assigned Officer' }}</strong>
+                      <span class="lead-badge" *ngIf="staff.isLeadOfficer" title="Designated Lead Officer for this Shift">
+                        <span class="material-symbols-outlined">star</span> Lead
+                      </span>
+                      <span class="confirm-badge confirmed" *ngIf="staff.isConfirmedByGuard || staff.status === 'Confirmed' || staff.status === 'Accepted'">
+                        <span class="material-symbols-outlined">check_circle</span> Confirmed
+                      </span>
+                      <span class="confirm-badge pending" *ngIf="!(staff.isConfirmedByGuard || staff.status === 'Confirmed' || staff.status === 'Accepted')">
+                        <span class="material-symbols-outlined">schedule</span> Pending Accept
+                      </span>
+                    </div>
+                    <div class="roster-post-row">
+                      <span class="post-pill">{{ staff.dutyPosition || staff.dutyRole || shift.postName || 'Security Officer' }}</span>
+                      <span class="staff-id-pill" *ngIf="staff.userId || staff.staffProfileId">ID: {{ (staff.userId || staff.staffProfileId) | slice:0:16 }}</span>
+                      <span class="pay-override-pill" *ngIf="staff.hourlyPayRateOverride">Rate: &pound;{{ staff.hourlyPayRateOverride | number:'1.2-2' }}/hr</span>
+                    </div>
+                  </div>
+                  <div class="roster-actions">
+                    <a
+                      *ngIf="staff.userId || staff.staffProfileId"
+                      [routerLink]="['/workforce/console/members', staff.userId || staff.staffProfileId]"
+                      class="btn btn-sm btn-outline btn-view-profile"
+                      title="View Complete Staff Profile &amp; Performance"
+                    >
+                      <span class="material-symbols-outlined">person</span>
+                      <span>Profile</span>
+                    </a>
                   </div>
                 </div>
+              </div>
+
+              <!-- Open Slots Indicator / Callout -->
+              <div class="open-slots-banner" *ngIf="getOpenSlotsCount() > 0">
+                <div class="open-slots-icon">
+                  <span class="material-symbols-outlined">person_add</span>
+                </div>
+                <div class="open-slots-content">
+                  <strong>{{ getOpenSlotsCount() }} Open Position{{ getOpenSlotsCount() > 1 ? 's' : '' }} Remaining</strong>
+                  <p>Target capacity is {{ getRequiredCount() }} personnel. Additional staff can be assigned from the shift settings page.</p>
+                </div>
+                <a [routerLink]="['/workforce/console/schedule/edit', shiftId]" class="btn btn-sm btn-primary">
+                  <span>Assign Staff</span>
+                </a>
+              </div>
+
+              <!-- Unassigned Open Shift Notice -->
+              <div class="empty-roster-state" *ngIf="getStaffList().length === 0">
+                <span class="material-symbols-outlined text-amber">group_off</span>
+                <div class="empty-roster-text">
+                  <strong>No Personnel Assigned Yet</strong>
+                  <p>This shift is currently open. Assign staff members to begin tracking duty and attendance.</p>
+                </div>
+                <a [routerLink]="['/workforce/console/schedule/edit', shiftId]" class="btn btn-sm btn-primary">
+                  <span>Assign Personnel</span>
+                </a>
               </div>
 
               <div class="info-grid">
@@ -425,6 +483,21 @@ import { ToastService } from '../../../core/services/toast.service';
           </div>
 
           <div class="card-body danger-body">
+            <!-- Action 0: Manage & Edit Shift Schedule Settings -->
+            <div class="lifecycle-item">
+              <div class="lifecycle-text">
+                <strong>Manage Shift Specifications &amp; Rota Settings</strong>
+                <p>Modify scheduled duty hours, venue allocation, required headcount, hourly pay rates, and staff assignments.</p>
+              </div>
+              <a
+                [routerLink]="['/workforce/console/schedule/edit', shiftId]"
+                class="btn-lifecycle-action btn-manage-action"
+              >
+                <span class="material-symbols-outlined">edit_calendar</span>
+                <span>Edit Shift Settings</span>
+              </a>
+            </div>
+
             <!-- Action 1: Suspend / Disable / Reactivate Shift -->
             <div class="lifecycle-item">
               <div class="lifecycle-text">
@@ -562,7 +635,7 @@ import { ToastService } from '../../../core/services/toast.service';
       font-weight: 700;
     }
 
-    .status-completed { background: #ecfdf5; color: #059669; }
+    .status-completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-weight: 700; }
     .status-in-progress { background: #eff6ff; color: #0050e5; }
     .status-scheduled { background: #f8fafc; color: #475569; border: 1px solid #e2e8f0; }
     .status-flagged { background: #fef2f2; color: #dc2626; }
@@ -1423,11 +1496,56 @@ export class WorkforceDutyDetailComponent implements OnInit {
 
   getStatusClass(s: any): string {
     if (!s) return 'status-scheduled';
+    const st = (s.status || '').toLowerCase();
     if (s.isFlagged || s.fineAttached) return 'status-flagged';
-    if (s.status === 'Completed') return 'status-completed';
-    if (s.status === 'InProgress') return 'status-in-progress';
-    if (s.status === 'Suspended' || s.status === 'Cancelled') return 'status-flagged';
+    if (st === 'completed' || st === 'done' || st === 'closed' || s.isClockedOut) return 'status-completed';
+    if (st === 'inprogress' || st === 'active') return 'status-in-progress';
+    if (st === 'suspended' || st === 'cancelled') return 'status-flagged';
     return 'status-scheduled';
+  }
+
+  getStaffList(): any[] {
+    if (!this.shift) return [];
+    if (this.shift.assignments && Array.isArray(this.shift.assignments) && this.shift.assignments.length > 0) {
+      return this.shift.assignments;
+    }
+    if (this.shift.assignedUserId || this.shift.assignedUserName) {
+      return [{
+        userId: this.shift.assignedUserId,
+        staffFullName: this.shift.assignedUserName || 'Assigned Officer',
+        dutyPosition: this.shift.postName || 'Security Officer',
+        isConfirmedByGuard: this.shift.isConfirmedByGuard,
+        isLeadOfficer: true,
+        status: this.shift.isConfirmedByGuard ? 'Confirmed' : 'Pending'
+      }];
+    }
+    return [];
+  }
+
+  getRequiredCount(): number {
+    return this.shift?.requiredStaffCount || 1;
+  }
+
+  getOpenSlotsCount(): number {
+    if (!this.shift) return 0;
+    const required = this.getRequiredCount();
+    const assigned = this.getStaffList().length;
+    if (this.shift.openSlotsRemaining !== undefined && this.shift.openSlotsRemaining !== null) {
+      return Math.max(0, this.shift.openSlotsRemaining);
+    }
+    return Math.max(0, required - assigned);
+  }
+
+  isFullyStaffed(): boolean {
+    return this.getStaffList().length >= this.getRequiredCount();
+  }
+
+  getAssignedStaffSummary(): string {
+    const list = this.getStaffList();
+    if (list.length === 0) return 'Unassigned Post';
+    if (list.length === 1) return list[0].staffFullName || list[0].fullName || this.shift.assignedUserName || 'Assigned Officer';
+    const first = list[0].staffFullName || list[0].fullName || this.shift.assignedUserName || 'Assigned Officer';
+    return `${first} (+${list.length - 1} more personnel)`;
   }
 
   getInitials(name: string): string {

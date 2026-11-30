@@ -1566,7 +1566,7 @@ interface YearMonthGrid {
     .status-open { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
     .status-scheduled { background: #eff6ff; color: #0050e5; border: 1px solid #bfdbfe; }
     .status-active { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
-    .status-completed { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    .status-completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-weight: 700; }
     .text-right { text-align: right; }
     .text-blue { color: #0050e5; }
 

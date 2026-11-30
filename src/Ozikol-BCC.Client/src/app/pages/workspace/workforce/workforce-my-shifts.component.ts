@@ -4117,8 +4117,9 @@ interface YearMonthGrid {
       border: 1px solid #bfdbfe;
     }
     .status-pill.status-completed {
-      background: #f1f5f9;
-      color: #64748b;
+      background: #ecfdf5;
+      color: #047857;
+      border: 1px solid #a7f3d0;
       font-weight: 700;
     }
     .live-dot.pulse {
@@ -4147,7 +4148,7 @@ interface YearMonthGrid {
     .duty-status-banner p { margin: 2px 0 0 0; font-size: 12.5px; color: #475569; }
     .status-active-banner { background: #f0fdf4; border: 1px solid #86efac; color: #15803d; }
     .status-upcoming-banner { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
-    .status-completed-banner { background: #f8fafc; border: 1px solid #e2e8f0; color: #475569; }
+    .status-completed-banner { background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; }
 
     .duty-specs-grid {
       display: grid;
@@ -5579,6 +5580,7 @@ interface YearMonthGrid {
       letter-spacing: 0.3px;
     }
     .status-active { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+    .status-completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
     .status-pending { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
     .status-danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 
@@ -10014,10 +10016,12 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   getStatusBadge(s: Shift): string {
-    if (s.isClockedIn) return 'bg-primary';
-    if (s.isClockedOut) return 'bg-secondary';
-    if (s.isConfirmedByGuard) return 'bg-success';
-    return 'bg-warning text-dark';
+    const st = (s?.status || '').toLowerCase();
+    if (st === 'completed' || s.isClockedOut || this.isShiftCompleted(s)) return 'status-completed';
+    if (s.isClockedIn || st === 'inprogress' || st === 'active') return 'status-active';
+    if (st === 'cancelled') return 'status-danger';
+    if (s.isConfirmedByGuard || st === 'confirmed' || st === 'accepted') return 'status-active';
+    return 'status-upcoming';
   }
 
   // --- DUTY REPORT & OCCURRENCE ACTIONS ---
