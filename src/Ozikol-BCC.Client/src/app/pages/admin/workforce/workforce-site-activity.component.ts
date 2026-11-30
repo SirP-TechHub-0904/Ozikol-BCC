@@ -492,8 +492,8 @@ interface SiteStaffRosterItem {
                     <strong>{{ m.totalHoursAtSite | number:'1.1-1' }} hrs</strong>
                   </td>
                   <td>
-                    <div class="score-pill" [class.high]="m.punctualityScorePercent >= 90" [class.med]="m.punctualityScorePercent < 90 && m.punctualityScorePercent >= 75" [class.low]="m.punctualityScorePercent < 75">
-                      {{ m.punctualityScorePercent | number:'1.0-0' }}% On-Time
+                    <div class="score-pill" [class.high]="(m.completedShiftsAtSite || 0) > 0 && m.punctualityScorePercent >= 90" [class.med]="(m.completedShiftsAtSite || 0) > 0 && m.punctualityScorePercent < 90 && m.punctualityScorePercent >= 75" [class.low]="(m.completedShiftsAtSite || 0) > 0 && m.punctualityScorePercent < 75">
+                      {{ (m.completedShiftsAtSite || 0) > 0 && m.punctualityScorePercent != null ? ((m.punctualityScorePercent | number:'1.0-0') + '% On-Time') : '—' }}
                     </div>
                   </td>
                   <td>

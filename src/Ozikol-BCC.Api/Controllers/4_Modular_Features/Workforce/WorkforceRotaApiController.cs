@@ -4195,7 +4195,7 @@ namespace Ozikol_BCC.Api.Controllers
                     AverageRating = (p.TotalRatingsCount > 0 && p.AverageRating > 0) ? p.AverageRating : 0m,
                     TotalRatingsCount = p.TotalRatingsCount,
                     TotalShiftsCompleted = p.TotalShiftsCompleted,
-                    PunctualityScorePercent = p.TotalShiftsCompleted > 0 ? p.PunctualityScorePercent : 0m,
+                    PunctualityScorePercent = p.TotalShiftsCompleted > 0 ? (p.PunctualityScorePercent > 0 ? p.PunctualityScorePercent : 100) : null,
                     NoShowCount = p.NoShowCount,
                     IsActive = p.IsActive,
                     IsPendingOnboarding = string.Equals(p.WorkingAvailability, "Pending Onboarding", StringComparison.OrdinalIgnoreCase),
@@ -5772,7 +5772,7 @@ namespace Ozikol_BCC.Api.Controllers
                 AverageRating = (profile != null && profile.TotalRatingsCount > 0 && profile.AverageRating > 0) ? profile.AverageRating : 0m,
                 TotalRatingsCount = profile?.TotalRatingsCount ?? 0,
                 TotalShiftsCompleted = profile?.TotalShiftsCompleted ?? 0,
-                PunctualityScorePercent = (profile != null && profile.TotalShiftsCompleted > 0) ? profile.PunctualityScorePercent : 0.0m,
+                PunctualityScorePercent = (profile != null && profile.TotalShiftsCompleted > 0) ? profile.PunctualityScorePercent : null,
                 NoShowCount = profile?.NoShowCount ?? 0,
                 IsActive = profile?.IsActive ?? true,
                 EnrolledUtc = profile?.CreatedUtc ?? user?.JoinDate ?? DateTime.UtcNow,
@@ -6702,7 +6702,9 @@ namespace Ozikol_BCC.Api.Controllers
         public decimal AverageRating { get; set; }
         public int TotalRatingsCount { get; set; }
         public int TotalShiftsCompleted { get; set; }
-        public decimal PunctualityScorePercent { get; set; }
+        public int CompletedShiftsCount => TotalShiftsCompleted;
+        public decimal? PunctualityScorePercent { get; set; }
+        public decimal? PunctualityPercent => PunctualityScorePercent;
         public int NoShowCount { get; set; }
         public bool IsPendingOnboarding { get; set; }
         public bool IsActive { get; set; }
@@ -7262,7 +7264,9 @@ namespace Ozikol_BCC.Api.Controllers
         public decimal AverageRating { get; set; }
         public int TotalRatingsCount { get; set; }
         public int TotalShiftsCompleted { get; set; }
-        public decimal PunctualityScorePercent { get; set; }
+        public int CompletedShiftsCount => TotalShiftsCompleted;
+        public decimal? PunctualityScorePercent { get; set; }
+        public decimal? PunctualityPercent => PunctualityScorePercent;
         public int NoShowCount { get; set; }
         public bool IsPendingOnboarding { get; set; }
         public bool IsActive { get; set; }
