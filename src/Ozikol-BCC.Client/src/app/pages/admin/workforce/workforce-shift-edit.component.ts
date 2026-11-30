@@ -456,7 +456,17 @@ export interface ShiftAssignmentItem {
             <div class="card-body">
               <div class="form-row-dual">
                 <div class="form-group">
-                  <label class="form-label">Work Location <span class="required">*</span></label>
+                  <div class="label-with-action">
+                    <label class="form-label">Work Location <span class="required">*</span></label>
+                    <div class="d-flex align-items-center gap-2">
+                      <button type="button" class="btn-text-sm" (click)="openQuickAddSiteModal()" title="Add a new work location without leaving this form">
+                        + Add New Site
+                      </button>
+                      <a routerLink="/workforce/console/sites" target="_blank" class="btn-text-sm" title="Open full Site Management directory in new tab" style="color: #64748b;">
+                        <span class="material-symbols-outlined" style="font-size: 13px; vertical-align: middle;">open_in_new</span>
+                      </a>
+                    </div>
+                  </div>
                   <select
                     class="form-control"
                     [(ngModel)]="selectedSiteId"
@@ -466,8 +476,14 @@ export interface ShiftAssignmentItem {
                   >
                     <option value="">Select work location...</option>
                     <option *ngFor="let s of sites" [value]="s.id">{{ s.siteName }} ({{ s.siteCode }})</option>
+                    <option value="__ADD_NEW__" style="color: #0050e5; font-weight: 700;">+ Add New Location / Site...</option>
                   </select>
-                  <span class="field-hint">Designated company branch or client premises.</span>
+                  <div class="d-flex justify-content-between align-items-center mt-1">
+                    <span class="field-hint">Designated company branch or client premises.</span>
+                    <button type="button" class="btn-text-sm" (click)="openQuickAddSiteModal()" style="font-size: 11.5px; color: #0050e5;">
+                      Site not in the list? Add it here &rarr;
+                    </button>
+                  </div>
                 </div>
 
                 <div class="form-group">
@@ -928,6 +944,79 @@ export interface ShiftAssignmentItem {
           </div>
         </div>
       </form>
+
+      <!-- Quick Add Work Location Modal -->
+      <div class="modal-backdrop" *ngIf="showQuickAddSiteModal" (click)="closeQuickAddSiteModal()">
+        <div class="modal-card" style="max-width: 520px;" (click)="$event.stopPropagation()">
+          <div class="modal-header">
+            <div class="modal-title-group">
+              <span class="material-symbols-outlined text-blue">add_location_alt</span>
+              <div>
+                <h3>Add New Work Location / Site</h3>
+                <p class="modal-subtitle">Register a branch, facility, or client premises for shift assignment.</p>
+              </div>
+            </div>
+            <button type="button" class="btn-close" (click)="closeQuickAddSiteModal()">&times;</button>
+          </div>
+
+          <div class="modal-body" style="padding: 1.25rem 1.5rem;">
+            <div class="form-group mb-3">
+              <label class="form-label font-weight-bold">Site / Location Name <span class="required">*</span></label>
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="quickSite.siteName"
+                placeholder="e.g. Klothcity Main Store, Head Office, Terminal 2"
+                autofocus
+              />
+            </div>
+
+            <div class="form-group mb-3">
+              <label class="form-label font-weight-bold">Site Code</label>
+              <input
+                type="text"
+                class="form-control"
+                [(ngModel)]="quickSite.siteCode"
+                placeholder="e.g. SITE-1001"
+              />
+              <span class="field-hint">Unique identifier for this operating venue (auto-generated if blank).</span>
+            </div>
+
+            <div class="form-row-dual mb-2">
+              <div class="form-group">
+                <label class="form-label">Street Address</label>
+                <input
+                  type="text"
+                  class="form-control"
+                  [(ngModel)]="quickSite.address"
+                  placeholder="e.g. 14 Market Street"
+                />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">Postal / Area Code</label>
+                <input
+                  type="text"
+                  class="form-control"
+                  [(ngModel)]="quickSite.postalCode"
+                  placeholder="e.g. 100001"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer" style="padding: 1rem 1.5rem; border-top: 1px solid #e2e8f0; display: flex; justify-content: flex-end; gap: 0.75rem;">
+            <button type="button" class="btn btn-outline" (click)="closeQuickAddSiteModal()" [disabled]="isSavingQuickSite">
+              Cancel
+            </button>
+            <button type="button" class="btn btn-primary" (click)="saveQuickSite()" [disabled]="isSavingQuickSite">
+              <span class="material-symbols-outlined" *ngIf="!isSavingQuickSite">check</span>
+              <span class="material-symbols-outlined spin" *ngIf="isSavingQuickSite">sync</span>
+              <span>{{ isSavingQuickSite ? 'Creating...' : 'Save &amp; Select Location' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
 
       <!-- Explanatory Info Modal -->
       <div class="modal-backdrop" *ngIf="showInfoModal" (click)="showInfoModal = false">
@@ -2535,6 +2624,16 @@ export class WorkforceShiftEditComponent implements OnInit {
   isOvernightShift = false;
   currencySymbol = '';
 
+  // Quick Add Work Location State
+  showQuickAddSiteModal = false;
+  isSavingQuickSite = false;
+  quickSite = {
+    siteName: '',
+    siteCode: '',
+    address: '',
+    postalCode: ''
+  };
+
   constructor(
     private route: ActivatedRoute,
     private router: Router,
@@ -2958,7 +3057,67 @@ export class WorkforceShiftEditComponent implements OnInit {
     this.validateAssignedStaffAvailability();
   }
 
+  openQuickAddSiteModal(): void {
+    this.quickSite = {
+      siteName: '',
+      siteCode: 'SITE-' + Math.floor(1000 + Math.random() * 9000),
+      address: this.address || '',
+      postalCode: this.postCode || ''
+    };
+    this.showQuickAddSiteModal = true;
+  }
+
+  closeQuickAddSiteModal(): void {
+    this.showQuickAddSiteModal = false;
+    this.isSavingQuickSite = false;
+  }
+
+  saveQuickSite(): void {
+    if (!this.quickSite.siteName.trim()) {
+      this.toast.error('Please enter a Site / Location Name.');
+      return;
+    }
+    this.isSavingQuickSite = true;
+    const payload: any = {
+      siteName: this.quickSite.siteName.trim(),
+      siteCode: this.quickSite.siteCode.trim() || ('SITE-' + Math.floor(1000 + Math.random() * 9000)),
+      address: this.quickSite.address.trim(),
+      postalCode: this.quickSite.postalCode.trim(),
+      isActive: true
+    };
+
+    this.workforceService.upsertSite(payload).subscribe({
+      next: (res: any) => {
+        this.isSavingQuickSite = false;
+        const saved = res?.data || res;
+        const newSite = {
+          id: saved?.id || (saved?.data && saved.data.id) || payload.siteCode,
+          siteName: payload.siteName,
+          siteCode: payload.siteCode,
+          address: payload.address,
+          postalCode: payload.postalCode
+        };
+        this.sites = [newSite, ...this.sites.filter((s: any) => s.id !== newSite.id)];
+        this.selectedSiteId = newSite.id;
+        this.facilityName = newSite.siteName;
+        this.address = newSite.address;
+        this.postCode = newSite.postalCode;
+        this.closeQuickAddSiteModal();
+        this.toast.success(`Work location "${newSite.siteName}" created and selected.`);
+      },
+      error: (err: any) => {
+        this.isSavingQuickSite = false;
+        this.toast.error(err?.error?.message || 'Failed to create work location.');
+      }
+    });
+  }
+
   onSiteChange(): void {
+    if (this.selectedSiteId === '__ADD_NEW__') {
+      this.selectedSiteId = '';
+      this.openQuickAddSiteModal();
+      return;
+    }
     const site = this.sites.find((s) => s.id === this.selectedSiteId);
     if (site) {
       this.facilityName = site.siteName;
