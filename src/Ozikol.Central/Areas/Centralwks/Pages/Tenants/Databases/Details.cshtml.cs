@@ -17,6 +17,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Ozikol.Central.Services;
+using Ozikol.Central.Services.Backup;
 using Ozikol.MasterDomain.Models;
 using Ozikol.MasterPersistence.EF.MasterSQL;
 using Ozikol_BCC.Infrastructure.Caching;
@@ -33,6 +34,7 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants.Databases
         private readonly MasterCatalogDbContext _dbContext;
         private readonly IAiKeyPoolManagerService _aiKeyPoolService;
         private readonly IHttpClientFactory _httpClientFactory;
+        private readonly IDatabaseBackupService _backupService;
         private readonly ILogger<DetailsModel> _logger;
 
         /// <summary>
@@ -43,12 +45,14 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants.Databases
             MasterCatalogDbContext dbContext,
             IAiKeyPoolManagerService aiKeyPoolService,
             IHttpClientFactory httpClientFactory,
+            IDatabaseBackupService backupService,
             ILogger<DetailsModel> logger)
         {
             _migrationService = migrationService;
             _dbContext = dbContext;
             _aiKeyPoolService = aiKeyPoolService;
             _httpClientFactory = httpClientFactory;
+            _backupService = backupService;
             _logger = logger;
         }
 
@@ -123,6 +127,11 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants.Databases
         /// Raw decrypted connection string for editing in the modal.
         /// </summary>
         public string DecryptedConnectionString { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Historical database backup snapshots for this tenant database.
+        /// </summary>
+        public List<MasterBackupRecord> DatabaseBackups { get; set; } = new();
 
         /// <summary>
         /// Handles HTTP GET requests to load physical database inspection data.
@@ -213,7 +222,111 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants.Databases
             // Test Ping Latency
             await MeasurePingLatencyAsync(harmonizedConnStr);
 
+            // Load historical backups specifically for this tenant database
+            try
+            {
+                DatabaseBackups = await _dbContext.MasterBackupRecords
+                    .AsNoTracking()
+                    .Where(b => b.TenantKey == tenant.TenantKey || b.DatabaseName == tenant.DatabaseName)
+                    .OrderByDescending(b => b.CreatedAtUtc)
+                    .Take(25)
+                    .ToListAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to load database backup records for tenant {TenantKey}", tenant.TenantKey);
+                DatabaseBackups = new List<MasterBackupRecord>();
+            }
+
             return Page();
+        }
+
+        /// <summary>
+        /// Formats bytes into human-readable notation (e.g. 6.3 MB).
+        /// </summary>
+        public static string FormatBytes(long bytes)
+        {
+            string[] suffixes = { "B", "KB", "MB", "GB", "TB" };
+            int counter = 0;
+            decimal number = bytes;
+            while (Math.Round(number / 1024) >= 1 && counter < suffixes.Length - 1)
+            {
+                number /= 1024;
+                counter++;
+            }
+            return $"{number:n1} {suffixes[counter]}";
+        }
+
+        /// <summary>
+        /// Handles point-in-time database restoration for this specific tenant database.
+        /// Automatically executes a pre-restore safety snapshot before restoring.
+        /// </summary>
+        public async Task<IActionResult> OnPostRestoreAsync(Guid backupId, string? tenantKey, Guid? id)
+        {
+            try
+            {
+                var success = await _backupService.RestoreBackupAsync(backupId);
+                if (success)
+                {
+                    TempData["Success"] = "Point-in-time restoration completed successfully! Live database restored and verified.";
+                }
+                else
+                {
+                    TempData["Error"] = "Database restoration failed. Please inspect telemetry error logs.";
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Restore execution failed for backup record {BackupId}", backupId);
+                TempData["Error"] = $"Restoration error: {ex.Message}";
+            }
+
+            var tKey = !string.IsNullOrEmpty(tenantKey) ? tenantKey : TenantKey;
+            var tId = id ?? Id;
+            return RedirectToPage(new { tenantKey = tKey, id = tId });
+        }
+
+        /// <summary>
+        /// Generates a secure presigned download URL for a database backup snapshot or streams local file.
+        /// </summary>
+        public async Task<IActionResult> OnGetDownloadBackupAsync(Guid backupId, string? tenantKey, Guid? id)
+        {
+            var tKey = !string.IsNullOrEmpty(tenantKey) ? tenantKey : TenantKey;
+            var tId = id ?? Id;
+
+            try
+            {
+                var record = await _dbContext.MasterBackupRecords
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(r => r.Id == backupId);
+
+                if (record == null)
+                {
+                    TempData["Error"] = "Backup record not found.";
+                    return RedirectToPage(new { tenantKey = tKey, id = tId });
+                }
+
+                // 1. Try Cloudflare R2 presigned URL first
+                var presignedUrl = await _backupService.GeneratePresignedDownloadUrlAsync(backupId);
+                if (!string.IsNullOrWhiteSpace(presignedUrl))
+                {
+                    return Redirect(presignedUrl);
+                }
+
+                // 2. Fallback to streaming local file from disk if present
+                if (!string.IsNullOrWhiteSpace(record.LocalFilePath) && System.IO.File.Exists(record.LocalFilePath))
+                {
+                    var fileName = System.IO.Path.GetFileName(record.LocalFilePath);
+                    return PhysicalFile(record.LocalFilePath, "application/octet-stream", fileName);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to resolve download for backup {BackupId}", backupId);
+            }
+
+            TempData["Error"] = "Backup file not found or storage vault unavailable.";
+            return RedirectToPage(new { tenantKey = tKey, id = tId });
         }
 
         /// <summary>
