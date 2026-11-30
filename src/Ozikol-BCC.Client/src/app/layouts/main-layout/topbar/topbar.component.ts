@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { LogoComponent } from '../../../shared/components/logo/logo.component';
 import { ApiService } from '../../../core/services/api.service';
 import { Router } from '@angular/router';
+import { clearUserSessionStorage } from '../../../core/utils/user-role.utils';
 
 @Component({
   selector: 'app-topbar',
@@ -83,7 +84,7 @@ export class TopbarComponent implements OnInit {
 
   logout(): void {
     this.api.post('auth/logout', {}).subscribe(() => {
-      localStorage.removeItem('access_token');
+      clearUserSessionStorage();
       this.router.navigate(['/auth/login']);
     });
   }

@@ -10,6 +10,7 @@ import { TranslationService } from '../../../core/services/translation.service';
 import { TranslatePipe } from '../../../core/pipes/translate.pipe';
 import { getSavedPageSize, savePageSizePreference } from '../../../core/utils/pagination-storage.util';
 import { parseUserAgent, formatClientIpAddress } from '../../../core/utils/user-agent.util';
+import { clearUserSessionStorage } from '../../../core/utils/user-role.utils';
 
 /**
  * Interface representing an active logged-in device session.
@@ -2496,7 +2497,7 @@ export class IdentityAccountComponent implements OnInit, OnDestroy, AfterViewIni
           const myJti = payload?.jti;
           if (myJti && data.terminatedJwtIds.includes(myJti)) {
             this.toast.warning('Your session was terminated remotely from another device.', 'Session Terminated');
-            localStorage.removeItem('access_token');
+            clearUserSessionStorage();
             this.router.navigate(['/auth/login'], { queryParams: { sessionTerminated: 'true' } });
             return;
           }

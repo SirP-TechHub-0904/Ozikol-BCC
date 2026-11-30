@@ -28,7 +28,8 @@ import {
   hasFeatureScope,
   hasUserRole,
   getUserPrimaryRoleName,
-  getReturnUrlForRole
+  getReturnUrlForRole,
+  clearUserSessionStorage
 } from '../../core/utils/user-role.utils';
 
 interface TaskTab {
@@ -4850,7 +4851,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
           if (myJti && data.terminatedJwtIds.includes(myJti)) {
             console.warn('[AdminLayout] Current session JTI was terminated remotely. Logging out immediately...');
             this.toast.warning('Your session was terminated remotely from another device. Please sign in again.', 'Session Terminated');
-            localStorage.removeItem('access_token');
+            clearUserSessionStorage();
             this.router.navigate(['/auth/login'], { queryParams: { sessionTerminated: 'true' } });
             return;
           }
@@ -5752,8 +5753,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       error: (err) => {
         if (err.status === 401 || err.status === 403) {
           console.warn('[AdminLayout] Session invalid or forbidden -> Redirecting to login');
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('user_roles');
+          clearUserSessionStorage();
           this.router.navigate(['/auth/login']);
         }
       }
@@ -6280,7 +6280,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     if (current) {
       this.multiWorkspace.signOutWorkspace(current);
     } else {
-      localStorage.removeItem('access_token');
+      clearUserSessionStorage();
       this.router.navigate(['/auth/login']);
     }
   }

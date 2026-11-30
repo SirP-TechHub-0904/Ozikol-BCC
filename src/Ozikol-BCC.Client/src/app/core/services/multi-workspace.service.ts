@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { Router } from '@angular/router';
 import { BehaviorSubject, Observable } from 'rxjs';
-import { getReturnUrlForRole } from '../utils/user-role.utils';
+import { getReturnUrlForRole, clearUserSessionStorage } from '../utils/user-role.utils';
 
 export interface EnrolledWorkspaceSession {
   tenantKey: string;
@@ -129,7 +129,7 @@ export class MultiWorkspaceService {
 
     const currentKey = localStorage.getItem('tenant_key');
     if (currentKey && currentKey.toLowerCase() === tenantKey.toLowerCase()) {
-      localStorage.removeItem('access_token');
+      clearUserSessionStorage();
       this.router.navigate(['/auth/login']);
     }
   }

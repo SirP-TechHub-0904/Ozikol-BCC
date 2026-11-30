@@ -10,7 +10,8 @@ import {
   isMemberOnly, 
   isGlobalAdmin, 
   hasUserRole, 
-  getReturnUrlForRole 
+  getReturnUrlForRole,
+  clearUserSessionStorage 
 } from '../../../core/utils/user-role.utils';
 
 /**
@@ -369,10 +370,7 @@ export class AccessDeniedComponent implements OnInit {
   }
 
   signOutAndSwitchAccount(): void {
-    localStorage.removeItem('access_token');
-    localStorage.removeItem('user_roles');
-    localStorage.removeItem('user_name');
-    localStorage.removeItem('user_email');
+    clearUserSessionStorage();
     this.router.navigate(['/auth/login']);
   }
 }
