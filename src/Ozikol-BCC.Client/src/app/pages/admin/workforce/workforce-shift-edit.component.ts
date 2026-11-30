@@ -533,8 +533,8 @@ export interface ShiftAssignmentItem {
               <div class="card-title-group">
                 <span class="material-symbols-outlined text-blue">badge</span>
                 <div>
-                  <h3>Personnel, Role &amp; Headcount</h3>
-                  <p class="card-subtitle">Define required duty role, staffing headcount, and assign personnel to slots.</p>
+                  <h3>Personnel &amp; Headcount Capacity</h3>
+                  <p class="card-subtitle">Define required staffing headcount and assign personnel to duty slots.</p>
                 </div>
               </div>
               <div class="header-badges">
@@ -548,44 +548,28 @@ export interface ShiftAssignmentItem {
             </div>
 
             <div class="card-body">
-              <!-- Row 1: Job Role & Headcount Capacity (Side by Side) -->
-              <div class="form-row-dual mb-3">
-                <div class="form-group">
-                  <label class="form-label font-weight-bold">Job Role / Position <span class="required">*</span></label>
-                  <select
+              <!-- Required Staff Headcount Capacity -->
+              <div class="form-group mb-3">
+                <label class="form-label font-weight-bold">
+                  Required Staff / Headcount <span class="required">*</span>
+                </label>
+                <div class="input-group" style="max-width: 280px;">
+                  <input
+                    type="number"
                     class="form-control"
-                    [(ngModel)]="selectedRoleId"
-                    name="selectedRoleId"
-                    (change)="onRoleChange()"
+                    [(ngModel)]="requiredStaffCount"
+                    name="requiredStaffCount"
+                    min="1"
+                    max="500"
+                    (change)="onHeadcountChange()"
+                    placeholder="e.g. 1, 5, 20"
                     required
-                  >
-                    <option value="">Select job position...</option>
-                    <option *ngFor="let r of jobRoles" [value]="r.id">{{ r.title }} ({{ r.code }})</option>
-                  </select>
-                  <span class="field-hint">Defines qualifying position &amp; standard pay scale.</span>
-                </div>
-
-                <div class="form-group">
-                  <label class="form-label font-weight-bold">
-                    Required Staff / Headcount <span class="required">*</span>
-                  </label>
-                  <div class="input-group">
-                    <input
-                      type="number"
-                      class="form-control"
-                      [(ngModel)]="requiredStaffCount"
-                      name="requiredStaffCount"
-                      min="1"
-                      max="500"
-                      (change)="onHeadcountChange()"
-                      placeholder="e.g. 1, 5, 20"
-                    />
-                    <div class="input-group-append">
-                      <span class="input-group-text">personnel</span>
-                    </div>
+                  />
+                  <div class="input-group-append">
+                    <span class="input-group-text">personnel</span>
                   </div>
-                  <span class="field-hint">Capacity for single post or multi-officer event.</span>
                 </div>
+                <span class="field-hint">Total capacity for single post or multi-officer shift event.</span>
               </div>
 
               <!-- Row 2: Qualified Personnel Status Banner -->
@@ -3248,10 +3232,6 @@ export class WorkforceShiftEditComponent implements OnInit {
     this.workforceService.getJobRoles().subscribe({
       next: (res: any) => {
         this.jobRoles = (res && res.data) ? res.data : (Array.isArray(res) ? res : []);
-        if (this.jobRoles.length > 0 && !this.selectedRoleId) {
-          this.selectedRoleId = this.jobRoles[0].id;
-          this.onRoleChange();
-        }
         this.isLoading = false;
       },
       error: () => {
@@ -3429,11 +3409,6 @@ export class WorkforceShiftEditComponent implements OnInit {
 
     if (!this.selectedSiteId) {
       this.toast.error('Please select a Work Location.');
-      return;
-    }
-
-    if (!this.selectedRoleId && !this.isEditMode) {
-      this.toast.error('Please select a Job Role / Position.');
       return;
     }
 
