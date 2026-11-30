@@ -1500,6 +1500,14 @@ namespace Ozikol_BCC.Api.Controllers
                 _db.BcpShiftAttendances.Add(attendance);
             }
 
+            if (!string.IsNullOrWhiteSpace(request.Note))
+            {
+                var noteEntry = $"[Duty Clock-In Note - {nowUtc:yyyy-MM-dd HH:mm} UTC]: {request.Note.Trim()}";
+                shift.ReportContent = string.IsNullOrWhiteSpace(shift.ReportContent)
+                    ? noteEntry
+                    : $"{shift.ReportContent}\n\n{noteEntry}";
+            }
+
             shift.Status = "InProgress";
             shift.IsConfirmedByGuard = true;
             shift.UpdatedUtc = nowUtc;

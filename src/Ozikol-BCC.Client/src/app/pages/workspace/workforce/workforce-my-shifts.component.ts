@@ -82,10 +82,10 @@ interface YearMonthGrid {
             <span class="material-symbols-outlined">add</span>
             <span>Apply for Excuse</span>
           </button>
-          <a routerLink="/attendance/workspace/clock" class="btn btn-primary" *ngIf="selectedDay?.isToday">
+          <button type="button" class="btn btn-primary" (click)="onHeaderClockInClick()" *ngIf="selectedDay?.isToday">
             <span class="material-symbols-outlined">fingerprint</span>
             <span>Duty Clock-In</span>
-          </a>
+          </button>
         </div>
         <div class="header-actions" *ngIf="!(activeTab === 'shifts' && selectedDay)">
           <button type="button" class="btn btn-outline" (click)="loadActiveTabData()">
@@ -96,15 +96,15 @@ interface YearMonthGrid {
             <span class="material-symbols-outlined">event_busy</span>
             <span>Request Leave</span>
           </button>
-          <a routerLink="/attendance/workspace/clock" class="btn btn-primary">
+          <button type="button" class="btn btn-primary" (click)="onHeaderClockInClick()">
             <span class="material-symbols-outlined">fingerprint</span>
             <span>Duty Clock-In</span>
-          </a>
+          </button>
         </div>
       </div>
 
       <!-- Next Shift Overview Banner Card -->
-      <div class="next-shift-banner" *ngIf="getNextShift() as nextShift; else noNextShiftTpl">
+      <div class="next-shift-banner" (click)="openShiftStartCountdownModal(nextShift)" *ngIf="getNextShift() as nextShift; else noNextShiftTpl" style="cursor: pointer;" title="Click to view shift start countdown and duty options">
         <div class="nsb-left">
           <div class="nsb-tag-row">
             <span class="nsb-tag">
@@ -145,18 +145,28 @@ interface YearMonthGrid {
         </div>
 
         <div class="nsb-actions">
-          <a [routerLink]="['/workforce/workspace/shifts', nextShift.id]" class="btn btn-outline btn-sm">
+          <a [routerLink]="['/workforce/workspace/shifts', nextShift.id]" class="btn btn-outline btn-sm" (click)="$event.stopPropagation()">
             <span class="material-symbols-outlined">visibility</span>
             <span>Shift Details</span>
           </a>
+          <button
+            type="button"
+            (click)="openShiftStartCountdownModal(nextShift); $event.stopPropagation();"
+            class="btn btn-primary btn-sm"
+            *ngIf="!isShiftActive(nextShift) && !isShiftCompleted(nextShift)"
+          >
+            <span class="material-symbols-outlined">fingerprint</span>
+            <span>Duty Clock-In</span>
+          </button>
           <a
             routerLink="/attendance/workspace/clock"
             [queryParams]="{ shiftId: nextShift.id }"
-            class="btn btn-primary btn-sm"
-            *ngIf="(isShiftToday(nextShift) || isShiftActive(nextShift)) && !isShiftCompleted(nextShift)"
+            class="btn btn-success btn-sm"
+            (click)="$event.stopPropagation()"
+            *ngIf="isShiftActive(nextShift) && !isShiftCompleted(nextShift)"
           >
-            <span class="material-symbols-outlined">fingerprint</span>
-            <span>{{ isShiftActive(nextShift) ? 'Duty Clock-Out' : 'Duty Clock-In' }}</span>
+            <span class="material-symbols-outlined">logout</span>
+            <span>Duty Clock-Out</span>
           </a>
         </div>
       </div>
@@ -2792,6 +2802,136 @@ interface YearMonthGrid {
               <span class="material-symbols-outlined spin" *ngIf="isTransmittingSos">sync</span>
               <strong>{{ isTransmittingSos ? 'Broadcasting Alert...' : '🚨 TRANSMIT EMERGENCY SOS NOW' }}</strong>
             </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 9. Automatic Shift Start Countdown & Fast Duty Clock-In Modal -->
+      <div class="modal-backdrop-custom shift-countdown-backdrop" *ngIf="showShiftCountdownModal && activeCountdownShift">
+        <div class="modal-card-custom shift-countdown-modal">
+          <div class="modal-header-custom" [class.header-live]="isShiftStartingNow">
+            <div class="header-title-box">
+              <div class="pulse-beacon" [class.beacon-live]="isShiftStartingNow">
+                <span class="material-symbols-outlined">{{ isShiftStartingNow ? 'play_circle' : 'timer' }}</span>
+              </div>
+              <div>
+                <h3 class="modal-title">{{ isShiftStartingNow ? 'Shift Starting Now — Active Duty' : 'Shift Starting Soon' }}</h3>
+                <p class="modal-subtitle">
+                  <span class="shift-code-tag">{{ activeCountdownShift.shiftCode || 'Duty Shift' }}</span>
+                  <span class="dot-sep">•</span>
+                  <span>{{ activeCountdownShift.facilityName || activeCountdownShift.siteName || 'Assigned Venue Post' }}</span>
+                </p>
+              </div>
+            </div>
+            <button type="button" class="btn-close-custom" (click)="dismissShiftCountdownModal()" title="Close / Dismiss">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <div class="modal-body-custom">
+            <!-- Countdown Ticker Box -->
+            <div class="countdown-ticker-box" [class.ticker-active]="isShiftStartingNow">
+              <div class="ticker-label">
+                <span class="material-symbols-outlined">{{ isShiftStartingNow ? 'notification_important' : 'hourglass_top' }}</span>
+                <span>{{ isShiftStartingNow ? 'DUTY WINDOW ACTIVE' : 'STARTS IN' }}</span>
+              </div>
+              <div class="ticker-digits">{{ shiftCountdownText }}</div>
+              <div class="ticker-status-msg">
+                <span *ngIf="!isShiftStartingNow">Get ready for post briefing. Verify dress code and clock in when ready.</span>
+                <span *ngIf="isShiftStartingNow">Shift start time reached. Please clock in now to register your arrival.</span>
+              </div>
+            </div>
+
+            <!-- Shift Summary Strip -->
+            <div class="shift-info-strip">
+              <div class="info-cell">
+                <span class="cell-label">Scheduled Time</span>
+                <span class="cell-val">
+                  <span class="material-symbols-outlined icon-inline">schedule</span>
+                  {{ activeCountdownShift.startsAtUtc | date:'HH:mm' }} &ndash; {{ activeCountdownShift.endsAtUtc | date:'HH:mm' }}
+                </span>
+              </div>
+              <div class="info-cell" *ngIf="activeCountdownShift.postName || activeCountdownShift.jobRoleTitle">
+                <span class="cell-label">Assigned Post</span>
+                <span class="cell-val">
+                  <span class="material-symbols-outlined icon-inline">badge</span>
+                  {{ activeCountdownShift.postName || activeCountdownShift.jobRoleTitle }}
+                </span>
+              </div>
+              <div class="info-cell" *ngIf="activeCountdownShift.hourlyRate">
+                <span class="cell-label">Hourly Pay</span>
+                <span class="cell-val text-success">
+                  <span class="material-symbols-outlined icon-inline">payments</span>
+                  {{ currencySymbol }}{{ activeCountdownShift.hourlyRate | number:'1.2-2' }}/hr
+                </span>
+              </div>
+            </div>
+
+            <!-- Uniform & Clothing Compliance Checklist -->
+            <div class="compliance-checklist-card">
+              <div class="checklist-header">
+                <span class="material-symbols-outlined text-primary">checkroom</span>
+                <strong>Uniform &amp; Duty Presentation</strong>
+              </div>
+              <label class="checklist-item">
+                <input type="checkbox" [(ngModel)]="isDressCodeVerified" />
+                <span class="item-text">
+                  <strong>Prescribed Duty Uniform &amp; ID Badge</strong>
+                  <span class="item-sub">Wearing approved duty attire, identification card visible, and duty gear ready.</span>
+                </span>
+              </label>
+            </div>
+
+            <!-- Handover Note & Operational Request (User Request) -->
+            <div class="form-group-custom">
+              <label for="shiftDutyNote" class="form-label">
+                <span>Duty Note &amp; Requests</span>
+                <span class="optional-tag">Optional</span>
+              </label>
+              <textarea
+                id="shiftDutyNote"
+                rows="3"
+                class="form-textarea-custom"
+                [(ngModel)]="clockInDutyNote"
+                placeholder="e.g. Handover items received, uniform verified, operational requests, or arrival remarks..."
+              ></textarea>
+              <div class="form-hint">
+                This note will be attached to your duty attendance record and visible to rota supervisors.
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer-custom">
+            <div class="footer-left">
+              <a
+                routerLink="/attendance/workspace/clock"
+                [queryParams]="{ shiftId: activeCountdownShift.id }"
+                class="btn btn-outline btn-sm"
+                (click)="dismissShiftCountdownModal()"
+              >
+                <span class="material-symbols-outlined">qr_code_scanner</span>
+                <span>Full Geofence &amp; Camera Scan</span>
+              </a>
+            </div>
+            <div class="footer-right">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                (click)="dismissShiftCountdownModal()"
+              >
+                Dismiss / Later
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm btn-clock-in-now"
+                (click)="submitModalClockIn()"
+                [disabled]="isClockingInFromModal"
+              >
+                <span class="material-symbols-outlined" *ngIf="!isClockingInFromModal">fingerprint</span>
+                <span class="material-symbols-outlined spin" *ngIf="isClockingInFromModal">sync</span>
+                <span>{{ isClockingInFromModal ? 'Clocking In...' : (isShiftStartingNow ? 'Clock In Now' : 'Clock In Early') }}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -7506,6 +7646,232 @@ interface YearMonthGrid {
       background: #ffedd5;
       color: #9a3412;
     }
+
+    /* Shift Start Countdown Modal Styles */
+    .shift-countdown-backdrop {
+      z-index: 1060;
+      background: rgba(15, 23, 42, 0.75);
+      backdrop-filter: blur(4px);
+    }
+    .shift-countdown-modal {
+      max-width: 540px;
+      width: 95%;
+      border-radius: 16px;
+      border: 1px solid #e2e8f0;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+      background: #ffffff;
+      overflow: hidden;
+    }
+    .shift-countdown-modal .modal-header-custom {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 18px 22px;
+      background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .shift-countdown-modal .modal-header-custom.header-live {
+      background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+      border-bottom-color: #a7f3d0;
+    }
+    .header-title-box {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .pulse-beacon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #eff6ff;
+      color: #0050e5;
+      font-size: 22px;
+      animation: pulseBeacon 2s infinite ease-in-out;
+    }
+    .pulse-beacon.beacon-live {
+      background: #10b981;
+      color: #ffffff;
+      animation: pulseLive 1.5s infinite ease-in-out;
+    }
+    @keyframes pulseBeacon {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(0, 80, 229, 0.3); }
+      50% { transform: scale(1.05); box-shadow: 0 0 0 8px rgba(0, 80, 229, 0); }
+    }
+    @keyframes pulseLive {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.4); }
+      50% { transform: scale(1.06); box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+    }
+    .shift-code-tag {
+      display: inline-block;
+      font-family: monospace;
+      font-weight: 700;
+      color: #0050e5;
+    }
+    .dot-sep {
+      margin: 0 6px;
+      color: #94a3b8;
+    }
+    .countdown-ticker-box {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #ffffff;
+      border-radius: 12px;
+      padding: 18px 20px;
+      text-align: center;
+      margin-bottom: 18px;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
+    }
+    .countdown-ticker-box.ticker-active {
+      background: linear-gradient(135deg, #065f46 0%, #047857 100%);
+    }
+    .ticker-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #93c5fd;
+      margin-bottom: 6px;
+    }
+    .countdown-ticker-box.ticker-active .ticker-label {
+      color: #a7f3d0;
+    }
+    .ticker-digits {
+      font-size: 38px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      font-family: 'JetBrains Mono', 'Courier New', monospace;
+      line-height: 1;
+      margin-bottom: 8px;
+      color: #ffffff;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+    }
+    .ticker-status-msg {
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+    .shift-info-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+    .info-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      flex: 1 1 120px;
+    }
+    .cell-label {
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .cell-val {
+      font-size: 13px;
+      font-weight: 700;
+      color: #1e293b;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .cell-val .icon-inline {
+      font-size: 15px;
+      color: #0050e5;
+    }
+    .compliance-checklist-card {
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 18px;
+    }
+    .checklist-header {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: #1e3a8a;
+      margin-bottom: 8px;
+    }
+    .checklist-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .checklist-item input[type="checkbox"] {
+      margin-top: 3px;
+      width: 16px;
+      height: 16px;
+      accent-color: #0050e5;
+    }
+    .checklist-item .item-text {
+      display: flex;
+      flex-direction: column;
+      font-size: 13px;
+      color: #1e293b;
+    }
+    .checklist-item .item-sub {
+      font-size: 11px;
+      color: #64748b;
+    }
+    .form-group-custom {
+      margin-bottom: 4px;
+    }
+    .form-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+      margin-bottom: 6px;
+    }
+    .optional-tag {
+      font-size: 10px;
+      color: #94a3b8;
+      font-weight: 500;
+      text-transform: uppercase;
+    }
+    .form-textarea-custom {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+      font-family: inherit;
+      color: #0f172a;
+      background: #ffffff;
+      outline: none;
+      resize: vertical;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .form-textarea-custom:focus {
+      border-color: #0050e5;
+      box-shadow: 0 0 0 3px rgba(0, 80, 229, 0.15);
+    }
+    .form-hint {
+      font-size: 11px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .btn-clock-in-now {
+      font-weight: 700;
+      padding: 8px 16px;
+      font-size: 13px;
+    }
   `]
 })
 export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewInit {
@@ -7530,6 +7896,17 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   sosLongitude: number | null = null;
   isAcquiringGps = false;
   isTransmittingSos = false;
+
+  // Shift Start Countdown & Fast Duty Clock-In State
+  showShiftCountdownModal = false;
+  activeCountdownShift: Shift | null = null;
+  shiftCountdownText = '00:00';
+  isShiftStartingNow = false;
+  clockInDutyNote = '';
+  isDressCodeVerified = true;
+  isClockingInFromModal = false;
+  hasDismissedCountdownModal = false;
+  private shiftCountdownTimer: any = null;
 
   shifts: Shift[] = [];
   openShifts: Shift[] = [];
@@ -7667,6 +8044,11 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       this.loadMyShifts();
     }
 
+    // Start 1-second interval ticker for shift countdown & automatic start popup
+    this.shiftCountdownTimer = setInterval(() => {
+      this.tickUpcomingShiftCountdown();
+    }, 1000);
+
     this.routeSub = this.route.data.subscribe((data) => {
       const tab = data['tab'] || this.route.snapshot.queryParams['tab'];
       if (tab) {
@@ -7763,6 +8145,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   ngOnDestroy(): void {
     this.routeSub?.unsubscribe();
     this.openShiftsSub?.unsubscribe();
+    if (this.shiftCountdownTimer) {
+      clearInterval(this.shiftCountdownTimer);
+      this.shiftCountdownTimer = null;
+    }
     if (this.hoursBarChart) {
       this.hoursBarChart.destroy();
       this.hoursBarChart = null;
@@ -8236,6 +8622,155 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     const d = new Date(s.startsAtUtc);
     const now = new Date();
     return d.toDateString() === now.toDateString();
+  }
+
+  /**
+   * Header Duty Clock-In button handler:
+   * Opens the countdown/start modal if a shift is scheduled today or currently upcoming/active.
+   * Otherwise routes to the full attendance clock page.
+   */
+  onHeaderClockInClick(): void {
+    const next = this.getNextShift();
+    if (next && (this.isShiftToday(next) || this.isShiftActive(next)) && !this.isShiftCompleted(next)) {
+      this.openShiftStartCountdownModal(next);
+    } else {
+      this.router.navigate(['/attendance/workspace/clock']);
+    }
+  }
+
+  /**
+   * Manually opens the Shift Starting countdown modal with duty notes and fast clock-in.
+   *
+   * @param shift Target shift to view or clock into.
+   */
+  openShiftStartCountdownModal(shift?: Shift | null): void {
+    const s = shift || this.getNextShift();
+    if (!s) {
+      this.router.navigate(['/attendance/workspace/clock']);
+      return;
+    }
+    this.activeCountdownShift = s;
+    this.showShiftCountdownModal = true;
+    this.hasDismissedCountdownModal = false;
+    this.tickUpcomingShiftCountdown();
+  }
+
+  /**
+   * Dismisses the countdown modal for this session so it does not repeatedly interrupt.
+   */
+  dismissShiftCountdownModal(): void {
+    this.hasDismissedCountdownModal = true;
+    this.showShiftCountdownModal = false;
+  }
+
+  /**
+   * 1-second interval ticker that evaluates whether the upcoming shift is starting.
+   * Automatically displays the countdown modal within 1 minute of start time or while shift is active,
+   * keeping it open until the shift ends unless dismissed.
+   */
+  tickUpcomingShiftCountdown(): void {
+    const next = this.activeCountdownShift || this.getNextShift();
+    if (!next || !next.startsAtUtc) {
+      return;
+    }
+
+    // If shift is already active/clocked-in or completed, close modal
+    if (this.isShiftCompleted(next) || next.isClockedOut) {
+      if (this.showShiftCountdownModal && !this.isClockingInFromModal) {
+        this.showShiftCountdownModal = false;
+      }
+      return;
+    }
+
+    const now = Date.now();
+    const start = new Date(next.startsAtUtc).getTime();
+    const end = next.endsAtUtc ? new Date(next.endsAtUtc).getTime() : start + (3600 * 1000);
+
+    // If shift window has expired
+    if (now >= end) {
+      if (this.showShiftCountdownModal && !this.isClockingInFromModal) {
+        this.showShiftCountdownModal = false;
+      }
+      return;
+    }
+
+    const diffToStart = start - now; // ms until start
+
+    // Format ticker digits
+    if (diffToStart > 0) {
+      this.isShiftStartingNow = false;
+      const totalSeconds = Math.floor(diffToStart / 1000);
+      const hrs = Math.floor(totalSeconds / 3600);
+      const mins = Math.floor((totalSeconds % 3600) / 60);
+      const secs = totalSeconds % 60;
+      if (hrs > 0) {
+        this.shiftCountdownText = `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+      } else {
+        this.shiftCountdownText = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+      }
+    } else {
+      this.isShiftStartingNow = true;
+      this.shiftCountdownText = '00:00';
+    }
+
+    // Auto-popup trigger: 1 minute before start, or during the shift window, until shift ends
+    if (diffToStart <= 60000 && now < end && !this.hasDismissedCountdownModal && !this.isShiftActive(next)) {
+      if (!this.showShiftCountdownModal) {
+        this.activeCountdownShift = next;
+        this.showShiftCountdownModal = true;
+      }
+    }
+  }
+
+  /**
+   * Submits fast duty clock-in from the countdown modal with GPS coordinates,
+   * dress code compliance, and custom handover remarks/notes.
+   */
+  submitModalClockIn(): void {
+    if (!this.activeCountdownShift) return;
+    this.isClockingInFromModal = true;
+
+    const shiftId = this.activeCountdownShift.id;
+    const note = this.clockInDutyNote?.trim();
+
+    const proceedClockIn = (lat?: number, lng?: number, accuracy?: number) => {
+      this.workforceService.clockIn({
+        shiftId,
+        latitude: lat,
+        longitude: lng,
+        accuracyMeters: accuracy,
+        method: 'DirectModalClockIn',
+        note: note || undefined
+      }).subscribe({
+        next: (res: any) => {
+          this.isClockingInFromModal = false;
+          this.showShiftCountdownModal = false;
+          this.clockInDutyNote = '';
+          const msg = res?.message || 'Duty Clock-In confirmed! Active duty begun.';
+          this.toast.success(msg);
+          this.loadMyShifts();
+        },
+        error: (err: any) => {
+          this.isClockingInFromModal = false;
+          const errMsg = err?.error?.message || err?.message || 'Failed to record clock-in. Please try again.';
+          this.toast.error(errMsg);
+        }
+      });
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          proceedClockIn(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+        },
+        () => {
+          proceedClockIn();
+        },
+        { timeout: 5000, enableHighAccuracy: true }
+      );
+    } else {
+      proceedClockIn();
+    }
   }
 
   getNextShift(): Shift | null {
