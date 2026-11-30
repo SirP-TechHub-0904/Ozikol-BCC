@@ -313,7 +313,7 @@ import { ToastService } from '../../../core/services/toast.service';
                         <span class="material-symbols-outlined">edit</span>
                         <span>Edit</span>
                       </a>
-                      <a [routerLink]="['/workforce/console/shifts', shift.id]" class="btn btn-primary btn-xs" title="View Shift Details">
+                      <a [routerLink]="['/workforce/console/shifts', shift.id, 'report']" class="btn btn-primary btn-xs" title="View Shift Details">
                         <span class="material-symbols-outlined">visibility</span>
                         <span>Details</span>
                       </a>
