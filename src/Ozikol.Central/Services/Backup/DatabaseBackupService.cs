@@ -390,7 +390,7 @@ public class DatabaseBackupService : IDatabaseBackupService
             var record = await db.MasterBackupRecords.FirstOrDefaultAsync(r => r.Id == recordId, token);
             if (record == null) return;
 
-            string targetConnStr = await ResolveConnectionStringAsync(cleanTenantKey, cleanDbName, token);
+            string targetConnStr = await ResolveConnectionStringAsync(db, cleanTenantKey, cleanDbName, token);
 
             await using var sqlConn = new SqlConnection(targetConnStr);
             await sqlConn.OpenAsync(CancellationToken.None);
@@ -560,7 +560,10 @@ public class DatabaseBackupService : IDatabaseBackupService
     /// <inheritdoc />
     public async Task<bool> RestoreBackupAsync(Guid backupRecordId, CancellationToken cancellationToken = default)
     {
-        var record = await _dbContext.MasterBackupRecords
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<MasterCatalogDbContext>();
+
+        var record = await db.MasterBackupRecords
             .FirstOrDefaultAsync(r => r.Id == backupRecordId, cancellationToken);
 
         if (record == null)
@@ -620,7 +623,7 @@ public class DatabaseBackupService : IDatabaseBackupService
         }
 
         // Step 3: Resolve Master Admin connection string to execute RESTORE command
-        var masterAdminConnStr = _dbContext.Database.GetConnectionString();
+        var masterAdminConnStr = db.Database.GetConnectionString();
         if (string.IsNullOrWhiteSpace(masterAdminConnStr))
         {
             throw new InvalidOperationException("Master catalog connection string is missing.");
@@ -636,7 +639,7 @@ public class DatabaseBackupService : IDatabaseBackupService
         string? dedicatedUser = null;
         if (!string.Equals(tenantKey, "master", StringComparison.OrdinalIgnoreCase))
         {
-            var tenant = await _dbContext.MasterTenantCatalogs
+            var tenant = await db.MasterTenantCatalogs
                 .AsNoTracking()
                 .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tenantKey, cancellationToken);
 
@@ -720,7 +723,7 @@ public class DatabaseBackupService : IDatabaseBackupService
             SqlConnection.ClearAllPools();
 
             record.Status = "Restored";
-            await _dbContext.SaveChangesAsync(cancellationToken);
+            await db.SaveChangesAsync(cancellationToken);
 
             _logger.LogInformation("✅ [Restore] Database [{DatabaseName}] restored successfully from snapshot {SnapshotId}", dbName, record.Id);
             return true;
@@ -969,16 +972,16 @@ public class DatabaseBackupService : IDatabaseBackupService
 
     // ── Helper Methods ──
 
-    private async Task<string> ResolveConnectionStringAsync(string tenantKey, string databaseName, CancellationToken cancellationToken)
+    private async Task<string> ResolveConnectionStringAsync(MasterCatalogDbContext db, string tenantKey, string databaseName, CancellationToken cancellationToken)
     {
         if (string.Equals(tenantKey, "master", StringComparison.OrdinalIgnoreCase))
         {
-            var masterConn = _dbContext.Database.GetConnectionString();
+            var masterConn = db.Database.GetConnectionString();
             if (string.IsNullOrWhiteSpace(masterConn)) throw new InvalidOperationException("Master database connection string is not configured.");
             return masterConn;
         }
 
-        var tenant = await _dbContext.MasterTenantCatalogs
+        var tenant = await db.MasterTenantCatalogs
             .AsNoTracking()
             .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tenantKey || t.DatabaseName == databaseName, cancellationToken);
 
@@ -992,7 +995,7 @@ public class DatabaseBackupService : IDatabaseBackupService
         }
 
         // Fall back to master database connection pointing to the target catalog
-        var baseConn = _dbContext.Database.GetConnectionString();
+        var baseConn = db.Database.GetConnectionString();
         var builder = new SqlConnectionStringBuilder(baseConn)
         {
             InitialCatalog = databaseName
