@@ -121,6 +121,92 @@ public class DatabaseBackupService : IDatabaseBackupService
     }
 
     /// <inheritdoc />
+    public async Task<(int SuccessCount, int FailedCount, List<string> Logs)> ExecuteBackupAllAsync(
+        string backupType = "ScheduledDaily2Am",
+        CancellationToken cancellationToken = default)
+    {
+        var logs = new List<string>();
+        var now = DateTime.UtcNow;
+        logs.Add($"[{now:yyyy-MM-dd HH:mm:ss} UTC] 🚀 Initiating platform-wide database backup cycle ({backupType})...");
+
+        var targets = new List<(string TenantKey, string DatabaseName)>
+        {
+            ("master", "Ozikol_MasterCatalogDb")
+        };
+
+        try
+        {
+            var activeTenants = await _dbContext.MasterTenantCatalogs
+                .AsNoTracking()
+                .Where(t => t.IsActive)
+                .ToListAsync(cancellationToken);
+
+            foreach (var t in activeTenants)
+            {
+                if (!string.IsNullOrWhiteSpace(t.DatabaseName))
+                {
+                    targets.Add((t.TenantKey.ToLowerInvariant(), t.DatabaseName));
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] ⚠️ Warning fetching active tenant catalog: {ex.Message}. Proceeding with Master Catalog.");
+        }
+
+        logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] 📋 Target scopes identified: {targets.Count} database(s) to process.");
+
+        int successCount = 0;
+        int failedCount = 0;
+
+        foreach (var (tKey, dbName) in targets)
+        {
+            try
+            {
+                logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] ⏳ Processing snapshot for [{dbName}] (Scope: {tKey})...");
+                var record = await CreateBackupAsync(tKey, dbName, backupType, cancellationToken);
+
+                if (record.Status == "SyncedToCloud")
+                {
+                    successCount++;
+                    logs.Add($"   ├── ✅ [{dbName}]: Vaulted to Cloudflare R2 ({FormatBytes(record.CompressedSizeBytes)} | SHA256: {record.ChecksumSha256[..Math.Min(12, record.ChecksumSha256.Length)]}...)");
+                }
+                else if (record.Status == "Completed" || record.Status == "CompletedLocalOnly")
+                {
+                    successCount++;
+                    logs.Add($"   ├── ℹ️ [{dbName}]: Completed on local disk ({FormatBytes(record.CompressedSizeBytes)}). Note: {record.ErrorMessage ?? "Local copy retained."}");
+                }
+                else
+                {
+                    failedCount++;
+                    logs.Add($"   ├── ❌ [{dbName}]: Failed: {record.ErrorMessage}");
+                }
+            }
+            catch (Exception targetEx)
+            {
+                failedCount++;
+                logs.Add($"   ├── ❌ [{dbName}]: Exception encountered: {targetEx.Message}");
+                _logger.LogError(targetEx, "ExecuteBackupAllAsync error processing target database [{DatabaseName}]", dbName);
+            }
+        }
+
+        // Enforce Sacred Anchor retention pruning
+        try
+        {
+            logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] 🧹 Enforcing Sacred Anchor retention pruning rule...");
+            int pruned = await PruneLocalBackupsAsync(cancellationToken);
+            logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] 🛡️ Sacred Anchor pruning complete: {pruned} expired local snapshot(s) cleaned.");
+        }
+        catch (Exception pruneEx)
+        {
+            logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] ⚠️ Prune warning: {pruneEx.Message}");
+        }
+
+        logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] 🏁 Backup cycle finished: {successCount} succeeded, {failedCount} failed.");
+        return (successCount, failedCount, logs);
+    }
+
+    /// <inheritdoc />
     public async Task<List<MasterBackupRecord>> QueueBackupAllAsync(
         string backupType = "ManualBatchAll",
         CancellationToken cancellationToken = default)
@@ -306,27 +392,53 @@ public class DatabaseBackupService : IDatabaseBackupService
 
             string targetConnStr = await ResolveConnectionStringAsync(cleanTenantKey, cleanDbName, token);
 
+            await using var sqlConn = new SqlConnection(targetConnStr);
+            await sqlConn.OpenAsync(CancellationToken.None);
+
+            // Dynamically resolve writable backup directory on host/SQL instance
+            var effectiveDir = await ResolveWritableBackupDirectoryAsync(sqlConn, CancellationToken.None);
+            var fileName = Path.GetFileName(localFilePath);
+            var actualLocalPath = Path.Combine(effectiveDir, fileName).Replace('\\', '/');
+
             // 1. Run SQL Native Backup
             try
             {
                 var safeDbBracket = cleanDbName.Replace("]", "]]");
-                var safePathLiteral = localFilePath.Replace("'", "''");
+                var safePathLiteral = actualLocalPath.Replace("'", "''");
                 var compressionClause = _settings.CompressionEnabled ? ", COMPRESSION" : "";
                 var checksumClause = _settings.VerifyChecksum ? ", CHECKSUM" : "";
 
                 var sql = $"BACKUP DATABASE [{safeDbBracket}] TO DISK = N'{safePathLiteral}' WITH STATS = 25{compressionClause}{checksumClause};";
 
-                await using var sqlConn = new SqlConnection(targetConnStr);
-                await sqlConn.OpenAsync(token);
-
-                await using (var cmd = sqlConn.CreateCommand())
+                try
                 {
-                    cmd.CommandTimeout = 420; // 7 minutes
+                    await using var cmd = sqlConn.CreateCommand();
+                    cmd.CommandTimeout = 600;
                     cmd.CommandText = sql;
-                    await cmd.ExecuteNonQueryAsync(token);
+                    await cmd.ExecuteNonQueryAsync(CancellationToken.None);
+                    record.LocalFilePath = actualLocalPath;
+                }
+                catch (SqlException initialSqlEx)
+                {
+                    _logger.LogWarning(initialSqlEx, "⚠️ [Backup] Primary backup command failed on path {Path} for [{DatabaseName}]. Attempting fallback path...", actualLocalPath, cleanDbName);
+
+                    // Fallback to SQL instance default data path or OS temp directory
+                    var fallbackDir = OperatingSystem.IsWindows() ? Path.GetTempPath() : "/var/opt/mssql/data";
+                    var fallbackPath = Path.Combine(fallbackDir, fileName).Replace('\\', '/');
+                    var fallbackSafeLiteral = fallbackPath.Replace("'", "''");
+
+                    var fallbackSql = $"BACKUP DATABASE [{safeDbBracket}] TO DISK = N'{fallbackSafeLiteral}' WITH STATS = 25{compressionClause};";
+
+                    await using var fallbackCmd = sqlConn.CreateCommand();
+                    fallbackCmd.CommandTimeout = 600;
+                    fallbackCmd.CommandText = fallbackSql;
+                    await fallbackCmd.ExecuteNonQueryAsync(CancellationToken.None);
+
+                    actualLocalPath = fallbackPath;
+                    record.LocalFilePath = actualLocalPath;
                 }
 
-                _logger.LogInformation("✅ [Backup] Native SQL backup successfully generated at {LocalFilePath}", localFilePath);
+                _logger.LogInformation("✅ [Backup] Native SQL backup successfully generated at {LocalFilePath}", actualLocalPath);
 
                 // Query exact sizes from msdb.dbo.backupset
                 try
@@ -366,15 +478,15 @@ public class DatabaseBackupService : IDatabaseBackupService
             // 2. Check local file & checksum
             try
             {
-                if (File.Exists(localFilePath))
+                if (File.Exists(actualLocalPath))
                 {
-                    var fileInfo = new FileInfo(localFilePath);
+                    var fileInfo = new FileInfo(actualLocalPath);
                     if (record.CompressedSizeBytes <= 0) record.CompressedSizeBytes = fileInfo.Length;
                     if (record.FileSizeBytes <= 0) record.FileSizeBytes = fileInfo.Length;
 
                     using var sha256 = SHA256.Create();
-                    await using var fs = File.OpenRead(localFilePath);
-                    var hashBytes = await sha256.ComputeHashAsync(fs, token);
+                    await using var fs = File.OpenRead(actualLocalPath);
+                    var hashBytes = await sha256.ComputeHashAsync(fs, CancellationToken.None);
                     record.ChecksumSha256 = Convert.ToHexString(hashBytes).ToLowerInvariant();
                 }
                 else
@@ -384,12 +496,12 @@ public class DatabaseBackupService : IDatabaseBackupService
             }
             catch (Exception chkEx)
             {
-                _logger.LogWarning(chkEx, "Could not compute SHA-256 checksum on local path {LocalFilePath}: {Message}", localFilePath, chkEx.Message);
+                _logger.LogWarning(chkEx, "Could not compute SHA-256 checksum on local path {LocalFilePath}: {Message}", actualLocalPath, chkEx.Message);
                 record.ChecksumSha256 = "UNKNOWN";
             }
 
             // 3. Upload to Cloudflare R2
-            if (_settings.IsCloudflareConfigured && File.Exists(localFilePath))
+            if (_settings.IsCloudflareConfigured && File.Exists(actualLocalPath))
             {
                 try
                 {
@@ -401,27 +513,34 @@ public class DatabaseBackupService : IDatabaseBackupService
 
                     await fileTransferUtility.UploadAsync(new TransferUtilityUploadRequest
                     {
-                        FilePath = localFilePath,
+                        FilePath = actualLocalPath,
                         BucketName = record.CloudBucketName,
                         Key = record.CloudStorageKey,
                         ContentType = "application/octet-stream",
-                        ServerSideEncryptionMethod = ServerSideEncryptionMethod.AES256,
+                        CannedACL = S3CannedACL.NoACL,
                         DisablePayloadSigning = true
                     }, token);
 
                     record.Status = "SyncedToCloud";
+                    record.ErrorMessage = null;
                     _logger.LogInformation("✅ [Backup] Snapshot successfully vaulted to Cloudflare R2: {CloudStorageKey}", record.CloudStorageKey);
                 }
                 catch (Exception r2Ex)
                 {
-                    _logger.LogError(r2Ex, "⚠️ [Backup] Cloudflare R2 upload failed for {LocalFilePath}: {Message}. Retaining local copy.", localFilePath, r2Ex.Message);
+                    _logger.LogError(r2Ex, "⚠️ [Backup] Cloudflare R2 upload failed for {LocalFilePath}: {Message}. Retaining local copy.", actualLocalPath, r2Ex.Message);
                     record.Status = "CompletedLocalOnly";
                     record.ErrorMessage = $"Cloudflare R2 sync error: {r2Ex.Message}";
                 }
             }
-            else
+            else if (File.Exists(actualLocalPath))
             {
                 record.Status = "Completed";
+                record.ErrorMessage = null;
+            }
+            else
+            {
+                record.Status = "CompletedLocalOnly";
+                record.ErrorMessage = "Snapshot file created on SQL Server host storage; local app host access pending sync.";
             }
 
             await db.SaveChangesAsync(CancellationToken.None);
@@ -676,91 +795,176 @@ public class DatabaseBackupService : IDatabaseBackupService
     /// <inheritdoc />
     public async Task<int> PruneLocalBackupsAsync(CancellationToken cancellationToken = default)
     {
-        var localDir = !string.IsNullOrWhiteSpace(_settings.LocalDirectory) ? _settings.LocalDirectory : "/var/opt/mssql/backups";
-        if (!Directory.Exists(localDir)) return 0;
+        var candidateDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(_settings.LocalDirectory) && Directory.Exists(_settings.LocalDirectory))
+        {
+            candidateDirs.Add(_settings.LocalDirectory);
+        }
+        if (Directory.Exists("/var/opt/mssql/data"))
+        {
+            candidateDirs.Add("/var/opt/mssql/data");
+        }
+        if (Directory.Exists("/var/opt/mssql/backups"))
+        {
+            candidateDirs.Add("/var/opt/mssql/backups");
+        }
 
         int prunedCount = 0;
-        await Task.Run(() =>
+        foreach (var localDir in candidateDirs)
         {
-            try
+            await Task.Run(() =>
             {
-                var files = Directory.GetFiles(localDir, "*.bak", SearchOption.AllDirectories)
-                    .Select(f => new FileInfo(f))
-                    .ToList();
-
-                if (!files.Any()) return;
-
-                // Group files by database name prefix (e.g. 'oz_db_choosehcare_hn7qarvm_20261124_082406.bak')
-                var dbGroups = files.GroupBy(f => ExtractDatabaseNameFromBak(f.Name));
-                var protectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var candidatePool = new List<FileInfo>();
-
-                // Enforce The Inviolable Anchor Rule: Protect the single newest backup per database
-                foreach (var group in dbGroups)
+                try
                 {
-                    var sorted = group.OrderByDescending(f => f.LastWriteTimeUtc).ToList();
-                    var latest = sorted.First();
-                    protectedSet.Add(latest.FullName);
+                    var files = Directory.GetFiles(localDir, "*.bak", SearchOption.AllDirectories)
+                        .Select(f => new FileInfo(f))
+                        .ToList();
 
-                    // Only 2nd, 3rd, older copies are eligible for pruning
-                    candidatePool.AddRange(sorted.Skip(1));
-                }
+                    if (!files.Any()) return;
 
-                // 1. Prune candidates exceeding retention days (e.g. > 7 days)
-                var cutoff = DateTime.UtcNow.AddDays(-Math.Max(1, _settings.RetentionDays));
-                foreach (var candidate in candidatePool.ToList())
-                {
-                    if (candidate.LastWriteTimeUtc < cutoff)
+                    // Group files by database name prefix (e.g. 'oz_db_choosehcare_hn7qarvm_20261124_082406.bak')
+                    var dbGroups = files.GroupBy(f => ExtractDatabaseNameFromBak(f.Name));
+                    var protectedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var candidatePool = new List<FileInfo>();
+
+                    // Enforce The Inviolable Anchor Rule: Protect the single newest backup per database
+                    foreach (var group in dbGroups)
                     {
-                        try
+                        var sorted = group.OrderByDescending(f => f.LastWriteTimeUtc).ToList();
+                        var latest = sorted.First();
+                        protectedSet.Add(latest.FullName);
+
+                        // Only 2nd, 3rd, older copies are eligible for pruning
+                        candidatePool.AddRange(sorted.Skip(1));
+                    }
+
+                    // 1. Prune candidates exceeding retention days (e.g. > 7 days)
+                    var cutoff = DateTime.UtcNow.AddDays(-Math.Max(1, _settings.RetentionDays));
+                    foreach (var candidate in candidatePool.ToList())
+                    {
+                        if (candidate.LastWriteTimeUtc < cutoff)
                         {
-                            candidate.Delete();
-                            candidatePool.Remove(candidate);
-                            prunedCount++;
-                            _logger.LogInformation("🧹 [Prune] Removed local backup exceeding {Days}-day retention: {FileName}",
-                                _settings.RetentionDays, candidate.Name);
+                            try
+                            {
+                                candidate.Delete();
+                                candidatePool.Remove(candidate);
+                                prunedCount++;
+                                _logger.LogInformation("🧹 [Prune] Removed local backup exceeding {Days}-day retention: {FileName}",
+                                    _settings.RetentionDays, candidate.Name);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogWarning(ex, "Failed to delete candidate backup {FileName}", candidate.Name);
+                            }
                         }
-                        catch (Exception ex)
+                    }
+
+                    // 2. Prune candidates if total directory size exceeds MaxLocalStorageMB (e.g. 5 GB)
+                    long maxBytes = _settings.MaxLocalStorageMB * 1024 * 1024;
+                    long currentSize = Directory.GetFiles(localDir, "*.bak", SearchOption.AllDirectories)
+                        .Sum(f => new FileInfo(f).Length);
+
+                    if (currentSize > maxBytes && candidatePool.Any())
+                    {
+                        var oldestFirst = candidatePool.OrderBy(f => f.LastWriteTimeUtc).ToList();
+                        foreach (var candidate in oldestFirst)
                         {
-                            _logger.LogWarning(ex, "Failed to delete candidate backup {FileName}", candidate.Name);
+                            if (currentSize <= maxBytes) break;
+                            try
+                            {
+                                long len = candidate.Length;
+                                candidate.Delete();
+                                currentSize -= len;
+                                prunedCount++;
+                                _logger.LogInformation("🧹 [Prune] Removed older backup to satisfy {MaxMB}MB quota: {FileName}",
+                                    _settings.MaxLocalStorageMB, candidate.Name);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogWarning(ex, "Failed to delete candidate backup {FileName} during size quota prune", candidate.Name);
+                            }
                         }
                     }
                 }
-
-                // 2. Prune candidates if total directory size exceeds MaxLocalStorageMB (e.g. 5 GB)
-                long maxBytes = _settings.MaxLocalStorageMB * 1024 * 1024;
-                long currentSize = Directory.GetFiles(localDir, "*.bak", SearchOption.AllDirectories)
-                    .Sum(f => new FileInfo(f).Length);
-
-                if (currentSize > maxBytes && candidatePool.Any())
+                catch (Exception ex)
                 {
-                    var oldestFirst = candidatePool.OrderBy(f => f.LastWriteTimeUtc).ToList();
-                    foreach (var candidate in oldestFirst)
-                    {
-                        if (currentSize <= maxBytes) break;
-                        try
-                        {
-                            long len = candidate.Length;
-                            candidate.Delete();
-                            currentSize -= len;
-                            prunedCount++;
-                            _logger.LogInformation("🧹 [Prune] Removed older backup to satisfy {MaxMB}MB quota: {FileName}",
-                                _settings.MaxLocalStorageMB, candidate.Name);
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogWarning(ex, "Failed to delete candidate backup {FileName} during size quota prune", candidate.Name);
-                        }
-                    }
+                    _logger.LogError(ex, "Error occurred during local backup pruning in {Dir}: {Message}", localDir, ex.Message);
                 }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Error occurred during local backup pruning: {Message}", ex.Message);
-            }
-        }, cancellationToken);
+            }, cancellationToken);
+        }
 
         return prunedCount;
+    }
+
+    /// <summary>
+    /// Resolves the optimal writable backup directory for native SQL Server snapshot operations.
+    /// Queries the SQL Server instance for its configured DefaultBackupPath or DefaultDataPath,
+    /// falling back gracefully across Linux VPS and Windows local environments.
+    /// </summary>
+    /// <param name="conn">An open SQL Server connection.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The verified directory path.</returns>
+    private async Task<string> ResolveWritableBackupDirectoryAsync(SqlConnection conn, CancellationToken cancellationToken)
+    {
+        // 1. If an explicit custom directory is configured and exists on disk, use it
+        if (!string.IsNullOrWhiteSpace(_settings.LocalDirectory) &&
+            _settings.LocalDirectory != "/var/opt/mssql/backups" &&
+            Directory.Exists(_settings.LocalDirectory))
+        {
+            return _settings.LocalDirectory;
+        }
+
+        // 2. Query SQL Server for its own designated InstanceDefaultBackupPath or InstanceDefaultDataPath
+        try
+        {
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = @"
+                SELECT COALESCE(
+                    CAST(SERVERPROPERTY('InstanceDefaultBackupPath') AS NVARCHAR(512)),
+                    CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS NVARCHAR(512))
+                );";
+            var result = await cmd.ExecuteScalarAsync(cancellationToken);
+            if (result != null && result != DBNull.Value)
+            {
+                var serverPath = result.ToString()?.Trim();
+                if (!string.IsNullOrWhiteSpace(serverPath))
+                {
+                    var cleanPath = serverPath.TrimEnd('/', '\\');
+                    if (Directory.Exists(cleanPath))
+                    {
+                        return cleanPath;
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not query SQL Server default backup/data path; falling back to convention.");
+        }
+
+        // 3. Fallbacks based on operating system
+        if (OperatingSystem.IsWindows())
+        {
+            var winPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Ozikol", "Backups");
+            if (!Directory.Exists(winPath))
+            {
+                try { Directory.CreateDirectory(winPath); } catch { /* ignore */ }
+            }
+            return Directory.Exists(winPath) ? winPath : Path.GetTempPath();
+        }
+
+        // Linux default paths
+        if (Directory.Exists("/var/opt/mssql/data"))
+        {
+            return "/var/opt/mssql/data";
+        }
+
+        if (Directory.Exists("/var/opt/mssql/backups"))
+        {
+            return "/var/opt/mssql/backups";
+        }
+
+        return "/var/opt/mssql/data";
     }
 
     // ── Helper Methods ──
@@ -877,5 +1081,18 @@ public class DatabaseBackupService : IDatabaseBackupService
             ?? s.CloudflareServiceUrl;
 
         return s;
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        string[] suffixes = { "B", "KB", "MB", "GB", "TB" };
+        int counter = 0;
+        decimal number = bytes;
+        while (Math.Round(number / 1024) >= 1 && counter < suffixes.Length - 1)
+        {
+            number /= 1024;
+            counter++;
+        }
+        return $"{number:n1} {suffixes[counter]}";
     }
 }

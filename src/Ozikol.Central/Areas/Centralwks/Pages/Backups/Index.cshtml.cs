@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Ozikol.Central.Services.Backup;
+using Ozikol.Central.Services.Jobs;
 using Ozikol.MasterDomain.Models;
 using Ozikol.MasterPersistence.EF.MasterSQL;
 
@@ -67,6 +68,8 @@ public class IndexModel : PageModel
     public int TotalBackupsCount { get; set; }
     public long TotalStorageBytes { get; set; }
     public DateTime? LastSuccessfulBackupUtc { get; set; }
+    public DateTime? NextScheduledBackupUtc { get; set; }
+    public bool IsAutomatedBackupEnabled { get; set; } = true;
     public bool IsCloudflareVaultActive => _settings.IsCloudflareConfigured;
     public string CloudflareBucketName => _settings.CloudflareBucketName;
     public int LocalRetentionDays => _settings.RetentionDays;
@@ -85,6 +88,21 @@ public class IndexModel : PageModel
             .AsNoTracking()
             .OrderBy(t => t.OrganizationName)
             .ToListAsync();
+
+        // Query background job for automated 2:00 AM UTC schedule telemetry
+        var backupJob = await _dbContext.MasterBackgroundJobs
+            .AsNoTracking()
+            .FirstOrDefaultAsync(j => j.JobKey == "central.database-backup-daily");
+
+        if (backupJob != null)
+        {
+            NextScheduledBackupUtc = backupJob.NextRunUtc;
+            IsAutomatedBackupEnabled = backupJob.IsEnabled;
+        }
+        else
+        {
+            NextScheduledBackupUtc = CentralBackgroundJobOrchestrator.CalculateNextDaily2AmUtc(DateTime.UtcNow);
+        }
 
         var query = _dbContext.MasterBackupRecords.AsNoTracking();
 

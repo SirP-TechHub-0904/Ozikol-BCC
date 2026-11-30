@@ -78,6 +78,18 @@ public interface IDatabaseBackupService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Executes sequential database backups for the Master Catalog database and ALL active sovereign tenant databases,
+    /// waiting for each snapshot and offsite vault upload to complete, and returning detailed diagnostic execution logs.
+    /// Used by scheduled background orchestrators (e.g. 2:00 AM UTC daily backup job).
+    /// </summary>
+    /// <param name="backupType">Operational trigger: defaults to 'ScheduledDaily2Am'.</param>
+    /// <param name="cancellationToken">Cancellation token for async operations.</param>
+    /// <returns>A tuple containing total succeeded count, failed count, and execution log lines.</returns>
+    Task<(int SuccessCount, int FailedCount, List<string> Logs)> ExecuteBackupAllAsync(
+        string backupType = "ScheduledDaily2Am",
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Enqueues backup jobs for the Master Catalog database and ALL active sovereign tenant databases at once.
     /// Creates immediate 'InProgress' records for each database and processes them asynchronously in the background.
     /// </summary>
