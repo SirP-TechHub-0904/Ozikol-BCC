@@ -6264,6 +6264,9 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                     b.Property<bool>("Enforce48HourWeeklyCap")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("EnforceGeofenceClockInOut")
+                        .HasColumnType("bit");
+
                     b.Property<decimal>("EstimatedTaxWithholdingPercent")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(5,2)");
@@ -6302,10 +6305,16 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<bool>("RequireBiometricClockIn")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("RequireDbsCriminalDisclosure")
                         .HasColumnType("bit");
 
                     b.Property<bool>("RequireDrivingLicense")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("RequireFacialSnapshotClockIn")
                         .HasColumnType("bit");
 
                     b.Property<bool>("RequireMedicalAllergies")

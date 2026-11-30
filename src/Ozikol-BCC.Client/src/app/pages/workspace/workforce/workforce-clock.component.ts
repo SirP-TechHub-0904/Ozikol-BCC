@@ -233,7 +233,7 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
                     </span>
                   </div>
                   <span class="pillar-status" [class.acquired]="biometricStatus.verified">
-                    {{ biometricStatus.verified ? 'Verified' : (biometricStatus.isAvailable ? 'Required' : 'Bypassed') }}
+                    {{ biometricStatus.verified ? 'Verified' : (attendancePolicy.requireBiometricClockIn ? (biometricStatus.isAvailable ? 'Required' : 'Unavailable') : 'Optional') }}
                   </span>
                 </div>
                 <div class="pillar-content">
@@ -274,7 +274,7 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
                       <span>Retake Snapshot</span>
                     </button>
                     <span class="pillar-status" [class.acquired]="!!capturedPhotoDataUrl">
-                      {{ capturedPhotoDataUrl ? 'Captured' : 'Required' }}
+                      {{ capturedPhotoDataUrl ? 'Captured' : (attendancePolicy.requireFacialSnapshotClockIn ? 'Required' : 'Optional') }}
                     </span>
                   </div>
                 </div>
@@ -1266,6 +1266,13 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
   isActionLoading = false;
   currentPosition: GeolocationPosition | null = null;
 
+  // Tenant Attendance Verification Policy (loaded from Rota Settings)
+  attendancePolicy = {
+    enforceGeofenceClockInOut: true,
+    requireBiometricClockIn: false,
+    requireFacialSnapshotClockIn: false
+  };
+
   // Biometrics State
   biometricStatus = {
     isAvailable: false,
@@ -1277,6 +1284,7 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
   // Facecam State
   isCameraActive = false;
   capturedPhotoDataUrl: string | null = null;
+  pendingAutoClockInAfterPhoto = false;
   private mediaStream: MediaStream | null = null;
 
   constructor(
@@ -1286,9 +1294,28 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
   ) { }
 
   ngOnInit(): void {
+    this.loadAttendancePolicies();
     this.acquireGps();
     this.checkBiometricHardware();
     this.loadTodayActiveShift();
+  }
+
+  /**
+   * Loads the tenant's attendance security policies (Geofence, Biometrics, Facial Selfie) from Rota Settings.
+   */
+  loadAttendancePolicies(): void {
+    this.workforceService.getWorkforcePolicies().subscribe({
+      next: (res: any) => {
+        if (res?.data) {
+          this.attendancePolicy = {
+            enforceGeofenceClockInOut: res.data.enforceGeofenceClockInOut ?? true,
+            requireBiometricClockIn: res.data.requireBiometricClockIn ?? false,
+            requireFacialSnapshotClockIn: res.data.requireFacialSnapshotClockIn ?? false
+          };
+        }
+      },
+      error: () => { }
+    });
   }
 
   ngOnDestroy(): void {
@@ -1330,15 +1357,55 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
     }
   }
 
+  /**
+   * Triggers a real WebAuthn hardware biometric prompt (Face ID, Touch ID, Android Fingerprint, or Windows Hello)
+   * using userVerification: 'required'.
+   */
   async triggerBiometricPrompt(): Promise<void> {
+    if (typeof window === 'undefined' || !('PublicKeyCredential' in window) || !navigator.credentials) {
+      this.toast.error('Hardware biometrics are not supported on this browser.');
+      return;
+    }
+
     try {
-      // Prompt platform authenticator
-      this.biometricStatus.verified = true;
-      this.biometricStatus.type = 'PlatformAuthenticator';
-      this.biometricStatus.label = 'Device Biometric Verified (FaceID/TouchID)';
-      this.toast.success('Device biometrics successfully verified!');
-    } catch {
-      this.toast.error('Biometric verification failed.');
+      const challenge = new Uint8Array(32);
+      window.crypto.getRandomValues(challenge);
+      const userId = new Uint8Array(16);
+      window.crypto.getRandomValues(userId);
+
+      const credential = await navigator.credentials.create({
+        publicKey: {
+          challenge,
+          rp: { name: 'Ozikol Business Command Center', id: window.location.hostname },
+          user: {
+            id: userId,
+            name: 'duty-officer',
+            displayName: 'Duty Officer Verification'
+          },
+          pubKeyCredParams: [
+            { alg: -7, type: 'public-key' },
+            { alg: -257, type: 'public-key' }
+          ],
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'required'
+          },
+          timeout: 60000
+        }
+      });
+
+      if (credential) {
+        this.biometricStatus.verified = true;
+        this.biometricStatus.type = 'WebAuthnPlatformBiometric';
+        this.biometricStatus.label = 'Hardware Biometric Verified (Face ID / Touch ID / Windows Hello)';
+        this.toast.success('Device biometrics successfully verified!');
+      }
+    } catch (err: any) {
+      this.biometricStatus.verified = false;
+      const reason = err?.name === 'NotAllowedError'
+        ? 'Biometric prompt was cancelled or timed out.'
+        : (err?.message || 'Hardware biometric verification failed.');
+      this.toast.error(reason);
     }
   }
 
@@ -1387,7 +1454,12 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
 
     this.capturedPhotoDataUrl = canvas.toDataURL('image/jpeg', 0.85);
     this.stopCamera();
-    this.toast.success('Facecam photo captured and watermarked.');
+    this.toast.success('Live selfie captured and watermarked.');
+
+    if (this.pendingAutoClockInAfterPhoto) {
+      this.pendingAutoClockInAfterPhoto = false;
+      this.performClockIn();
+    }
   }
 
   retakePhoto(): void {
@@ -1427,8 +1499,32 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
   performClockIn(): void {
     if (!this.currentShift) return;
 
-    if (!this.currentPosition) {
+    if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
+      this.acquireGps();
       this.toast.error('Valid device GPS location is required to verify client site geofence.');
+      return;
+    }
+
+    const reqBio = this.attendancePolicy.requireBiometricClockIn;
+    const reqCam = this.attendancePolicy.requireFacialSnapshotClockIn;
+    const hasBio = this.biometricStatus.verified;
+    const hasPhoto = !!this.capturedPhotoDataUrl;
+
+    // Enforce Biometric / Live Camera Selfie based on organization Rota Settings
+    if (reqBio && reqCam && !hasBio && !hasPhoto) {
+      this.pendingAutoClockInAfterPhoto = true;
+      this.startCamera();
+      this.toast.info('Camera opened for live selfie — snap your photo or verify biometrics to complete Clock-In.');
+      return;
+    }
+    if (reqCam && !reqBio && !hasPhoto) {
+      this.pendingAutoClockInAfterPhoto = true;
+      this.startCamera();
+      this.toast.info('Camera opened — please capture your live selfie to complete Clock-In.');
+      return;
+    }
+    if (reqBio && !reqCam && !hasBio) {
+      this.triggerBiometricPrompt();
       return;
     }
 
@@ -1468,6 +1564,13 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
 
   performClockOut(): void {
     if (!this.currentShift) return;
+
+    if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
+      this.acquireGps();
+      this.toast.error('Valid device GPS location is required to verify site geofence before Clock-Out.');
+      return;
+    }
+
     this.isActionLoading = true;
 
     const lat = this.currentPosition?.coords.latitude;

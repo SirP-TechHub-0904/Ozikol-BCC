@@ -7906,6 +7906,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   isDressCodeVerified = true;
   isClockingInFromModal = false;
   hasDismissedCountdownModal = false;
+  requireBiometricClockIn = false;
+  requireFacialSnapshotClockIn = false;
   private shiftCountdownTimer: any = null;
 
   shifts: Shift[] = [];
@@ -8728,6 +8730,16 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
    */
   submitModalClockIn(): void {
     if (!this.activeCountdownShift) return;
+
+    // Respect organization security policy: route to full biometric/camera verification when required
+    if (this.requireBiometricClockIn || this.requireFacialSnapshotClockIn) {
+      const targetShiftId = this.activeCountdownShift.id;
+      this.showShiftCountdownModal = false;
+      this.toast.info('Biometric or live camera verification is required by your organization — redirecting to Duty Clock.');
+      this.router.navigate(['/attendance/workspace/clock'], { queryParams: { shiftId: targetShiftId } });
+      return;
+    }
+
     this.isClockingInFromModal = true;
 
     const shiftId = this.activeCountdownShift.id;
@@ -10078,6 +10090,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.estimatedTaxWithholdingPercent = res.data.estimatedTaxWithholdingPercent ?? 0.0;
           this.paydayFrequency = res.data.paydayFrequency || 'Weekly';
           this.paydaySpecificDay = res.data.paydaySpecificDay || 'Friday';
+          this.requireBiometricClockIn = !!res.data.requireBiometricClockIn;
+          this.requireFacialSnapshotClockIn = !!res.data.requireFacialSnapshotClockIn;
         }
       },
       error: () => { }

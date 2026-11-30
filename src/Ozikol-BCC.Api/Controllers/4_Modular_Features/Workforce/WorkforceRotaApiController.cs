@@ -4962,7 +4962,10 @@ namespace Ozikol_BCC.Api.Controllers
                 PaydayFrequency = policy?.PaydayFrequency ?? "Weekly",
                 PaydaySpecificDay = policy?.PaydaySpecificDay ?? "Friday",
                 ShiftCodeFormat = shiftCodeFormat,
-                ShiftCodePrefix = shiftCodePrefix
+                ShiftCodePrefix = shiftCodePrefix,
+                EnforceGeofenceClockInOut = policy?.EnforceGeofenceClockInOut ?? true,
+                RequireBiometricClockIn = policy?.RequireBiometricClockIn ?? false,
+                RequireFacialSnapshotClockIn = policy?.RequireFacialSnapshotClockIn ?? false
             };
 
             return Ok(ApiResponse<BcpWorkforcePolicySettingDto>.SuccessResponse(dto, "Workforce policies retrieved successfully."));
@@ -5046,6 +5049,10 @@ namespace Ozikol_BCC.Api.Controllers
                 ? request.PaydaySpecificDay.Trim()
                 : "Friday";
 
+            policy.EnforceGeofenceClockInOut = request.EnforceGeofenceClockInOut;
+            policy.RequireBiometricClockIn = request.RequireBiometricClockIn;
+            policy.RequireFacialSnapshotClockIn = request.RequireFacialSnapshotClockIn;
+
             policy.UpdatedUtc = DateTime.UtcNow;
 
             try
@@ -5060,6 +5067,9 @@ namespace Ozikol_BCC.Api.Controllers
                 _db.Entry(policy).Property(p => p.EstimatedTaxWithholdingPercent).IsModified = false;
                 _db.Entry(policy).Property(p => p.PaydayFrequency).IsModified = false;
                 _db.Entry(policy).Property(p => p.PaydaySpecificDay).IsModified = false;
+                _db.Entry(policy).Property(p => p.EnforceGeofenceClockInOut).IsModified = false;
+                _db.Entry(policy).Property(p => p.RequireBiometricClockIn).IsModified = false;
+                _db.Entry(policy).Property(p => p.RequireFacialSnapshotClockIn).IsModified = false;
                 await _db.SaveChangesAsync(ct);
             }
 
@@ -5097,7 +5107,10 @@ namespace Ozikol_BCC.Api.Controllers
                 PaydayFrequency = policy.PaydayFrequency,
                 PaydaySpecificDay = policy.PaydaySpecificDay,
                 ShiftCodeFormat = resolvedFormat,
-                ShiftCodePrefix = resolvedPrefix
+                ShiftCodePrefix = resolvedPrefix,
+                EnforceGeofenceClockInOut = policy.EnforceGeofenceClockInOut,
+                RequireBiometricClockIn = policy.RequireBiometricClockIn,
+                RequireFacialSnapshotClockIn = policy.RequireFacialSnapshotClockIn
             };
 
             return Ok(ApiResponse<BcpWorkforcePolicySettingDto>.SuccessResponse(dto, "Workforce operational policies updated successfully."));
@@ -7180,6 +7193,9 @@ namespace Ozikol_BCC.Api.Controllers
         public string PaydaySpecificDay { get; set; } = "Friday";
         public string ShiftCodeFormat { get; set; } = "Sequential";
         public string ShiftCodePrefix { get; set; } = "SHF";
+        public bool EnforceGeofenceClockInOut { get; set; } = true;
+        public bool RequireBiometricClockIn { get; set; } = false;
+        public bool RequireFacialSnapshotClockIn { get; set; } = false;
     }
 
     public class UpdateWorkforcePolicyRequest
@@ -7211,6 +7227,9 @@ namespace Ozikol_BCC.Api.Controllers
         public string? PaydaySpecificDay { get; set; }
         public string? ShiftCodeFormat { get; set; } = "Sequential";
         public string? ShiftCodePrefix { get; set; } = "SHF";
+        public bool EnforceGeofenceClockInOut { get; set; } = true;
+        public bool RequireBiometricClockIn { get; set; } = false;
+        public bool RequireFacialSnapshotClockIn { get; set; } = false;
     }
 
     public class ClientOrganizationDto
