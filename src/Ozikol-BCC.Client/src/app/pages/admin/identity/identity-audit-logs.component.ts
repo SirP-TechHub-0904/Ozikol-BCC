@@ -8,6 +8,7 @@ import { TranslationService } from '../../../core/services/translation.service';
 import { TranslatePipe } from '../../../core/pipes/translate.pipe';
 import { parseUserAgent, formatClientIpAddress } from '../../../core/utils/user-agent.util';
 import { getSavedPageSize, savePageSizePreference } from '../../../core/utils/pagination-storage.util';
+import { formatFriendlyAuditDetails } from '../../../core/utils/audit-log-formatter.util';
 
 /**
  * Interface representing a unified workspace-wide activity or authentication audit log entry.
@@ -234,7 +235,7 @@ export interface WorkspaceAuditLogItem {
                   </td>
                   <td>
                     <div class="log-desc-col">
-                      <span class="log-desc-text">{{ translationService.translateDynamic(log.description || log.actionType || log.status) }}</span>
+                      <span class="log-desc-text">{{ translationService.translateDynamic(formatLogDetails(log.description, log.actionType || log.status)) }}</span>
                       <span class="log-module-badge" *ngIf="log.module">{{ translationService.translateDynamic(log.module) }}</span>
                     </div>
                   </td>
@@ -1318,6 +1319,17 @@ export class IdentityAuditLogsComponent implements OnInit {
 
   formatBrowserDetails(device: string | undefined | null): string {
     return parseUserAgent(device).displayDetails;
+  }
+
+  /**
+   * Formats raw audit log details into clean, human-readable operational summaries.
+   *
+   * @param details Raw description string.
+   * @param fallback Action or status fallback.
+   * @returns Human-readable description text.
+   */
+  formatLogDetails(details?: string, fallback?: string): string {
+    return formatFriendlyAuditDetails(details, fallback);
   }
 
   formatIpAddress(ip: string | undefined | null): string {
