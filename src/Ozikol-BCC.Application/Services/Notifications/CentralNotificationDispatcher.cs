@@ -558,6 +558,20 @@ namespace Ozikol_BCC.Application.Services.Notifications
                 "[CentralNotificationDispatcher] Dispatching push notification for target {Target} (Recipients: {Count}). Title='{Title}', Body='{Body}', Severity={Severity}, TenantKey={TenantKey}",
                 payload.TargetType, recipientCount, cleanPushTitle, cleanPushBody, payload.Severity, payload.TenantKey);
 
+            // Only target profiles who have actively enabled and registered push notification subscriptions on their device
+            var pushTargetProfiles = payload.TargetType == NotificationDispatchTarget.BroadcastAll
+                ? targetProfiles
+                : targetProfiles.Where(p => p.IsPushEnabled).ToList();
+
+            // If no targeted profiles have push enabled, skip Push channel completely to avoid failed outbox clutter
+            if (payload.TargetType != NotificationDispatchTarget.BroadcastAll && pushTargetProfiles.Count == 0)
+            {
+                _logger.LogInformation(
+                    "[CentralNotificationDispatcher] Skipping Push dispatch for {Count} recipient(s): None have opted in to device push notifications.",
+                    targetProfiles.Count);
+                return;
+            }
+
             // Execute instant delivery via OneSignal REST API
             bool pushDelivered = false;
             string? pushError = null;
@@ -567,7 +581,7 @@ namespace Ozikol_BCC.Application.Services.Notifications
             {
                 var targetUserIds = payload.TargetType == NotificationDispatchTarget.BroadcastAll
                     ? null
-                    : targetProfiles.Select(p => p.Id).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
+                    : pushTargetProfiles.Select(p => p.Id).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
 
                 var dispatchResult = await _oneSignalDispatcher.SendPushNotificationAsync(
                     cleanPushTitle,
@@ -585,6 +599,17 @@ namespace Ozikol_BCC.Application.Services.Notifications
             else
             {
                 pushError = "OneSignal push dispatcher is not configured in service collection.";
+            }
+
+            // If OneSignal reports that the target user has no active subscribed players, suppress failed outbox noise
+            if (!pushDelivered && !string.IsNullOrWhiteSpace(pushError) &&
+                (pushError.Contains("not subscribed", StringComparison.OrdinalIgnoreCase) ||
+                 pushError.Contains("No active push subscriptions", StringComparison.OrdinalIgnoreCase)))
+            {
+                _logger.LogInformation(
+                    "[CentralNotificationDispatcher] Push delivery skipped: Recipient device is not subscribed in OneSignal ({Reason}). Suppressing failed outbox noise.",
+                    pushError);
+                return;
             }
 
             var provider = _oneSignalDispatcher != null ? BcpMessageProvider.OneSignal : BcpMessageProvider.Unconfigured;
@@ -617,7 +642,7 @@ namespace Ozikol_BCC.Application.Services.Notifications
             }
             else
             {
-                foreach (var profile in targetProfiles)
+                foreach (var profile in pushTargetProfiles)
                 {
                     _dbContext.BcpMessagePools.Add(new BcpMessagePool
                     {
