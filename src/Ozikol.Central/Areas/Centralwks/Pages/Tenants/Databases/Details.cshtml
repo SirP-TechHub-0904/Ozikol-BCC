@@ -118,6 +118,21 @@
     </div>
 </div>
 
+@if (TempData["Success"] != null)
+{
+    <div class="alert alert-success" style="padding: 12px 16px; margin-bottom: 20px; background: rgba(16, 185, 129, 0.1); border: 1px solid var(--admin-success); border-radius: var(--radius-md); color: var(--admin-success); display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 500;">
+        <span class="material-symbols-outlined" style="font-size: 20px;">check_circle</span>
+        <span>@TempData["Success"]</span>
+    </div>
+}
+@if (TempData["Error"] != null)
+{
+    <div class="alert alert-danger" style="padding: 12px 16px; margin-bottom: 20px; background: rgba(239, 68, 68, 0.1); border: 1px solid var(--admin-danger); border-radius: var(--radius-md); color: var(--admin-danger); display: flex; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 500;">
+        <span class="material-symbols-outlined" style="font-size: 20px;">error</span>
+        <span>@TempData["Error"]</span>
+    </div>
+}
+
 @* ── Storage & Diagnostic Metric Cards ── *@
 <div class="stat-grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); margin-bottom: 24px;">
     <div class="stat-card">
@@ -550,6 +565,184 @@
                 </div>
             </div>
         </div>
+    </div>
+</div>
+
+@* ── Database Snapshots & Point-in-Time Restore Vault ── *@
+<div class="admin-card" id="dbSnapshotsVault" style="margin-top: 24px; margin-bottom: 24px;">
+    <div class="admin-card-header" style="padding: 16px 20px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; border-bottom: 1px solid var(--admin-border);">
+        <div style="display: flex; align-items: center; gap: 10px;">
+            <div style="width: 36px; height: 36px; border-radius: 8px; background: rgba(0, 80, 229, 0.1); color: var(--admin-primary); display: flex; align-items: center; justify-content: center;">
+                <span class="material-symbols-outlined" style="font-size: 22px;">settings_backup_restore</span>
+            </div>
+            <div>
+                <div style="font-weight: 700; font-size: 15px; color: var(--admin-text);">
+                    Database Snapshots &amp; Point-in-Time Disaster Recovery Vault
+                </div>
+                <div style="font-size: 12px; color: var(--admin-text-muted); margin-top: 2px;">
+                    Historical snapshots for <code>@Model.Tenant.DatabaseName</code> with Cloudflare R2 vaulting and 1-click point-in-time disaster recovery restore.
+                </div>
+            </div>
+        </div>
+        <div style="display: flex; align-items: center; gap: 8px;">
+            <span class="badge badge-primary">
+                @Model.DatabaseBackups.Count Snapshot@(Model.DatabaseBackups.Count == 1 ? "" : "s") Recorded
+            </span>
+            <a href="/centralwks/backups?FilterTenantKey=@Model.Tenant.TenantKey" class="btn-admin btn-admin-secondary" style="font-size: 12.5px; padding: 6px 12px;">
+                <span class="material-symbols-outlined" style="font-size: 15px;">open_in_new</span>
+                Global Vault
+            </a>
+        </div>
+    </div>
+
+    <div class="admin-card-body" style="padding: 0; overflow-x: auto;">
+        @if (Model.DatabaseBackups.Count == 0)
+        {
+            <div style="text-align: center; padding: 36px 20px; color: var(--admin-text-muted);">
+                <span class="material-symbols-outlined" style="font-size: 40px; color: var(--admin-text-dim); display: block; margin-bottom: 8px;">folder_off</span>
+                <span style="font-size: 13.5px; font-weight: 600; display: block; margin-bottom: 4px;">No historical snapshots recorded yet for this database.</span>
+                <span style="font-size: 12px;">Automated daily backups run at 02:00 UTC, or manual snapshots can be triggered from the Global Vault.</span>
+            </div>
+        }
+        else
+        {
+            <table class="admin-table" style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                <thead>
+                    <tr style="background: var(--admin-bg-surface-elevated); border-bottom: 1px solid var(--admin-border); color: var(--admin-text-dim); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; text-align: left;">
+                        <th style="padding: 12px 18px;">Snapshot &amp; Checksum</th>
+                        <th style="padding: 12px 18px;">Trigger Type</th>
+                        <th style="padding: 12px 18px;">Compressed Size</th>
+                        <th style="padding: 12px 18px;">Vault Status</th>
+                        <th style="padding: 12px 18px;">Timestamp (UTC)</th>
+                        <th style="padding: 12px 18px; text-align: right;">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var snap in Model.DatabaseBackups)
+                    {
+                        var isCloudSynced = snap.Status == "SyncedToCloud";
+                        var isFailed = snap.Status == "Failed";
+                        <tr style="border-bottom: 1px solid var(--admin-border);">
+                            <td style="padding: 12px 18px;">
+                                <div style="font-weight: 600; color: var(--admin-text);">@snap.DatabaseName</div>
+                                <div style="font-size: 11px; color: var(--admin-text-muted); margin-top: 2px;">
+                                    <code style="background: var(--admin-bg-surface-elevated); padding: 1px 5px; border-radius: 4px; border: 1px solid var(--admin-border);">SHA256: @snap.ChecksumSha256[..Math.Min(12, snap.ChecksumSha256.Length)]...</code>
+                                </div>
+                            </td>
+                            <td style="padding: 12px 18px;">
+                                <span style="display: inline-block; padding: 3px 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+                                             @(snap.BackupType == "PrePurgeArchive" ? "background: #fef3c7; color: #92400e;" :
+                                               snap.BackupType == "PreRestoreSafety" ? "background: #f3e8ff; color: #6b21a8;" :
+                                               snap.BackupType == "ManualInstant" ? "background: #e0f2fe; color: #0369a1;" :
+                                               "background: rgba(0, 80, 229, 0.08); color: var(--admin-primary);")">
+                                    @snap.BackupType
+                                </span>
+                            </td>
+                            <td style="padding: 12px 18px; font-weight: 600; color: var(--admin-text);">
+                                @DetailsModel.FormatBytes(snap.CompressedSizeBytes)
+                            </td>
+                            <td style="padding: 12px 18px;">
+                                @if (isCloudSynced)
+                                {
+                                    <span style="display: inline-flex; align-items: center; gap: 4px; color: var(--admin-success); font-weight: 600; font-size: 12px;">
+                                        <span class="material-symbols-outlined" style="font-size: 15px;">cloud_done</span>
+                                        <span>R2 Vaulted</span>
+                                    </span>
+                                }
+                                else if (isFailed)
+                                {
+                                    <span style="display: inline-flex; align-items: center; gap: 4px; color: var(--admin-danger); font-weight: 600; font-size: 12px;">
+                                        <span class="material-symbols-outlined" style="font-size: 15px;">error</span>
+                                        <span>Failed</span>
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span style="display: inline-flex; align-items: center; gap: 4px; color: var(--admin-warning); font-weight: 600; font-size: 12px;">
+                                        <span class="material-symbols-outlined" style="font-size: 15px;">save</span>
+                                        <span>Local Disk</span>
+                                    </span>
+                                }
+                            </td>
+                            <td style="padding: 12px 18px; color: var(--admin-text-muted); font-size: 12px;">
+                                @snap.CreatedAtUtc.ToString("MMM dd, yyyy HH:mm:ss") UTC
+                            </td>
+                            <td style="padding: 12px 18px; text-align: right;">
+                                <div style="display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px;">
+                                    <a asp-page-handler="DownloadBackup" asp-route-backupId="@snap.Id" asp-route-tenantKey="@Model.Tenant.TenantKey" asp-route-id="@Model.Tenant.Id"
+                                       class="btn-admin btn-admin-secondary" style="padding: 5px 10px; font-size: 12px; text-decoration: none;">
+                                        <span class="material-symbols-outlined" style="font-size: 14px;">download</span>
+                                        Download
+                                    </a>
+                                    <button type="button" 
+                                            onclick="confirmDbRestore('@snap.Id', '@Model.Tenant.DatabaseName', '@snap.CreatedAtUtc.ToString("MMM dd, yyyy HH:mm:ss") UTC')"
+                                            class="btn-admin btn-admin-danger" style="padding: 5px 10px; font-size: 12px;">
+                                        <span class="material-symbols-outlined" style="font-size: 14px;">history</span>
+                                        Restore
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+</div>
+
+@* ── Point-in-Time Database Restore Confirmation Modal ── *@
+<div class="admin-modal-backdrop" id="dbRestoreConfirmModal" style="display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(4px); z-index: 1210; align-items: center; justify-content: center; padding: 20px;">
+    <div class="admin-modal-card" style="background: var(--admin-bg-surface); border: 1px solid var(--admin-border); border-radius: var(--radius-lg); width: 100%; max-width: 540px; box-shadow: var(--shadow-xl); overflow: hidden; max-height: 92vh; display: flex; flex-direction: column;">
+        <div class="admin-modal-header" style="padding: 16px 20px; border-bottom: 1px solid var(--admin-border); display: flex; align-items: center; justify-content: space-between; background: var(--admin-bg-surface-elevated);">
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <div style="width: 34px; height: 34px; border-radius: 8px; background: rgba(239, 68, 68, 0.12); color: var(--admin-danger); display: flex; align-items: center; justify-content: center;">
+                    <span class="material-symbols-outlined" style="font-size: 20px;">history</span>
+                </div>
+                <div>
+                    <h3 style="margin: 0; font-size: 15px; font-weight: 700; color: var(--admin-text);">Confirm Point-in-Time Restore</h3>
+                    <div style="font-size: 12px; color: var(--admin-text-muted);">Disaster recovery restoration for tenant database</div>
+                </div>
+            </div>
+            <button type="button" class="btn-admin-icon" onclick="closeDbRestoreModal();" aria-label="Close dialog" style="cursor: pointer;">
+                <span class="material-symbols-outlined" style="font-size: 18px;">close</span>
+            </button>
+        </div>
+
+        <form method="post" asp-page-handler="Restore" id="formDbRestore" style="display: flex; flex-direction: column; overflow: hidden; margin: 0;">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="backupId" id="dbRestoreBackupId" value="" />
+            <input type="hidden" name="tenantKey" value="@Model.Tenant.TenantKey" />
+            <input type="hidden" name="id" value="@Model.Tenant.Id" />
+
+            <div class="admin-modal-body" style="padding: 20px; overflow-y: auto; flex-grow: 1;">
+                <div style="padding: 14px 16px; background: rgba(239, 68, 68, 0.08); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 8px; margin-bottom: 16px;">
+                    <div style="display: flex; align-items: flex-start; gap: 10px;">
+                        <span class="material-symbols-outlined" style="color: var(--admin-danger); font-size: 20px; flex-shrink: 0; margin-top: 1px;">warning</span>
+                        <div style="font-size: 12.5px; color: var(--admin-text); line-height: 1.5;">
+                            <strong>HIGH IMPACT ACTION:</strong> You are about to restore the live database <code id="dbRestoreTargetName" style="font-weight: 700; color: var(--admin-danger);">@Model.Tenant.DatabaseName</code> from snapshot taken at <strong id="dbRestoreTimestampText">--</strong>.
+                        </div>
+                    </div>
+                </div>
+
+                <div style="padding: 12px 14px; background: rgba(0, 80, 229, 0.06); border: 1px solid rgba(0, 80, 229, 0.2); border-radius: 8px; font-size: 12.5px; color: var(--admin-text); line-height: 1.5; margin-bottom: 16px;">
+                    <strong>Automated Safety Guarantee:</strong> Before replacing any data, an automated safety backup (tagged <code>PreRestoreSafety</code>) will be generated and secured to disk, ensuring zero irreversible data loss.
+                </div>
+
+                <div style="font-size: 12.5px; color: var(--admin-text-muted);">
+                    Active user sessions and queries on this tenant will be momentarily terminated to release SQL locks during restore.
+                </div>
+            </div>
+
+            <div class="admin-modal-footer" style="padding: 14px 20px; border-top: 1px solid var(--admin-border); display: flex; justify-content: flex-end; gap: 10px; background: var(--admin-bg-surface-elevated);">
+                <button type="button" class="btn-admin btn-admin-secondary" onclick="closeDbRestoreModal();">
+                    Cancel
+                </button>
+                <button type="submit" id="btnSubmitDbRestore" class="btn-admin btn-admin-danger" style="display: flex; align-items: center; gap: 6px;">
+                    <span class="material-symbols-outlined" style="font-size: 16px;">history</span>
+                    Confirm &amp; Restore Database
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -1268,6 +1461,22 @@
                     mainBadge.innerHTML = `<span class="badge-dot" style="background-color: var(--admin-danger);"></span> Unreachable`;
                 }
             }
+        }
+
+        function confirmDbRestore(backupId, dbName, timestamp) {
+            const idInput = document.getElementById('dbRestoreBackupId');
+            const targetEl = document.getElementById('dbRestoreTargetName');
+            const timeEl = document.getElementById('dbRestoreTimestampText');
+            const modal = document.getElementById('dbRestoreConfirmModal');
+            if (idInput) idInput.value = backupId;
+            if (targetEl) targetEl.innerText = dbName;
+            if (timeEl) timeEl.innerText = timestamp;
+            if (modal) modal.style.display = 'flex';
+        }
+
+        function closeDbRestoreModal() {
+            const modal = document.getElementById('dbRestoreConfirmModal');
+            if (modal) modal.style.display = 'none';
         }
     </script>
 }
