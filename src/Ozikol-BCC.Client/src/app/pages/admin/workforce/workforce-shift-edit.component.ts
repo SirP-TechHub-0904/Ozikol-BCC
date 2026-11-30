@@ -3074,12 +3074,15 @@ export class WorkforceShiftEditComponent implements OnInit {
       next: (res: any) => {
         this.isSavingQuickSite = false;
         const saved = res?.data || res;
-        const newSite = {
+        const newSite: ClientSite = {
           id: saved?.id || (saved?.data && saved.data.id) || payload.siteCode,
           siteName: payload.siteName,
           siteCode: payload.siteCode,
           address: payload.address,
-          postalCode: payload.postalCode
+          postalCode: payload.postalCode,
+          city: '',
+          geofenceRadiusMeters: 200,
+          activeShiftsCount: 0
         };
         this.sites = [newSite, ...this.sites.filter((s: any) => s.id !== newSite.id)];
         this.selectedSiteId = newSite.id;

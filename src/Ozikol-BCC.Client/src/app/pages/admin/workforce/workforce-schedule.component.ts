@@ -20,6 +20,9 @@ interface CalendarDayMetrics {
   leaveCount: number;
   swapCount: number;
   doneCount: number;
+  missedCount: number;
+  completedCount: number;
+  upcomingCount: number;
   shifts: any[];
   leaves: any[];
   swaps: any[];
@@ -237,13 +240,13 @@ interface YearMonthGrid {
         </div>
 
         <div class="legend-group">
-          <span class="legend-title">Daily Metric Badges:</span>
-          <span class="metric-pill pill-blue">🟦 Shifts</span>
-          <span class="metric-pill pill-green">🟩 Active Now</span>
-          <span class="metric-pill pill-orange">🟧 Open</span>
-          <span class="metric-pill pill-purple">🟪 Excused / Leave</span>
-          <span class="metric-pill pill-yellow">🟨 Swap</span>
-          <span class="metric-pill pill-gray">⬜ Done</span>
+          <span class="legend-title">Shift Status Colors:</span>
+          <span class="metric-pill pill-blue">Upcoming (Blue)</span>
+          <span class="metric-pill pill-green">Completed (Green)</span>
+          <span class="metric-pill pill-rose">Missed / No Report (Rose)</span>
+          <span class="metric-pill pill-orange">Open (Amber)</span>
+          <span class="metric-pill pill-purple">Excused / Leave</span>
+          <span class="metric-pill pill-yellow">Swap</span>
         </div>
       </div>
 
@@ -290,6 +293,12 @@ interface YearMonthGrid {
                 <span class="metric-pill pill-blue" *ngIf="cell.shiftsCount > 0" title="Total scheduled shifts">
                   {{ cell.shiftsCount }} {{ cell.shiftsCount === 1 ? 'Shift' : 'Shifts' }}
                 </span>
+                <span class="metric-pill pill-green" *ngIf="cell.completedCount > 0" title="Completed shifts with report">
+                  {{ cell.completedCount }} Done
+                </span>
+                <span class="metric-pill pill-rose" *ngIf="cell.missedCount > 0" title="Missed shifts (ended without duty report)">
+                  {{ cell.missedCount }} Missed
+                </span>
                 <span class="metric-pill pill-green" *ngIf="cell.activeNowCount > 0" title="Staff currently clocked in on duty">
                   {{ cell.activeNowCount }} Active Now
                 </span>
@@ -302,9 +311,6 @@ interface YearMonthGrid {
                 <span class="metric-pill pill-yellow" *ngIf="cell.swapCount > 0" title="Pending shift swap requests">
                   {{ cell.swapCount }} {{ cell.swapCount === 1 ? 'Swap' : 'Swaps' }}
                 </span>
-                <span class="metric-pill pill-gray" *ngIf="cell.doneCount > 0" title="Completed shifts">
-                  {{ cell.doneCount }} Done
-                </span>
               </div>
 
               <!-- Compact Google-Calendar-Style Shift Preview Bars (Top 2) -->
@@ -312,14 +318,16 @@ interface YearMonthGrid {
                 <div
                   *ngFor="let s of cell.shifts.slice(0, 2)"
                   class="cell-event-chip"
+                  [class.chip-missed]="isShiftMissed(s)"
+                  [class.chip-done]="isShiftCompleted(s)"
+                  [class.chip-upcoming]="isShiftUpcoming(s)"
+                  [class.chip-active]="isShiftActive(s)"
                   [class.chip-open]="isOpenShift(s) && !hasShiftEnded(s)"
-                  [class.chip-done]="isShiftDone(s)"
-                  [class.chip-past]="hasShiftEnded(s) && !isShiftDone(s)"
                   [class.chip-archived]="s.assignedUserName === 'Archived Staff'"
                 >
                   <span class="ev-time">{{ s.startsAtUtc | date:'HH:mm' }}</span>
                   <span class="ev-title" [class.archived-ev]="s.assignedUserName === 'Archived Staff'">
-                    {{ s.siteName || s.postName }} &bull; {{ getAssignedCount(s) }}/{{ getRequiredCount(s) }} {{ getRequiredCount(s) > 1 ? 'staff' : (s.assignedUserName || 'Open') }}
+                    {{ s.siteName || s.postName }} &bull; {{ getAssignedCount(s) }}/{{ getRequiredCount(s) }} {{ getRequiredCount(s) > 1 ? 'staff' : (s.assignedUserName || (hasShiftEnded(s) ? 'Unfilled' : 'Open')) }}
                   </span>
                 </div>
                 <div class="more-events-link" *ngIf="cell.shifts.length > 2">
@@ -369,9 +377,11 @@ interface YearMonthGrid {
                 <div
                   *ngFor="let s of getShiftsStartingInHour(wd, hr)"
                   class="timeline-event-card"
-                  [class.ev-open]="isOpenShift(s)"
-                  [class.ev-done]="isShiftDone(s)"
-                  [class.ev-upcoming]="wd.isFuture && !isOpenShift(s)"
+                  [class.ev-missed]="isShiftMissed(s)"
+                  [class.ev-done]="isShiftCompleted(s)"
+                  [class.ev-upcoming]="isShiftUpcoming(s)"
+                  [class.ev-active]="isShiftActive(s)"
+                  [class.ev-open]="isOpenShift(s) && !hasShiftEnded(s)"
                 >
                   <div class="tev-time">{{ s.startsAtUtc | date:'HH:mm' }} – {{ s.endsAtUtc | date:'HH:mm' }}</div>
                   <div class="tev-venue">{{ s.siteName }} ({{ s.postName }})</div>
@@ -448,20 +458,23 @@ interface YearMonthGrid {
               <div
                 *ngFor="let s of getShiftsStartingInHour(selectedDayCell, hr)"
                 class="day-timeline-shift-block"
-                [class.ev-open]="isOpenShift(s)"
-                [class.ev-done]="isShiftDone(s)"
+                [class.ev-missed]="isShiftMissed(s)"
+                [class.ev-done]="isShiftCompleted(s)"
+                [class.ev-upcoming]="isShiftUpcoming(s)"
+                [class.ev-active]="isShiftActive(s)"
+                [class.ev-open]="isOpenShift(s) && !hasShiftEnded(s)"
               >
                 <div class="dts-main">
                   <strong>{{ s.startsAtUtc | date:'HH:mm' }} – {{ s.endsAtUtc | date:'HH:mm' }}</strong>
                   <span class="dts-site">{{ s.siteName }} &bull; {{ s.postName }}</span>
                   <span class="dts-staff" [class.archived-ev]="s.assignedUserName === 'Archived Staff'">
                     <span class="material-symbols-outlined">{{ getAssignedCount(s) === 0 ? 'person_search' : (getRequiredCount(s) > 1 ? 'group' : 'person') }}</span>
-                    <span>{{ s.assignedUserName || 'Open Shift' }} &bull; {{ getAssignedCount(s) }}/{{ getRequiredCount(s) }} staff</span>
+                    <span>{{ s.assignedUserName || (hasShiftEnded(s) ? 'Unfilled Shift' : 'Open Shift') }} &bull; {{ getAssignedCount(s) }}/{{ getRequiredCount(s) }} staff</span>
                   </span>
                 </div>
                 <div class="dts-actions">
-                  <a *ngIf="!isShiftDone(s)" [routerLink]="['/workforce/console/schedule/edit', s.id]" class="btn btn-outline btn-sm">Edit</a>
-                  <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" class="btn btn-outline btn-sm">Report</a>
+                  <a *ngIf="!hasShiftEnded(s)" [routerLink]="['/workforce/console/schedule/edit', s.id]" class="btn btn-outline btn-sm">Edit</a>
+                  <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" class="btn btn-outline btn-sm">{{ hasShiftEnded(s) ? 'Details' : 'Report' }}</a>
                 </div>
               </div>
             </div>
@@ -554,17 +567,30 @@ interface YearMonthGrid {
           </div>
         </div>
 
-        <!-- Inspector 4-Section Summary Strip -->
+        <!-- Inspector Summary Strip -->
         <div class="inspector-metrics-strip">
           <div class="insp-stat blue">
             <span class="material-symbols-outlined">event_note</span>
             <div>
               <strong>{{ selectedDayCell.shiftsCount }}</strong>
-              <span *ngIf="!selectedDayCell.isPast">Scheduled Shifts ({{ selectedDayCell.openCount }} Open, {{ selectedDayCell.doneCount }} Done)</span>
-              <span *ngIf="selectedDayCell.isPast">Scheduled Shifts ({{ selectedDayCell.doneCount }} Done{{ (selectedDayCell.shiftsCount - selectedDayCell.doneCount) > 0 ? ', ' + (selectedDayCell.shiftsCount - selectedDayCell.doneCount) + ' Past' : '' }})</span>
+              <span>Scheduled Shifts</span>
             </div>
           </div>
-          <div class="insp-stat green">
+          <div class="insp-stat green" *ngIf="selectedDayCell.completedCount > 0 || !selectedDayCell.isPast">
+            <span class="material-symbols-outlined">check_circle</span>
+            <div>
+              <strong>{{ selectedDayCell.completedCount }}</strong>
+              <span>Completed Shifts</span>
+            </div>
+          </div>
+          <div class="insp-stat rose" *ngIf="selectedDayCell.missedCount > 0">
+            <span class="material-symbols-outlined">report_problem</span>
+            <div>
+              <strong>{{ selectedDayCell.missedCount }}</strong>
+              <span>Missed (No Report)</span>
+            </div>
+          </div>
+          <div class="insp-stat green" *ngIf="selectedDayCell.activeNowCount > 0">
             <span class="material-symbols-outlined">sensors</span>
             <div>
               <strong>{{ selectedDayCell.activeNowCount }}</strong>
@@ -606,10 +632,11 @@ interface YearMonthGrid {
               <div
                 *ngFor="let s of selectedDayCell.shifts; let i = index"
                 class="day-shift-card"
-                [class.card-upcoming]="selectedDayCell.isFuture && !isOpenShift(s)"
+                [class.card-missed]="isShiftMissed(s)"
+                [class.card-done]="isShiftCompleted(s)"
+                [class.card-upcoming]="isShiftUpcoming(s)"
+                [class.card-active]="isShiftActive(s)"
                 [class.card-open]="isOpenShift(s) && !hasShiftEnded(s)"
-                [class.card-done]="isShiftDone(s)"
-                [class.card-past]="hasShiftEnded(s) && !isShiftDone(s)"
               >
                 <div class="dsc-top">
                   <span class="sn-badge">#{{ i + 1 }} &bull; {{ s.shiftCode }}</span>
@@ -638,7 +665,7 @@ interface YearMonthGrid {
                   <div class="dsc-staff-info">
                     <div class="staff-primary-line">
                       <strong *ngIf="getAssignedCount(s) === 0">
-                        {{ hasShiftEnded(s) ? 'Unassigned Past Shift' : 'Open Shift &bull; ' + getRequiredCount(s) + ' Personnel Required' }}
+                        {{ hasShiftEnded(s) ? 'Unfilled \u2022 Expired' : 'Open Shift &bull; ' + getRequiredCount(s) + ' Personnel Required' }}
                       </strong>
                       <strong *ngIf="getAssignedCount(s) > 0">
                         {{ s.assignedUserName || (getAssignedCount(s) + ' Staff Assigned') }}
@@ -684,7 +711,13 @@ interface YearMonthGrid {
                   </tr>
                 </thead>
                 <tbody>
-                  <tr *ngFor="let s of selectedDayCell.shifts; let i = index">
+                  <tr
+                    *ngFor="let s of selectedDayCell.shifts; let i = index"
+                    [class.row-missed]="isShiftMissed(s)"
+                    [class.row-completed]="isShiftCompleted(s)"
+                    [class.row-upcoming]="isShiftUpcoming(s)"
+                    [class.row-active]="isShiftActive(s)"
+                  >
                     <td><span class="sn-badge">{{ i + 1 }}</span></td>
                     <td><strong>{{ s.shiftCode }}</strong></td>
                     <td>{{ s.startsAtUtc | date:'HH:mm' }} – {{ s.endsAtUtc | date:'HH:mm' }} ({{ s.plannedDurationHours || 8 }}h)</td>
@@ -702,7 +735,8 @@ interface YearMonthGrid {
                           <span>{{ getAssignedCount(s) }}/{{ getRequiredCount(s) }}</span>
                         </span>
                         <div class="staff-cell-info">
-                          <strong *ngIf="getAssignedCount(s) === 0" class="text-amber">Open ({{ getRequiredCount(s) }} required)</strong>
+                          <strong *ngIf="getAssignedCount(s) === 0 && !hasShiftEnded(s)" class="text-amber">Open ({{ getRequiredCount(s) }} required)</strong>
+                          <strong *ngIf="getAssignedCount(s) === 0 && hasShiftEnded(s)" style="color: #64748b;">Unfilled &bull; Expired</strong>
                           <strong *ngIf="getAssignedCount(s) > 0">{{ s.assignedUserName || (getAssignedCount(s) + ' assigned') }}</strong>
                           <span *ngIf="getRequiredCount(s) > 1 && getOpenSlots(s) > 0 && getAssignedCount(s) > 0" class="open-slots-hint">
                             {{ getOpenSlots(s) }} open slot{{ getOpenSlots(s) > 1 ? 's' : '' }}
@@ -1054,6 +1088,7 @@ interface YearMonthGrid {
     }
     .pill-blue { background: #dbeafe; color: #1e40af; border: 1px solid #93c5fd; }
     .pill-green { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .pill-rose { background: #ffe4e6; color: #be123c; border: 1px solid #fecdd3; }
     .pill-orange { background: #ffedd5; color: #9a3412; border: 1px solid #fdba74; }
     .pill-purple { background: #f3e8ff; color: #6b21a8; border: 1px solid #d8b4fe; }
     .pill-yellow { background: #fef9c3; color: #854d0e; border: 1px solid #fde047; }
@@ -1197,8 +1232,11 @@ interface YearMonthGrid {
       white-space: nowrap;
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
     }
-    .cell-event-chip.chip-open { border-left-color: #d97706; background: #fffbeb; color: #92400e; }
+    .cell-event-chip.chip-upcoming { border-left-color: #0050e5; background: #eff6ff; color: #1e40af; }
+    .cell-event-chip.chip-active { border-left-color: #0050e5; background: #eff6ff; color: #0050e5; }
     .cell-event-chip.chip-done { border-left-color: #10b981; background: #ecfdf5; color: #047857; opacity: 0.95; }
+    .cell-event-chip.chip-missed { border-left-color: #f43f5e; background: #fff1f2; color: #be123c; font-weight: 700; }
+    .cell-event-chip.chip-open { border-left-color: #d97706; background: #fffbeb; color: #92400e; }
     .cell-event-chip.chip-past { border-left-color: #94a3b8; background: #f8fafc; color: #64748b; }
     .cell-event-chip.chip-archived { border-left-color: #94a3b8; background: #f8fafc; color: #64748b; }
     .ev-time { font-weight: 800; color: #0050e5; flex-shrink: 0; }
@@ -1263,14 +1301,18 @@ interface YearMonthGrid {
     .timeline-event-card {
       padding: 5px 7px;
       border-radius: 6px;
-      background: #eff6ff;
+      background: #ffffff;
+      border: 1px solid #bfdbfe;
       border-left: 3px solid #0050e5;
       color: #0f172a;
       font-size: 11px;
       margin-bottom: 4px;
     }
-    .timeline-event-card.ev-upcoming { background: #dcfce7; border-left-color: #16a34a; color: #064e3b; }
-    .timeline-event-card.ev-open { background: #fffbeb; border-left-color: #d97706; color: #92400e; }
+    .timeline-event-card.ev-upcoming { background: #ffffff; border-color: #bfdbfe; border-left-color: #0050e5; color: #1e40af; }
+    .timeline-event-card.ev-active { background: #eff6ff; border-color: #bfdbfe; border-left-color: #0050e5; color: #0050e5; }
+    .timeline-event-card.ev-done { background: #f0fdf4; border-color: #bbf7d0; border-left-color: #10b981; color: #064e3b; }
+    .timeline-event-card.ev-missed { background: #fff1f2; border-color: #fecdd3; border-left-color: #f43f5e; color: #9f1239; font-weight: 700; }
+    .timeline-event-card.ev-open { background: #fffbeb; border-color: #fde68a; border-left-color: #d97706; color: #92400e; }
     .tev-time { font-weight: 800; }
     .tev-venue { font-weight: 700; }
     .tev-staff { font-size: 10px; opacity: 0.9; }
@@ -1329,10 +1371,15 @@ interface YearMonthGrid {
       gap: 12px;
       padding: 10px 14px;
       border-radius: 8px;
-      background: #eff6ff;
+      background: #ffffff;
+      border: 1px solid #bfdbfe;
       border-left: 4px solid #0050e5;
     }
-    .day-timeline-shift-block.ev-open { background: #fffbeb; border-left-color: #d97706; }
+    .day-timeline-shift-block.ev-upcoming { background: #ffffff; border-color: #bfdbfe; border-left-color: #0050e5; }
+    .day-timeline-shift-block.ev-active { background: #eff6ff; border-color: #bfdbfe; border-left-color: #0050e5; }
+    .day-timeline-shift-block.ev-done { background: #f0fdf4; border-color: #bbf7d0; border-left-color: #10b981; }
+    .day-timeline-shift-block.ev-missed { background: #fff1f2; border-color: #fecdd3; border-left-color: #f43f5e; }
+    .day-timeline-shift-block.ev-open { background: #fffbeb; border-color: #fde68a; border-left-color: #d97706; }
     .dts-main { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; font-size: 13px; color: #0f172a; }
     .dts-site { font-weight: 700; color: #0050e5; }
     .dts-staff { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
@@ -1451,8 +1498,11 @@ interface YearMonthGrid {
     .insp-stat .material-symbols-outlined { font-size: 22px; }
     .insp-stat.blue .material-symbols-outlined { color: #0050e5; }
     .insp-stat.green .material-symbols-outlined { color: #16a34a; }
+    .insp-stat.rose .material-symbols-outlined { color: #f43f5e; }
     .insp-stat.purple .material-symbols-outlined { color: #7c3aed; }
     .insp-stat.amber .material-symbols-outlined { color: #d97706; }
+    .insp-stat.rose { background: #fff1f2; border-color: #fecdd3; }
+    .insp-stat.rose strong { color: #be123c; }
     .insp-stat strong { display: block; font-size: 16px; font-weight: 800; color: #0f172a; }
     .insp-stat span { font-size: 11.5px; color: #64748b; font-weight: 600; }
 
@@ -1496,14 +1546,32 @@ interface YearMonthGrid {
       display: flex;
       flex-direction: column;
       gap: 6px;
+      transition: all 0.15s ease;
     }
     .day-shift-card.card-upcoming {
-      background: linear-gradient(180deg, #f0fdf4 0%, #dcfce7 100%);
-      border-color: #86efac;
+      background: #ffffff;
+      border-color: #bfdbfe;
+      border-left: 5px solid #0050e5;
+    }
+    .day-shift-card.card-active {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+      border-left: 5px solid #0050e5;
+    }
+    .day-shift-card.card-done {
+      background: #f0fdf4;
+      border-color: #bbf7d0;
+      border-left: 5px solid #10b981;
+    }
+    .day-shift-card.card-missed {
+      background: #fff1f2;
+      border-color: #fecdd3;
+      border-left: 5px solid #f43f5e;
     }
     .day-shift-card.card-open {
       background: #fffbeb;
       border-color: #fde68a;
+      border-left: 5px solid #f59e0b;
     }
     .day-shift-card.card-past {
       background: #f8fafc;
@@ -1568,13 +1636,26 @@ interface YearMonthGrid {
     .table-responsive { width: 100%; overflow-x: auto; }
     .bcp-table { width: 100%; border-collapse: collapse; text-align: left; }
     .bcp-table th { background: #f8fafc; padding: 10px 14px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #475569; border-bottom: 1px solid #e2e8f0; }
-    .bcp-table td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; font-size: 12.5px; color: #1e293b; vertical-align: middle; }
+    .bcp-table td { padding: 12px 14px; border-bottom: 1px solid #f1f5f9; font-size: 12.5px; color: #1e293b; vertical-align: middle; transition: background 0.15s ease; }
+    .bcp-table tr.row-upcoming td { background: #ffffff; }
+    .bcp-table tr.row-upcoming td:first-child { border-left: 4px solid #0050e5; }
+    .bcp-table tr.row-upcoming:hover td { background: #f8fafc; }
+    .bcp-table tr.row-active td { background: #eff6ff !important; border-top: 1px solid #dbeafe; border-bottom: 1px solid #dbeafe; }
+    .bcp-table tr.row-active td:first-child { border-left: 4px solid #0050e5; }
+    .bcp-table tr.row-active:hover td { background: #dbeafe !important; }
+    .bcp-table tr.row-completed td { background: #f0fdf4 !important; border-top: 1px solid #dcfce7; border-bottom: 1px solid #dcfce7; }
+    .bcp-table tr.row-completed td:first-child { border-left: 4px solid #10b981; }
+    .bcp-table tr.row-completed:hover td { background: #dcfce7 !important; }
+    .bcp-table tr.row-missed td { background: #fff1f2 !important; border-top: 1px solid #ffe4e6; border-bottom: 1px solid #ffe4e6; }
+    .bcp-table tr.row-missed td:first-child { border-left: 4px solid #f43f5e; }
+    .bcp-table tr.row-missed:hover td { background: #ffe4e6 !important; }
     .sn-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 22px; padding: 0 6px; border-radius: 6px; background: #e2e8f0; color: #334155; font-size: 11px; font-weight: 800; font-family: monospace; }
     .status-pill { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
     .status-open { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
     .status-scheduled { background: #eff6ff; color: #0050e5; border: 1px solid #bfdbfe; }
-    .status-active { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+    .status-active { background: #eff6ff; color: #0050e5; border: 1px solid #bfdbfe; }
     .status-completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-weight: 700; }
+    .status-missed { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; font-weight: 700; }
     .text-right { text-align: right; }
     .text-blue { color: #0050e5; }
 
@@ -1990,6 +2071,9 @@ export class WorkforceScheduleComponent implements OnInit {
 
     const openCount = isPast ? 0 : dayShifts.filter(s => this.isOpenShift(s) && !this.hasShiftEnded(s)).length;
     const doneCount = dayShifts.filter(s => this.isShiftDone(s)).length;
+    const missedCount = dayShifts.filter(s => this.isShiftMissed(s)).length;
+    const completedCount = dayShifts.filter(s => this.isShiftCompleted(s)).length;
+    const upcomingCount = dayShifts.filter(s => this.isShiftUpcoming(s)).length;
 
     return {
       date,
@@ -2005,6 +2089,9 @@ export class WorkforceScheduleComponent implements OnInit {
       leaveCount: dayLeaves.length,
       swapCount: daySwaps.length,
       doneCount,
+      missedCount,
+      completedCount,
+      upcomingCount,
       shifts: dayShifts,
       leaves: dayLeaves,
       swaps: daySwaps
@@ -2067,23 +2154,48 @@ export class WorkforceScheduleComponent implements OnInit {
     return false;
   }
 
+  isShiftActive(shift: any): boolean {
+    const st = (shift?.status || '').toLowerCase();
+    return (shift?.isClockedIn && !shift?.isClockedOut) || st === 'inprogress' || st === 'active';
+  }
+
+  isShiftCompleted(shift: any): boolean {
+    if (this.isShiftDone(shift)) return true;
+    if (this.hasShiftEnded(shift) && (!!shift?.reportContent || !!shift?.reportSubmissionUtc || !!shift?.isClockedOut)) {
+      return true;
+    }
+    return false;
+  }
+
+  isShiftMissed(shift: any): boolean {
+    // Missed = Shift ended, no duty report submitted and not marked completed
+    if (!this.hasShiftEnded(shift)) return false;
+    if (this.isShiftDone(shift)) return false;
+    if (shift?.reportContent || shift?.reportSubmissionUtc) return false;
+    return true;
+  }
+
+  isShiftUpcoming(shift: any): boolean {
+    return !this.hasShiftEnded(shift) && !this.isShiftActive(shift);
+  }
+
   getDisplayStatus(shift: any): string {
-    if (this.isShiftDone(shift)) return 'Completed';
     const st = (shift?.status || '').toLowerCase();
     if (st === 'cancelled') return 'Cancelled';
-    if (this.hasShiftEnded(shift)) return 'Ended / Past';
-    if (st === 'inprogress' || st === 'active') return 'Active Now';
+    if (this.isShiftActive(shift)) return 'Active Now';
+    if (this.isShiftCompleted(shift)) return 'Completed';
+    if (this.isShiftMissed(shift)) return 'Missed / No Report';
     if (this.isOpenShift(shift)) return 'Open Shift';
     if (st === 'confirmed') return 'Confirmed';
-    return shift?.status || 'Scheduled';
+    return shift?.status || 'Upcoming';
   }
 
   getStatusClass(shift: any): string {
-    if (this.isShiftDone(shift)) return 'status-completed';
     const st = (shift?.status || '').toLowerCase();
     if (st === 'cancelled') return 'status-cancelled';
-    if (this.hasShiftEnded(shift)) return 'status-completed';
-    if (st === 'inprogress' || st === 'active') return 'status-active';
+    if (this.isShiftActive(shift)) return 'status-active';
+    if (this.isShiftCompleted(shift)) return 'status-completed';
+    if (this.isShiftMissed(shift)) return 'status-missed';
     if (this.isOpenShift(shift)) return 'status-open';
     return 'status-scheduled';
   }

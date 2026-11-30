@@ -181,11 +181,12 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
 
             <select class="filter-select" [(ngModel)]="statusFilter" (change)="currentPage = 1">
               <option value="">All Statuses</option>
-              <option value="Open">Open</option>
-              <option value="Scheduled">Scheduled</option>
+              <option value="Upcoming">Upcoming</option>
+              <option value="Completed">Completed</option>
+              <option value="Missed">Missed (No Report)</option>
+              <option value="Open">Open Shifts</option>
               <option value="Confirmed">Confirmed</option>
               <option value="InProgress">On Duty (In Progress)</option>
-              <option value="Completed">Completed</option>
               <option value="Cancelled">Cancelled</option>
             </select>
 
@@ -217,6 +218,11 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
           <div class="header-title">
             <span class="material-symbols-outlined text-blue">table_rows</span>
             <h3>Shift Schedule Directory ({{ filteredShifts.length }})</h3>
+          </div>
+          <div class="table-legend-pills">
+            <span class="legend-pill pill-upcoming"><span class="dot dot-upcoming"></span>Upcoming</span>
+            <span class="legend-pill pill-completed"><span class="dot dot-completed"></span>Completed</span>
+            <span class="legend-pill pill-missed"><span class="dot dot-missed"></span>Missed (No Report)</span>
           </div>
         </div>
 
@@ -262,7 +268,13 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let shift of paginatedShifts; let i = index" [class.row-completed]="isShiftDone(shift)">
+              <tr
+                *ngFor="let shift of paginatedShifts; let i = index"
+                [class.row-missed]="isShiftMissed(shift)"
+                [class.row-completed]="isShiftCompleted(shift)"
+                [class.row-upcoming]="isShiftUpcoming(shift)"
+                [class.row-active]="isShiftActive(shift)"
+              >
                 <td>
                   <span class="sn-badge">{{ getSerialNumber(i) }}</span>
                 </td>
@@ -328,21 +340,31 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
                     </div>
 
                     <div *ngIf="getAssignedCount(shift) === 0" class="open-shift-cell">
-                      <span class="open-shift-badge">
-                        <span class="material-symbols-outlined">{{ getRequiredCount(shift) > 1 ? 'group_add' : 'person_add' }}</span>
-                        <span>Open &bull; {{ getRequiredCount(shift) }} Required</span>
-                      </span>
-                      <button
-                        *ngIf="!hasShiftEnded(shift)"
-                        type="button"
-                        class="btn-broadcast-mini"
-                        (click)="broadcastShift(shift)"
-                        [disabled]="broadcastingId === shift.id"
-                        title="Broadcast push/email notification to available staff"
-                      >
-                        <span class="material-symbols-outlined">campaign</span>
-                        <span>{{ broadcastingId === shift.id ? 'Sending...' : 'Notify Staff' }}</span>
-                      </button>
+                      <!-- Active Open Shift (Future/Current) -->
+                      <ng-container *ngIf="!hasShiftEnded(shift)">
+                        <span class="open-shift-badge">
+                          <span class="material-symbols-outlined">{{ getRequiredCount(shift) > 1 ? 'group_add' : 'person_add' }}</span>
+                          <span>Open &bull; {{ getRequiredCount(shift) }} Required</span>
+                        </span>
+                        <button
+                          type="button"
+                          class="btn-broadcast-mini"
+                          (click)="broadcastShift(shift)"
+                          [disabled]="broadcastingId === shift.id"
+                          title="Broadcast push/email notification to available staff"
+                        >
+                          <span class="material-symbols-outlined">campaign</span>
+                          <span>{{ broadcastingId === shift.id ? 'Sending...' : 'Notify Staff' }}</span>
+                        </button>
+                      </ng-container>
+
+                      <!-- Expired Past Unassigned Shift -->
+                      <ng-container *ngIf="hasShiftEnded(shift)">
+                        <span class="unfilled-expired-badge" title="This shift has passed without assigned staff">
+                          <span class="material-symbols-outlined">person_off</span>
+                          <span>Unfilled &bull; Expired</span>
+                        </span>
+                      </ng-container>
                     </div>
                   </div>
                 </td>
@@ -935,6 +957,15 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
     .table-card-header { padding: 16px 20px; border-bottom: 1px solid #f1f5f9; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
     .header-title { display: flex; align-items: center; gap: 10px; }
     .header-title h3 { margin: 0; font-size: 15px; font-weight: 700; color: #0f172a; }
+    .table-legend-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .legend-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .legend-pill.pill-upcoming { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+    .legend-pill.pill-completed { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
+    .legend-pill.pill-missed { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
+    .legend-pill .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    .legend-pill .dot.dot-upcoming { background: #0050e5; }
+    .legend-pill .dot.dot-completed { background: #10b981; }
+    .legend-pill .dot.dot-missed { background: #f43f5e; }
     .card-sub-note { margin: 2px 0 0 0; font-size: 12px; color: #64748b; }
     .text-blue { color: #0050e5; }
     .text-red { color: #dc2626; }
@@ -943,9 +974,25 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
     .table-responsive { width: 100%; overflow-x: auto; }
     .bcp-table { width: 100%; border-collapse: collapse; text-align: left; }
     .bcp-table th { background: #f8fafc; padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #475569; letter-spacing: 0.04em; border-bottom: 1px solid #e2e8f0; }
-    .bcp-table td { padding: 14px 16px; border-bottom: 1px solid #f1f5f9; font-size: 13px; color: #1e293b; vertical-align: middle; }
+    .bcp-table td { padding: 14px 16px; border-bottom: 1px solid #f1f5f9; font-size: 13px; color: #1e293b; vertical-align: middle; transition: background 0.15s ease; }
     .bcp-table tr:hover td { background: #fafbfc; }
-    .bcp-table tr.row-completed td { opacity: 0.88; background: #f8fafc; }
+
+    /* Background Color Separation (Upcoming, Completed, Missed) */
+    .bcp-table tr.row-upcoming td { background: #ffffff; }
+    .bcp-table tr.row-upcoming td:first-child { border-left: 4px solid #0050e5; }
+    .bcp-table tr.row-upcoming:hover td { background: #f8fafc; }
+
+    .bcp-table tr.row-completed td { background: #f0fdf4 !important; border-top: 1px solid #dcfce7; border-bottom: 1px solid #dcfce7; }
+    .bcp-table tr.row-completed td:first-child { border-left: 4px solid #10b981; }
+    .bcp-table tr.row-completed:hover td { background: #dcfce7 !important; }
+
+    .bcp-table tr.row-missed td { background: #fff1f2 !important; border-top: 1px solid #ffe4e6; border-bottom: 1px solid #ffe4e6; }
+    .bcp-table tr.row-missed td:first-child { border-left: 4px solid #f43f5e; }
+    .bcp-table tr.row-missed:hover td { background: #ffe4e6 !important; }
+
+    .bcp-table tr.row-active td { background: #eff6ff !important; border-top: 1px solid #dbeafe; border-bottom: 1px solid #dbeafe; }
+    .bcp-table tr.row-active td:first-child { border-left: 4px solid #0050e5; }
+    .bcp-table tr.row-active:hover td { background: #dbeafe !important; }
 
     .code-cell { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
     .shift-code-badge { font-family: monospace; font-weight: 700; font-size: 12px; background: #f1f5f9; color: #0f172a; padding: 3px 8px; border-radius: 6px; border: 1px solid #e2e8f0; }
@@ -995,6 +1042,8 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
     .open-shift-cell { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
     .open-shift-badge { display: inline-flex; align-items: center; gap: 5px; background: #fffbeb; color: #b45309; border: 1px solid #fde68a; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
     .open-shift-badge .material-symbols-outlined { font-size: 15px; }
+    .unfilled-expired-badge { display: inline-flex; align-items: center; gap: 5px; background: #f1f5f9; color: #64748b; border: 1px solid #cbd5e1; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+    .unfilled-expired-badge .material-symbols-outlined { font-size: 15px; color: #94a3b8; }
     .btn-broadcast-mini { display: inline-flex; align-items: center; gap: 4px; background: #eff6ff; color: #0050e5; border: 1px solid #bfdbfe; border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
     .btn-broadcast-mini:hover { background: #dbeafe; }
     .btn-broadcast-mini .material-symbols-outlined { font-size: 14px; }
@@ -1012,6 +1061,7 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
     .status-accepted { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
     .status-active { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
     .status-completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; font-weight: 700; }
+    .status-missed { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; font-weight: 700; }
     .status-cancelled { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
 
     .actions-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
@@ -1350,11 +1400,15 @@ export class WorkforceShiftManagerComponent implements OnInit {
   }
 
   get openShiftsCount(): number {
-    return this.shifts.filter(s => this.isOpenShift(s)).length;
+    return this.shifts.filter(s => this.isOpenShift(s) && !this.hasShiftEnded(s)).length;
   }
 
   get completedShiftsCount(): number {
-    return this.shifts.filter(s => this.isShiftDone(s)).length;
+    return this.shifts.filter(s => this.isShiftCompleted(s)).length;
+  }
+
+  get missedShiftsCount(): number {
+    return this.shifts.filter(s => this.isShiftMissed(s)).length;
   }
 
   get pendingSwapsCount(): number {
@@ -1457,10 +1511,19 @@ export class WorkforceShiftManagerComponent implements OnInit {
         if (shiftDate !== this.dateFilter) return false;
       }
       if (this.statusFilter) {
-        const disp = this.getDisplayStatus(s).toLowerCase();
-        if (this.statusFilter === 'Open' && !this.isOpenShift(s)) return false;
-        else if (this.statusFilter !== 'Open' && !disp.includes(this.statusFilter.toLowerCase()) && (s.status || '').toLowerCase() !== this.statusFilter.toLowerCase()) {
-          return false;
+        if (this.statusFilter === 'Upcoming') {
+          if (!this.isShiftUpcoming(s)) return false;
+        } else if (this.statusFilter === 'Completed') {
+          if (!this.isShiftCompleted(s)) return false;
+        } else if (this.statusFilter === 'Missed') {
+          if (!this.isShiftMissed(s)) return false;
+        } else if (this.statusFilter === 'Open') {
+          if (!this.isOpenShift(s) || this.hasShiftEnded(s)) return false;
+        } else {
+          const disp = this.getDisplayStatus(s).toLowerCase();
+          if (!disp.includes(this.statusFilter.toLowerCase()) && (s.status || '').toLowerCase() !== this.statusFilter.toLowerCase()) {
+            return false;
+          }
         }
       }
       if (!q) return true;
@@ -1539,12 +1602,37 @@ export class WorkforceShiftManagerComponent implements OnInit {
     return false;
   }
 
+  isShiftActive(shift: any): boolean {
+    const st = (shift?.status || '').toLowerCase();
+    return (shift?.isClockedIn && !shift?.isClockedOut) || st === 'inprogress' || st === 'active';
+  }
+
+  isShiftCompleted(shift: any): boolean {
+    if (this.isShiftDone(shift)) return true;
+    if (this.hasShiftEnded(shift) && (!!shift?.reportContent || !!shift?.reportSubmissionUtc || !!shift?.isClockedOut)) {
+      return true;
+    }
+    return false;
+  }
+
+  isShiftMissed(shift: any): boolean {
+    // A shift is missed when its scheduled time has passed, but it was not completed and nobody submitted a duty report
+    if (!this.hasShiftEnded(shift)) return false;
+    if (this.isShiftDone(shift)) return false;
+    if (shift?.reportContent || shift?.reportSubmissionUtc) return false;
+    return true;
+  }
+
+  isShiftUpcoming(shift: any): boolean {
+    return !this.hasShiftEnded(shift) && !this.isShiftActive(shift);
+  }
+
   getDisplayStatus(shift: any): string {
     const st = (shift?.status || '').toLowerCase();
     if (st === 'cancelled') return 'Cancelled';
-    if (this.isShiftDone(shift)) return 'Completed';
-    if (this.hasShiftEnded(shift)) return 'Ended / Past';
-    if (st === 'inprogress' || st === 'active') return 'On Duty';
+    if (this.isShiftActive(shift)) return 'On Duty';
+    if (this.isShiftCompleted(shift)) return 'Completed';
+    if (this.isShiftMissed(shift)) return 'Missed / No Report';
     if (st === 'claimpending' || st === 'pendingclaim') return 'Claim Pending';
     if (this.isOpenShift(shift)) return 'Open Shift';
     if (shift?.isConfirmedByGuard || st === 'confirmed') return 'Accepted';
@@ -1553,10 +1641,11 @@ export class WorkforceShiftManagerComponent implements OnInit {
   }
 
   getStatusClass(shift: any): string {
-    if (this.isShiftDone(shift)) return 'status-completed';
     const st = (shift?.status || '').toLowerCase();
     if (st === 'cancelled') return 'status-cancelled';
-    if (st === 'inprogress' || st === 'active') return 'status-active';
+    if (this.isShiftActive(shift)) return 'status-active';
+    if (this.isShiftCompleted(shift)) return 'status-completed';
+    if (this.isShiftMissed(shift)) return 'status-missed';
     if (st === 'claimpending' || st === 'pendingclaim') return 'status-claim-pending';
     if (this.isOpenShift(shift)) return 'status-open';
     if (shift?.isConfirmedByGuard || st === 'confirmed') return 'status-accepted';
