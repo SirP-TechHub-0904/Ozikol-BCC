@@ -5,6 +5,7 @@ import { catchError, tap } from 'rxjs/operators';
 import { Router } from '@angular/router';
 import { TenantStateService } from '../services/tenant-state.service';
 import { WebsiteSyncService } from '../services/website-sync.service';
+import { clearUserSessionStorage } from '../utils/user-role.utils';
 
 @Injectable()
 export class AuthInterceptor implements HttpInterceptor {
@@ -161,9 +162,7 @@ export class AuthInterceptor implements HttpInterceptor {
         // 401 Unauthorized — token missing, invalid, or signature rotated on server
         if (error.status === 401) {
           console.warn(`[AuthInterceptor] 401 Unauthorized for:`, request.url);
-          localStorage.removeItem('access_token');
-          localStorage.removeItem('user_roles');
-          localStorage.removeItem('user_profile');
+          clearUserSessionStorage();
           if (!isPublic) {
             const currentUrl = this.router.url || '';
             const isPublicRoute = this.isPublicClientRoute(currentUrl);
@@ -178,9 +177,7 @@ export class AuthInterceptor implements HttpInterceptor {
         else if (error.status === 403) {
           if (error.error?.errorCode === 'CrossTenantAccessDenied') {
             console.warn(`[AuthInterceptor] 403 CrossTenantAccessDenied — clearing mismatched tenant session:`, request.url);
-            localStorage.removeItem('access_token');
-            localStorage.removeItem('user_roles');
-            localStorage.removeItem('user_profile');
+            clearUserSessionStorage();
             const currentUrl = this.router.url || '';
             if (!currentUrl.startsWith('/auth')) {
               this.router.navigate(['/auth/login']);

@@ -99,11 +99,13 @@
         <!-- Card 4: Retention & Inviolable Anchor -->
         <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                <span style="font-size: 13px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">Sacred Anchor Rule</span>
-                <span class="material-symbols-outlined" style="font-size: 20px; color: #0050E5;">shield</span>
+                <span style="font-size: 13px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em;">Automated 2:00 AM Backup</span>
+                <span class="material-symbols-outlined" style="font-size: 20px; color: #0050E5;">schedule</span>
             </div>
-            <div style="font-size: 18px; font-weight: 800; color: #0f172a;">Minimum Floor: 1 Copy</div>
-            <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Local VPS: @Model.LocalRetentionDays Days | Cloud R2: 30 Days</div>
+            <div style="font-size: 18px; font-weight: 800; color: #0f172a;">
+                @(Model.NextScheduledBackupUtc.HasValue ? Model.NextScheduledBackupUtc.Value.ToString("MMM dd, HH:mm") + " UTC" : "Next 02:00 UTC")
+            </div>
+            <div style="font-size: 12px; color: #64748b; margin-top: 4px;">Status: @(Model.IsAutomatedBackupEnabled ? "Enabled (Every 24h at 2:00 AM)" : "Paused") | Anchor: 1 Copy</div>
         </div>
     </div>
 
@@ -218,10 +220,33 @@
                                 }
                                 else if (isFailed)
                                 {
-                                    <span style="display: inline-flex; align-items: center; gap: 4px; color: #dc2626; font-weight: 700; font-size: 12.5px;" title="@item.ErrorMessage">
-                                        <span class="material-symbols-outlined" style="font-size: 16px;">error</span>
-                                        <span>Failed</span>
-                                    </span>
+                                    <div>
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; color: #dc2626; font-weight: 700; font-size: 12.5px;">
+                                            <span class="material-symbols-outlined" style="font-size: 16px;">error</span>
+                                            <span>Failed</span>
+                                        </span>
+                                        @if (!string.IsNullOrWhiteSpace(item.ErrorMessage))
+                                        {
+                                            <div style="font-size: 11px; color: #b91c1c; margin-top: 3px; max-width: 260px; line-height: 1.3; word-break: break-word;" title="@item.ErrorMessage">
+                                                @(item.ErrorMessage.Length > 90 ? item.ErrorMessage[..90] + "..." : item.ErrorMessage)
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                                else if (item.Status == "CompletedLocalOnly")
+                                {
+                                    <div>
+                                        <span style="display: inline-flex; align-items: center; gap: 4px; color: #d97706; font-weight: 700; font-size: 12.5px;">
+                                            <span class="material-symbols-outlined" style="font-size: 16px;">cloud_sync</span>
+                                            <span>Local Disk (R2 Pending)</span>
+                                        </span>
+                                        @if (!string.IsNullOrWhiteSpace(item.ErrorMessage))
+                                        {
+                                            <div style="font-size: 11px; color: #b45309; margin-top: 3px; max-width: 260px; line-height: 1.3; word-break: break-word;" title="@item.ErrorMessage">
+                                                @(item.ErrorMessage.Length > 90 ? item.ErrorMessage[..90] + "..." : item.ErrorMessage)
+                                            </div>
+                                        }
+                                    </div>
                                 }
                                 else
                                 {

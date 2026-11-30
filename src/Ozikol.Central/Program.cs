@@ -311,6 +311,7 @@ builder.Services.AddHttpClient<Ozikol.Central.Services.Notifications.IOneSignalP
 builder.Services.AddScoped<Ozikol.Central.Services.Notifications.ICentralNotificationService, Ozikol.Central.Services.Notifications.CentralNotificationService>();
 
 // 7b. Register Background Job Handlers & Central Orchestrator
+builder.Services.AddScoped<Ozikol.Central.Services.Jobs.IBackgroundJobHandler, Ozikol.Central.Services.Jobs.Handlers.DatabaseBackupJobHandler>();
 builder.Services.AddScoped<Ozikol.Central.Services.Jobs.IBackgroundJobHandler, Ozikol.Central.Services.Jobs.Handlers.SubscriptionExpirationJobHandler>();
 builder.Services.AddScoped<Ozikol.Central.Services.Jobs.IBackgroundJobHandler, Ozikol.Central.Services.Jobs.Handlers.RenewalWarningJobHandler>();
 builder.Services.AddScoped<Ozikol.Central.Services.Jobs.IBackgroundJobHandler, Ozikol.Central.Services.Jobs.Handlers.TenantDbHealthJobHandler>();

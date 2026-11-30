@@ -95,9 +95,12 @@ namespace Ozikol.Central.Services.Jobs
                 var existing = await db.MasterBackgroundJobs
                     .FirstOrDefaultAsync(j => j.JobKey == handler.JobKey && j.TargetTenantCatalogId == null, cancellationToken);
 
+                var isDaily2Am = handler.JobKey == "central.database-backup-daily";
+                var now = DateTime.UtcNow;
+
                 if (existing == null)
                 {
-                    var now = DateTime.UtcNow;
+                    var initialNextRun = isDaily2Am ? CalculateNextDaily2AmUtc(now) : now.AddSeconds(15);
                     var job = new MasterBackgroundJob
                     {
                         Id = Guid.NewGuid(),
@@ -107,15 +110,28 @@ namespace Ozikol.Central.Services.Jobs
                         Category = handler.Category,
                         Scope = handler.Scope,
                         TargetTenantCatalogId = null,
+                        ScheduleCron = isDaily2Am ? "0 2 * * *" : null,
                         IntervalSeconds = handler.DefaultIntervalSeconds,
                         IsEnabled = true,
                         Status = BackgroundJobStatus.Idle,
                         CreatedUtc = now,
-                        NextRunUtc = now.AddSeconds(15) // Initial startup run
+                        NextRunUtc = initialNextRun
                     };
 
                     db.MasterBackgroundJobs.Add(job);
-                    _logger.LogInformation("🌱 [BackgroundJobs] Registered baseline job: [{JobKey}] - {Name}", handler.JobKey, handler.DisplayName);
+                    _logger.LogInformation("🌱 [BackgroundJobs] Registered baseline job: [{JobKey}] - {Name} (Next run: {NextRun:yyyy-MM-dd HH:mm:ss} UTC)",
+                        handler.JobKey, handler.DisplayName, initialNextRun);
+                }
+                else if (isDaily2Am)
+                {
+                    // Ensure existing job metadata and next run match the 2:00 AM UTC schedule
+                    existing.ScheduleCron = "0 2 * * *";
+                    existing.Name = handler.DisplayName;
+                    existing.Description = handler.Description;
+                    if (existing.NextRunUtc == null || existing.NextRunUtc < now)
+                    {
+                        existing.NextRunUtc = CalculateNextDaily2AmUtc(now);
+                    }
                 }
             }
 
@@ -266,7 +282,16 @@ namespace Ozikol.Central.Services.Jobs
             job.LastRunUtc = endUtc;
             job.LastDurationMs = durationMs;
             job.LastResultSummary = result.SummaryMessage;
-            job.NextRunUtc = endUtc.AddSeconds(job.IntervalSeconds > 0 ? job.IntervalSeconds : 3600);
+
+            if (job.JobKey == "central.database-backup-daily" || job.ScheduleCron == "0 2 * * *")
+            {
+                job.NextRunUtc = CalculateNextDaily2AmUtc(endUtc);
+            }
+            else
+            {
+                job.NextRunUtc = endUtc.AddSeconds(job.IntervalSeconds > 0 ? job.IntervalSeconds : 3600);
+            }
+
             job.UpdatedUtc = endUtc;
 
             // Update MasterBackgroundJobLog
@@ -284,6 +309,21 @@ namespace Ozikol.Central.Services.Jobs
                 job.JobKey, durationMs, result.SummaryMessage);
 
             return (result.Success, result.SummaryMessage, durationMs);
+        }
+
+        /// <summary>
+        /// Calculates the next occurrence of 2:00:00 AM UTC strictly in the future relative to the supplied anchor timestamp.
+        /// </summary>
+        /// <param name="fromUtc">Reference UTC timestamp.</param>
+        /// <returns>DateTime in UTC set to the next 02:00:00 AM.</returns>
+        public static DateTime CalculateNextDaily2AmUtc(DateTime fromUtc)
+        {
+            var candidate = new DateTime(fromUtc.Year, fromUtc.Month, fromUtc.Day, 2, 0, 0, DateTimeKind.Utc);
+            if (candidate <= fromUtc)
+            {
+                candidate = candidate.AddDays(1);
+            }
+            return candidate;
         }
     }
 }

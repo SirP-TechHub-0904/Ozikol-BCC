@@ -150,7 +150,7 @@ interface StaffMemberDetail {
 
             <div class="stat-box">
               <div class="stat-val punctuality">
-                {{ (member.totalShiftsCompleted || 0) > 0 ? ((member.punctualityScorePercent | number:'1.0-0') + '%') : '— (No Duty)' }}
+                {{ (member.totalShiftsCompleted > 0 && member.punctualityScorePercent != null) ? ((member.punctualityScorePercent | number:'1.0-0') + '%') : '—' }}
               </div>
               <div class="stat-label">Punctuality Score</div>
             </div>
@@ -724,7 +724,7 @@ interface StaffMemberDetail {
                 <span class="material-symbols-outlined">verified</span>
               </div>
               <div class="kpi-info">
-                <span class="kpi-value">{{ ((member.totalShiftsCompleted || 0) > 0 || (staffDutyHistory?.completedShiftsCount || 0) > 0) ? (((staffDutyHistory?.punctualityScorePercent ?? member.punctualityScorePercent ?? 0) | number:'1.0-0') + '%') : '— (No Duty)' }}</span>
+                <span class="kpi-value">{{ (((staffDutyHistory?.totalCompletedShifts ?? member.totalShiftsCompleted) > 0) && (staffDutyHistory?.punctualityScorePercent ?? member.punctualityScorePercent) != null) ? (((staffDutyHistory?.punctualityScorePercent ?? member.punctualityScorePercent) | number:'1.0-0') + '%') : '—' }}</span>
                 <span class="kpi-label">Punctuality Score</span>
               </div>
               <div class="kpi-sub">Geofence and on-time adherence</div>

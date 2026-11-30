@@ -102,6 +102,24 @@ export function isFeatureRestrictedStaff(roles?: string[]): boolean {
 }
 
 /**
+ * Completely clears all authenticated user session state, identity claims, roles, and mode preferences
+ * from browser storage upon sign-out or session expiration, preventing cross-user session pollution.
+ */
+export function clearUserSessionStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem('access_token');
+    localStorage.removeItem('user_roles');
+    localStorage.removeItem('user_id');
+    localStorage.removeItem('user_name');
+    localStorage.removeItem('user_email');
+    localStorage.removeItem('bcp_console_mode');
+    localStorage.removeItem('bcp_user_feature_keys');
+    sessionStorage.removeItem('bcp_setup_modal_dismissed');
+  } catch { }
+}
+
+/**
  * Retrieves the current user's assigned roles from local storage or decodes the JWT access token.
  * 
  * @returns Array of role strings assigned to the authenticated user

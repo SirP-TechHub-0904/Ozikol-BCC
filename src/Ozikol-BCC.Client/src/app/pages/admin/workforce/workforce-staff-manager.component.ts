@@ -93,7 +93,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">schedule</span>
           </div>
           <div class="kpi-info">
-            <span class="kpi-val">{{ averagePunctuality > 0 ? (averagePunctuality + '%') : '— (No Duty)' }}</span>
+            <span class="kpi-val">{{ hasCompletedShifts ? (averagePunctuality + '%') : '—' }}</span>
             <span class="kpi-lbl">Avg Punctuality Score</span>
           </div>
         </div>
@@ -250,8 +250,13 @@ import { ToastService } from '../../../core/services/toast.service';
                 <!-- 5. Shifts & Punctuality -->
                 <td>
                   <div class="perf-cell">
-                    <strong class="shifts-count">{{ (m.totalShiftsCompleted ?? m.completedShiftsCount) || 0 }} completed</strong>
-                    <span class="punct-text">Punctuality: {{ (m.totalShiftsCompleted ?? m.completedShiftsCount ?? 0) > 0 ? (((m.punctualityScorePercent ?? m.punctualityPercent ?? 0) | number:'1.0-0') + '%') : '— (No Duty)' }}</span>
+                    <strong class="shifts-count">{{ (m.completedShiftsCount ?? m.totalShiftsCompleted ?? 0) }} completed</strong>
+                    <span class="punct-text" *ngIf="(m.completedShiftsCount ?? m.totalShiftsCompleted ?? 0) > 0 && (m.punctualityScorePercent ?? m.punctualityPercent) != null">
+                      Punctuality: {{ (m.punctualityScorePercent ?? m.punctualityPercent) | number:'1.0-0' }}%
+                    </span>
+                    <span class="punct-text text-muted" *ngIf="(m.completedShiftsCount ?? m.totalShiftsCompleted ?? 0) === 0 || (m.punctualityScorePercent ?? m.punctualityPercent) == null">
+                      Punctuality: —
+                    </span>
                   </div>
                 </td>
 
@@ -654,6 +659,9 @@ import { ToastService } from '../../../core/services/toast.service';
     .perf-cell { display: flex; flex-direction: column; gap: 2px; }
     .shifts-count { font-weight: 700; color: #0f172a; }
     .punct-text { font-size: 11.5px; color: #0d9488; font-weight: 600; }
+    .punct-text.text-muted { color: #94a3b8; font-weight: 500; }
+    :host-context(.dark-mode) .punct-text.text-muted,
+    body.dark-mode .punct-text.text-muted { color: #64748b; }
 
     .rating-badge { display: inline-flex; align-items: center; gap: 4px; background: #fffbeb; color: #b45309; border: 1px solid #fde68a; padding: 4px 9px; border-radius: 8px; font-weight: 700; font-size: 12.5px; }
     .star-icon { font-size: 15px; color: #f59e0b; }
@@ -975,11 +983,18 @@ export class WorkforceStaffManagerComponent implements OnInit {
     return this.members.filter(m => !this.isAvailable(m)).length;
   }
 
+  get hasCompletedShifts(): boolean {
+    return this.members.some(m => (m.completedShiftsCount ?? m.totalShiftsCompleted ?? 0) > 0);
+  }
+
   get averagePunctuality(): number {
-    const withShifts = this.members.filter(m => (m.totalShiftsCompleted ?? m.completedShiftsCount ?? 0) > 0);
-    if (withShifts.length === 0) return 0;
-    const sum = withShifts.reduce((acc, m) => acc + (m.punctualityScorePercent ?? m.punctualityPercent ?? 0), 0);
-    return Math.round(sum / withShifts.length);
+    const activeWithShifts = this.members.filter(m => (m.completedShiftsCount ?? m.totalShiftsCompleted ?? 0) > 0);
+    if (activeWithShifts.length === 0) return 0;
+    const sum = activeWithShifts.reduce((acc, m) => {
+      const score = m.punctualityScorePercent ?? m.punctualityPercent ?? 0;
+      return acc + Number(score);
+    }, 0);
+    return Math.round(sum / activeWithShifts.length);
   }
 
   isAvailable(m: any): boolean {

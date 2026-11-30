@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Identity;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -175,6 +176,53 @@ namespace Ozikol_BCC.Domain.Models
         /// </summary>
         [Display(Name = "Custom Attributes (JSON)")]
         public string? CustomAttributesJson { get; set; }
+
+        /// <summary>
+        /// Indicates whether the user has actively enabled and registered push notification delivery on at least one device.
+        /// Computed from CustomAttributesJson ("push_enabled" key).
+        /// </summary>
+        [NotMapped]
+        public bool IsPushEnabled
+        {
+            get
+            {
+                if (string.IsNullOrWhiteSpace(CustomAttributesJson)) return false;
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(CustomAttributesJson);
+                    if (doc.RootElement.TryGetProperty("push_enabled", out var prop))
+                    {
+                        return prop.ValueKind == System.Text.Json.JsonValueKind.True;
+                    }
+                }
+                catch { }
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Updates the user's push notification enablement state within CustomAttributesJson.
+        /// </summary>
+        /// <param name="enabled">True when a device Web Push / Mobile subscription is active; false otherwise.</param>
+        public void SetPushEnabled(bool enabled)
+        {
+            var dict = new Dictionary<string, object>();
+            if (!string.IsNullOrWhiteSpace(CustomAttributesJson))
+            {
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(CustomAttributesJson);
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        dict[prop.Name] = prop.Value.Clone();
+                    }
+                }
+                catch { }
+            }
+            dict["push_enabled"] = enabled;
+            dict["push_updated_at"] = DateTime.UtcNow.ToString("o");
+            CustomAttributesJson = System.Text.Json.JsonSerializer.Serialize(dict);
+        }
 
         /// <summary>
         /// Indicates whether this member profile has been soft-deleted.

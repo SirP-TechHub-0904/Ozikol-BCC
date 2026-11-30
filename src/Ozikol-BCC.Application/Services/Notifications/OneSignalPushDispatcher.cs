@@ -127,19 +127,6 @@ namespace Ozikol_BCC.Application.Services.Notifications
                     payload["included_segments"] = new[] { "Subscribed Users" };
                 }
 
-                // Determine whether push targets failed purely due to missing OneSignal player subscription
-                if (targetUserIds != null && targetUserIds.Count > 0)
-                {
-                    foreach (var uid in targetUserIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct())
-                    {
-                        try
-                        {
-                            await RegisterUserSubscriptionAsync(uid, tenantKey, cancellationToken: cancellationToken);
-                        }
-                        catch { }
-                    }
-                }
-
                 var jsonPayload = JsonSerializer.Serialize(payload);
                 using var request = new HttpRequestMessage(HttpMethod.Post, "https://onesignal.com/api/v1/notifications")
                 {

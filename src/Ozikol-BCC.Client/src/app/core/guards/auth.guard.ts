@@ -1,6 +1,6 @@
 import { inject } from '@angular/core';
 import { CanActivateFn, Router, ActivatedRouteSnapshot, RouterStateSnapshot } from '@angular/router';
-import { canAccessRoute, getStoredUserRoles, isMemberOnly } from '../utils/user-role.utils';
+import { canAccessRoute, getStoredUserRoles, isMemberOnly, clearUserSessionStorage } from '../utils/user-role.utils';
 import { ApiService } from '../services/api.service';
 
 // Debounce map to prevent flooding the server with repeated logs for the same route attempt
@@ -41,7 +41,7 @@ export const authGuard: CanActivateFn = (route: ActivatedRouteSnapshot, state: R
       const exp = decoded.exp;
       if (exp && (Date.now() >= exp * 1000)) {
         console.warn('[AuthGuard] Token has expired -> Redirecting to /auth/login');
-        localStorage.removeItem('access_token');
+        clearUserSessionStorage();
         const queryParams = (targetUrl !== '/admin/dashboard') ? { returnUrl: targetUrl } : {};
         router.navigate(['/auth/login'], { queryParams });
         return false;

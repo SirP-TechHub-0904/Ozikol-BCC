@@ -634,6 +634,14 @@ namespace Ozikol_BCC.Api.Controllers
                 auth: request?.Auth,
                 userAgent: userAgent);
 
+            // Persist the user's active push enablement state so CentralNotificationDispatcher only targets push-enabled users
+            if (user != null)
+            {
+                var isPushSubscribed = success && !string.IsNullOrWhiteSpace(request?.Endpoint);
+                user.SetPushEnabled(isPushSubscribed);
+                await _userManager.UpdateAsync(user);
+            }
+
             bool welcomeDispatched = false;
             if (request?.SendWelcomePush == true)
             {
