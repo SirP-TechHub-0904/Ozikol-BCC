@@ -132,7 +132,9 @@ namespace Ozikol_BCC.Api.Controllers
                     IsFlagged = s.AttendanceRecord != null && s.AttendanceRecord.IsFlagged,
                     FlagReason = s.AttendanceRecord != null ? s.AttendanceRecord.FlagReason : null,
                     LastWelfareCheckAtUtc = s.AttendanceRecord != null ? s.AttendanceRecord.LastWelfareCheckAtUtc : null,
-                    IsMissedClockIn = (s.AttendanceRecord == null || !s.AttendanceRecord.ClockInUtc.HasValue) && nowUtc > s.StartsAtUtc.AddMinutes(15)
+                    IsMissedClockIn = (s.AttendanceRecord == null || !s.AttendanceRecord.ClockInUtc.HasValue) && nowUtc > s.StartsAtUtc.AddMinutes(15),
+                    ExtraMinutesRequested = s.Assignments.Max(a => (int?)(a.ExtraMinutesApproved ?? a.ExtraMinutesRequested)) ?? 0,
+                    ExtraMinutesStatus = s.Assignments.Where(a => a.ExtraMinutesRequested > 0).Select(a => a.ExtraMinutesStatus).FirstOrDefault()
                 })
                 .ToListAsync(ct);
 
@@ -543,6 +545,9 @@ namespace Ozikol_BCC.Api.Controllers
         public string? FlagReason { get; set; }
         public DateTime? LastWelfareCheckAtUtc { get; set; }
         public bool IsMissedClockIn { get; set; }
+        public int ExtraMinutesRequested { get; set; }
+        public string? ExtraMinutesStatus { get; set; }
+        public DateTime EffectiveEndsAtUtc => EndsAtUtc.AddMinutes(ExtraMinutesRequested);
     }
 
     public class ApproveTimesheetRequest

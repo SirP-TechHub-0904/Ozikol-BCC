@@ -200,13 +200,13 @@ import { ToastService } from '../../../core/services/toast.service';
                 <span class="material-symbols-outlined text-blue">event_upcoming</span>
               </div>
               <div>
-                <h3>Upcoming Scheduled Shifts</h3>
-                <p class="card-sub">Next 5 operational shift deployments, venue assignments, and allocated personnel.</p>
+                <h3>Active &amp; Upcoming Shifts</h3>
+                <p class="card-sub">Live on-duty, extended, and next upcoming operational shift deployments.</p>
               </div>
             </div>
             <div class="header-bar-right">
               <span class="counter-pill" *ngIf="upcomingShifts.length > 0">
-                {{ upcomingShifts.length }} Next Shift{{ upcomingShifts.length > 1 ? 's' : '' }}
+                {{ upcomingShifts.length }} Active / Upcoming
               </span>
               <a routerLink="/workforce/console/schedule" class="btn btn-outline" title="Open Master Rota Calendar">
                 <span class="material-symbols-outlined">calendar_month</span>
@@ -257,6 +257,12 @@ import { ToastService } from '../../../core/services/toast.service';
                       <strong class="shift-code-label">{{ shift.shiftCode || 'NS-00001' }}</strong>
                       <span class="shift-status-tag" [ngClass]="getShiftStatusTagClass(shift)">
                         {{ getDisplayStatus(shift) }}
+                      </span>
+                      <span
+                        *ngIf="getShiftExtraMinutes(shift) > 0"
+                        style="display: inline-flex; align-items: center; gap: 3px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; white-space: nowrap;"
+                      >
+                        +{{ getShiftExtraMinutes(shift) }}m Extended
                       </span>
                     </div>
                   </td>
@@ -504,7 +510,14 @@ import { ToastService } from '../../../core/services/toast.service';
                     <span class="staff-type-pill" *ngIf="item.postName">{{ item.postName }}</span>
                   </td>
                   <td>
-                    <span class="rate-text">{{ item.startsAtUtc | date:'d MMM, HH:mm' }} – {{ item.endsAtUtc | date:'HH:mm' }}</span>
+                    <span class="rate-text">{{ item.startsAtUtc | date:'d MMM, HH:mm' }} &ndash; {{ item.endsAtUtc | date:'HH:mm' }}</span>
+                    <div
+                      *ngIf="item.extraMinutesRequested > 0"
+                      style="display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;"
+                    >
+                      <span class="material-symbols-outlined" style="font-size: 13px;">more_time</span>
+                      <span>Extended +{{ item.extraMinutesRequested }}m (until {{ (item.effectiveEndsAtUtc || item.endsAtUtc) | date:'HH:mm' }})</span>
+                    </div>
                   </td>
                   <td>
                     <span
@@ -2036,8 +2049,32 @@ export class WorkforceAnalyticsComponent implements OnInit {
   }
 
   /**
-   * Loads the next 5 genuinely upcoming or currently active shifts (excluding completed,
-   * cancelled, missed, and past-end shifts), ordered soonest first.
+   * Returns total requested/approved extra minutes across a shift's staff assignments.
+   */
+  getShiftExtraMinutes(shift: any): number {
+    if (!shift) return 0;
+    const direct = Number(shift.extraMinutesApproved || shift.extraMinutesRequested || 0);
+    const assignMax = Array.isArray(shift.assignments)
+      ? shift.assignments.reduce((max: number, a: any) => {
+          const val = Number(a?.extraMinutesApproved || a?.extraMinutesRequested || 0);
+          return val > max ? val : max;
+        }, 0)
+      : 0;
+    return Math.max(direct, assignMax);
+  }
+
+  /**
+   * Determines whether a shift is actively on duty (clocked in / InProgress and not clocked out).
+   */
+  isShiftActivelyOnDuty(shift: any): boolean {
+    const st = (shift?.status || '').toLowerCase();
+    return !this.isShiftDone(shift) && !this.isShiftCancelled(shift) && !shift?.isClockedOut &&
+      (st === 'inprogress' || st === 'active' || !!shift?.isClockedIn || (!!shift?.clockInUtc && !shift?.clockOutUtc));
+  }
+
+  /**
+   * Loads active (including extended) and upcoming operational shifts, excluding completed,
+   * cancelled, missed, and non-active past shifts. Active shifts appear first.
    */
   loadUpcomingShifts(): void {
     this.isLoadingUpcomingShifts = true;
@@ -2046,13 +2083,21 @@ export class WorkforceAnalyticsComponent implements OnInit {
         this.isLoadingUpcomingShifts = false;
         const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
         this.upcomingShifts = list
-          .filter((s: any) =>
-            !this.isShiftDone(s) &&
-            !this.isShiftCancelled(s) &&
-            !this.isShiftMissed(s) &&
-            !this.isShiftPast(s)
-          )
-          .sort((a: any, b: any) => new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime())
+          .filter((s: any) => {
+            if (this.isShiftDone(s) || this.isShiftCancelled(s) || this.isShiftMissed(s)) return false;
+            // Always keep currently active / clocked-in shifts (including extended shifts past original end time)
+            if (this.isShiftActivelyOnDuty(s)) return true;
+            // Keep upcoming shifts whose effective end time (including extra minutes) is still in the future
+            const extraMs = this.getShiftExtraMinutes(s) * 60 * 1000;
+            const effEnd = s.endsAtUtc ? new Date(s.endsAtUtc).getTime() + extraMs : 0;
+            return effEnd > Date.now();
+          })
+          .sort((a: any, b: any) => {
+            const aAct = this.isShiftActivelyOnDuty(a) ? 1 : 0;
+            const bAct = this.isShiftActivelyOnDuty(b) ? 1 : 0;
+            if (aAct !== bAct) return bAct - aAct;
+            return new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime();
+          })
           .slice(0, 5);
       },
       error: () => {
@@ -2104,14 +2149,15 @@ export class WorkforceAnalyticsComponent implements OnInit {
   }
 
   /**
-   * Determines whether a shift's scheduled end time has already passed.
+   * Determines whether a shift's effective end time (scheduled end + extra minutes) has already passed.
    *
    * @param shift Target shift record.
-   * @returns True if the shift end time is in the past.
+   * @returns True if the shift effective end time is in the past.
    */
   isShiftPast(shift: any): boolean {
     if (!shift?.endsAtUtc) return false;
-    return new Date(shift.endsAtUtc).getTime() < Date.now();
+    const extraMs = this.getShiftExtraMinutes(shift) * 60 * 1000;
+    return (new Date(shift.endsAtUtc).getTime() + extraMs) < Date.now();
   }
 
   /**
@@ -2147,6 +2193,7 @@ export class WorkforceAnalyticsComponent implements OnInit {
   getShiftRowClass(shift: any): string {
     if (this.isShiftCancelled(shift)) return 'shift-row-cancelled';
     if (this.isShiftDone(shift)) return 'shift-row-completed';
+    if (this.isShiftActivelyOnDuty(shift)) return 'shift-row-active';
     if (this.isShiftPast(shift)) {
       const hasClockInOrReport = !!(shift?.clockInUtc || shift?.isClockedIn || shift?.reportContent || shift?.reportSubmissionUtc || shift?.reportSubmittedAtUtc);
       return hasClockInOrReport ? 'shift-row-completed' : 'shift-row-missed';
@@ -2161,6 +2208,7 @@ export class WorkforceAnalyticsComponent implements OnInit {
   getDisplayStatus(shift: any): string {
     if (this.isShiftCancelled(shift)) return 'Cancelled';
     if (this.isShiftDone(shift)) return 'Completed';
+    if (this.isShiftActivelyOnDuty(shift)) return 'On Duty';
     if (this.isShiftPast(shift)) {
       const hasClockInOrReport = !!(shift?.clockInUtc || shift?.isClockedIn || shift?.reportContent || shift?.reportSubmissionUtc || shift?.reportSubmittedAtUtc);
       return hasClockInOrReport ? 'Completed' : 'Missed';
