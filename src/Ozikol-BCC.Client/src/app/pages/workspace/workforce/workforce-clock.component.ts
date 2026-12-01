@@ -1804,8 +1804,12 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
     });
   }
 
+  /**
+   * Submits duty clock-in for the active shift after validating geofence, biometric, and camera policies.
+   * Guarded by isActionLoading to prevent duplicate concurrent submissions.
+   */
   performClockIn(): void {
-    if (!this.currentShift) return;
+    if (!this.currentShift || this.isActionLoading) return;
 
     if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
       this.acquireGps();
@@ -1870,8 +1874,12 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
     });
   }
 
+  /**
+   * Submits duty clock-out for the active shift after verifying site geofence policy.
+   * Guarded by isActionLoading to prevent duplicate concurrent submissions.
+   */
   performClockOut(): void {
-    if (!this.currentShift) return;
+    if (!this.currentShift || this.isActionLoading) return;
 
     if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
       this.acquireGps();

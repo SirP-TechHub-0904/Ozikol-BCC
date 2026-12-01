@@ -8845,11 +8845,12 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   /**
-   * Submits fast duty clock-in from the countdown modal with GPS coordinates,
-   * dress code compliance, and custom handover remarks/notes.
+   * Submits fast duty clock-in from the countdown modal with 2-tier GPS acquisition,
+   * single-flight concurrency lock, and optional handover remarks/notes.
    */
   submitModalClockIn(): void {
-    if (!this.activeCountdownShift) return;
+    // Prevent duplicate concurrent clock-in requests from double-clicks or rapid taps
+    if (!this.activeCountdownShift || this.isClockingInFromModal) return;
 
     // Respect organization security policy: route to full biometric/camera verification when required
     if (this.requireBiometricClockIn || this.requireFacialSnapshotClockIn) {
@@ -8865,7 +8866,12 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     const shiftId = this.activeCountdownShift.id;
     const note = this.clockInDutyNote?.trim();
 
+    // Ensure geolocation callbacks can only dispatch a single clock-in API request
+    let settled = false;
     const proceedClockIn = (lat?: number, lng?: number, accuracy?: number) => {
+      if (settled) return;
+      settled = true;
+
       this.workforceService.clockIn({
         shiftId,
         latitude: lat,
