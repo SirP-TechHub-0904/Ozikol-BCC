@@ -1075,12 +1075,12 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
             </div>
             <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
               <span style="font-size: 11.5px; font-weight: 600; color: #64748b;">Quick Presets:</span>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 10" (click)="policies.reportSubmissionGraceMinutes = 10">10 min</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 15" (click)="policies.reportSubmissionGraceMinutes = 15">15 min</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 30" (click)="policies.reportSubmissionGraceMinutes = 30">30 min (Default)</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 45" (click)="policies.reportSubmissionGraceMinutes = 45">45 min</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 60" (click)="policies.reportSubmissionGraceMinutes = 60">1 hour</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 120" (click)="policies.reportSubmissionGraceMinutes = 120">2 hours</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 10 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 10">10 min</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 15 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 15">15 min</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 30 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 30">30 min (Default)</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 45 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 45">45 min</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 60 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 60">1 hour</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 120 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 120">2 hours</button>
             </div>
           </div>
 
