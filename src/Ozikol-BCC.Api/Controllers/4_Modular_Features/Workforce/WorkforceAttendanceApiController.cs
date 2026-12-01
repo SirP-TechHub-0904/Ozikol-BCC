@@ -25,7 +25,7 @@ namespace Ozikol_BCC.Api.Controllers
     /// </summary>
     [ApiController]
     [Route("api/workforce/attendance")]
-    [RequireFeature("bcp-attendance-tracking")]
+    [RequireFeature("bcp-attendance-tracking|bcp-staff-rota")]
     [Tags("Workforce Attendance & Geofencing")]
     public class WorkforceAttendanceApiController : ControllerBase
     {
@@ -106,10 +106,11 @@ namespace Ozikol_BCC.Api.Controllers
                 .Include(s => s.ClientSite)
                 .Include(s => s.AttendanceRecord)
                 .Where(s => s.TenantKey == CurrentTenantKey &&
-                            s.StartsAtUtc >= windowStart &&
-                            s.StartsAtUtc <= windowEnd &&
-                            s.Status != "Cancelled")
-                .OrderBy(s => s.StartsAtUtc)
+                            s.Status != "Cancelled" &&
+                            ((s.StartsAtUtc >= windowStart && s.StartsAtUtc <= windowEnd) ||
+                             (s.AttendanceRecord != null && s.AttendanceRecord.ClockInUtc.HasValue && !s.AttendanceRecord.ClockOutUtc.HasValue)))
+                .OrderByDescending(s => s.AttendanceRecord != null && s.AttendanceRecord.ClockInUtc.HasValue && !s.AttendanceRecord.ClockOutUtc.HasValue)
+                .ThenBy(s => s.StartsAtUtc)
                 .Select(s => new LiveDutyMonitorDto
                 {
                     ShiftId = s.Id,
@@ -117,18 +118,21 @@ namespace Ozikol_BCC.Api.Controllers
                     SiteName = s.ClientSite != null ? s.ClientSite.SiteName : "Unknown Site",
                     PostName = s.Assignments.Where(a => a.IsLeadOfficer).Select(a => a.DutyPosition).FirstOrDefault() ?? s.Assignments.Select(a => a.DutyPosition).FirstOrDefault() ?? s.JobRoleTitle ?? "General Duty",
                     GuardName = s.Assignments.Where(a => a.IsLeadOfficer).Select(a => a.StaffFullName).FirstOrDefault() ?? s.Assignments.Select(a => a.StaffFullName).FirstOrDefault() ?? "Unassigned",
-                    GuardId = s.Assignments.Where(a => a.IsLeadOfficer).Select(a => a.UserId).FirstOrDefault() ?? s.Assignments.Select(a => a.UserId).FirstOrDefault(),
+                    GuardId = s.Assignments.Where(a => a.IsLeadOfficer).Select(a => a.UserId).FirstOrDefault()
+                        ?? s.Assignments.Select(a => a.UserId).FirstOrDefault()
+                        ?? (s.AttendanceRecord != null ? s.AttendanceRecord.UserId : null),
                     StartsAtUtc = s.StartsAtUtc,
                     EndsAtUtc = s.EndsAtUtc,
                     IsOvernight = s.IsOvernight,
                     ShiftStatus = s.Status,
                     ClockInUtc = s.AttendanceRecord != null ? s.AttendanceRecord.ClockInUtc : null,
+                    ClockOutUtc = s.AttendanceRecord != null ? s.AttendanceRecord.ClockOutUtc : null,
                     IsGeofenceVerified = s.AttendanceRecord != null && s.AttendanceRecord.IsClockInGeofenceVerified,
                     DistanceFromSiteMeters = s.AttendanceRecord != null ? s.AttendanceRecord.ClockInDistanceFromSiteMeters : null,
                     IsFlagged = s.AttendanceRecord != null && s.AttendanceRecord.IsFlagged,
                     FlagReason = s.AttendanceRecord != null ? s.AttendanceRecord.FlagReason : null,
                     LastWelfareCheckAtUtc = s.AttendanceRecord != null ? s.AttendanceRecord.LastWelfareCheckAtUtc : null,
-                    IsMissedClockIn = !s.AttendanceRecord.ClockInUtc.HasValue && nowUtc > s.StartsAtUtc.AddMinutes(15)
+                    IsMissedClockIn = (s.AttendanceRecord == null || !s.AttendanceRecord.ClockInUtc.HasValue) && nowUtc > s.StartsAtUtc.AddMinutes(15)
                 })
                 .ToListAsync(ct);
 
@@ -531,6 +535,7 @@ namespace Ozikol_BCC.Api.Controllers
         public bool IsOvernight { get; set; }
         public string ShiftStatus { get; set; } = "Scheduled";
         public DateTime? ClockInUtc { get; set; }
+        public DateTime? ClockOutUtc { get; set; }
         public bool IsGeofenceVerified { get; set; }
         public double? DistanceFromSiteMeters { get; set; }
         public bool IsFlagged { get; set; }

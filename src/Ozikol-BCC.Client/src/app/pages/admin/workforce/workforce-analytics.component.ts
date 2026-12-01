@@ -390,7 +390,7 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="material-symbols-outlined">check_circle</span>
                   <span class="compliance-title">On-Time Check-In</span>
                 </div>
-                <div class="compliance-count">{{ analytics?.attendanceDistribution?.OnTime ?? 0 }}</div>
+                <div class="compliance-count">{{ analytics?.attendanceDistribution?.onTime ?? analytics?.attendanceDistribution?.OnTime ?? 0 }}</div>
               </div>
 
               <!-- Late Arrivals (Clickable) -->
@@ -403,7 +403,7 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="material-symbols-outlined">schedule</span>
                   <span class="compliance-title">Late Arrivals (&gt;5m)</span>
                 </div>
-                <div class="compliance-count">{{ analytics?.attendanceDistribution?.LateArrivals ?? 0 }}</div>
+                <div class="compliance-count">{{ analytics?.attendanceDistribution?.lateArrivals ?? analytics?.attendanceDistribution?.LateArrivals ?? 0 }}</div>
               </div>
 
               <!-- Geofence Violations (Clickable) -->
@@ -416,7 +416,7 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="material-symbols-outlined">wrong_location</span>
                   <span class="compliance-title">Geofence Violations</span>
                 </div>
-                <div class="compliance-count">{{ analytics?.attendanceDistribution?.GeofenceViolations ?? 0 }}</div>
+                <div class="compliance-count">{{ analytics?.attendanceDistribution?.geofenceViolations ?? analytics?.attendanceDistribution?.GeofenceViolations ?? 0 }}</div>
               </div>
 
               <!-- No-Shows (Clickable) -->
@@ -429,7 +429,7 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="material-symbols-outlined">person_off</span>
                   <span class="compliance-title">Unexcused No-Shows</span>
                 </div>
-                <div class="compliance-count">{{ analytics?.attendanceDistribution?.NoShows ?? 0 }}</div>
+                <div class="compliance-count">{{ analytics?.attendanceDistribution?.noShows ?? analytics?.attendanceDistribution?.NoShows ?? 0 }}</div>
               </div>
             </div>
           </div>
@@ -2215,8 +2215,24 @@ export class WorkforceAnalyticsComponent implements OnInit {
     });
   }
 
+  /**
+   * Returns active on-duty staff members (excluding already clocked-out or completed shifts),
+   * sorted so actively clocked-in personnel appear first.
+   */
   get filteredActiveDuty(): any[] {
-    const active = this.liveDutyFeed.filter(i => i.guardId && (i.clockInUtc || i.shiftStatus === 'InProgress' || i.shiftStatus === 'Scheduled' || i.shiftStatus === 'Confirmed'));
+    const active = this.liveDutyFeed
+      .filter(i =>
+        !i.clockOutUtc &&
+        i.shiftStatus !== 'Completed' &&
+        i.shiftStatus !== 'Cancelled' &&
+        (i.guardId || i.clockInUtc) &&
+        (i.clockInUtc || i.shiftStatus === 'InProgress' || i.shiftStatus === 'Scheduled' || i.shiftStatus === 'Confirmed')
+      )
+      .sort((a, b) => {
+        const aIn = a.clockInUtc ? 1 : 0;
+        const bIn = b.clockInUtc ? 1 : 0;
+        return bIn - aIn;
+      });
     if (!this.searchQuery || !this.searchQuery.trim()) return active;
     const q = this.searchQuery.toLowerCase().trim();
     return active.filter(i =>
