@@ -2858,11 +2858,11 @@ interface YearMonthGrid {
                   {{ activeCountdownShift.postName || activeCountdownShift.jobRoleTitle }}
                 </span>
               </div>
-              <div class="info-cell" *ngIf="activeCountdownShift.hourlyRate">
+              <div class="info-cell" *ngIf="activeCountdownShift.hourlyPayRate">
                 <span class="cell-label">Hourly Pay</span>
                 <span class="cell-val text-success">
                   <span class="material-symbols-outlined icon-inline">payments</span>
-                  {{ currencySymbol }}{{ activeCountdownShift.hourlyRate | number:'1.2-2' }}/hr
+                  {{ currencySymbol }}{{ activeCountdownShift.hourlyPayRate | number:'1.2-2' }}/hr
                 </span>
               </div>
             </div>
