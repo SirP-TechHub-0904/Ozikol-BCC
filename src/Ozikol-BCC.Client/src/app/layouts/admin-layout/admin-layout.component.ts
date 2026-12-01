@@ -6519,11 +6519,13 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
 
   /**
    * Checks whether the tenant's notification email service (noreply@tenant.ozikol.cloud) is configured.
-   * If not configured, displays the activation confirmation modal on the dashboard.
+   * Only runs for Global Admins (never Read-Only groups) and respects persistent per-tenant acknowledgment.
    */
   checkEmailServiceSetupStatus(): void {
-    if (!this.isAdmin) return;
+    if (!isGlobalAdmin(this.userRoles)) return;
+    const ackKey = `bcp_email_setup_modal_acknowledged_${this.tenantKey || 'default'}`;
     if (localStorage.getItem('bcp_email_setup_modal_acknowledged') === 'true' ||
+      localStorage.getItem(ackKey) === 'true' ||
       sessionStorage.getItem('bcp_email_setup_modal_dismissed') === 'true') {
       return;
     }
@@ -6533,7 +6535,10 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
         if (res?.isSuccess && res.data) {
           const tKey = res.data.tenantKey || this.tenantKey || 'workspace';
           this.emailSetupAddress = res.data.senderEmail || `noreply@${tKey}.ozikol.cloud`;
-          if (!res.data.isConfigured) {
+          if (res.data.isConfigured) {
+            localStorage.setItem('bcp_email_setup_modal_acknowledged', 'true');
+            localStorage.setItem(ackKey, 'true');
+          } else {
             this.showEmailSetupModal = true;
           }
         }
@@ -6544,10 +6549,12 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
 
   /**
    * Activates the tenant's notification email service (noreply@tenant.ozikol.cloud) when the user clicks OK.
+   * Persists acknowledgment in localStorage so the popup never reappears in future sessions.
    */
   activateTenantMailcow(): void {
     if (this.isProvisioningEmail) return;
     this.isProvisioningEmail = true;
+    const ackKey = `bcp_email_setup_modal_acknowledged_${this.tenantKey || 'default'}`;
 
     this.api.post<any>('SettingsApi/provision-mailcow', {
       customSenderEmail: this.emailSetupAddress?.trim() || undefined,
@@ -6557,24 +6564,30 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
         this.isProvisioningEmail = false;
         this.showEmailSetupModal = false;
         sessionStorage.setItem('bcp_email_setup_modal_dismissed', 'true');
+        localStorage.setItem('bcp_email_setup_modal_acknowledged', 'true');
+        localStorage.setItem(ackKey, 'true');
         this.toast.success(res?.message || 'Your email service for notifications has been activated.');
       },
       error: (err) => {
         this.isProvisioningEmail = false;
         this.showEmailSetupModal = false;
         sessionStorage.setItem('bcp_email_setup_modal_dismissed', 'true');
+        localStorage.setItem('bcp_email_setup_modal_acknowledged', 'true');
+        localStorage.setItem(ackKey, 'true');
         this.toast.error(err?.error?.message || 'Unable to activate email service for notifications.');
       }
     });
   }
 
   /**
-   * Dismisses the email setup popup for the current session.
+   * Dismisses the email setup popup permanently for this browser and tenant.
    */
   dismissEmailSetupModal(): void {
     this.showEmailSetupModal = false;
+    const ackKey = `bcp_email_setup_modal_acknowledged_${this.tenantKey || 'default'}`;
     sessionStorage.setItem('bcp_email_setup_modal_dismissed', 'true');
     localStorage.setItem('bcp_email_setup_modal_acknowledged', 'true');
+    localStorage.setItem(ackKey, 'true');
   }
 
   ngOnDestroy(): void {
