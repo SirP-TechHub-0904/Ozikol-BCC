@@ -2205,6 +2205,8 @@ namespace Ozikol_BCC.Api.Controllers
                     FineStatus = s.FineStatus,
                     ClockInUtc = s.AttendanceRecord?.ClockInUtc,
                     ClockOutUtc = s.AttendanceRecord?.ClockOutUtc,
+                    ClockInMethod = s.AttendanceRecord?.ClockInMethod,
+                    ClockOutMethod = s.AttendanceRecord?.ClockOutMethod,
                     IsClockInGeofenceVerified = s.AttendanceRecord?.IsClockInGeofenceVerified ?? false,
                     IsClockOutGeofenceVerified = s.AttendanceRecord?.IsClockOutGeofenceVerified ?? false,
                     ClockInDistanceFromSiteMeters = s.AttendanceRecord?.ClockInDistanceFromSiteMeters,
@@ -2346,6 +2348,8 @@ namespace Ozikol_BCC.Api.Controllers
                     FineStatus = s.FineStatus,
                     ClockInUtc = s.AttendanceRecord?.ClockInUtc,
                     ClockOutUtc = s.AttendanceRecord?.ClockOutUtc,
+                    ClockInMethod = s.AttendanceRecord?.ClockInMethod,
+                    ClockOutMethod = s.AttendanceRecord?.ClockOutMethod,
                     IsClockInGeofenceVerified = s.AttendanceRecord?.IsClockInGeofenceVerified ?? false,
                     IsClockOutGeofenceVerified = s.AttendanceRecord?.IsClockOutGeofenceVerified ?? false,
                     ClockInDistanceFromSiteMeters = s.AttendanceRecord?.ClockInDistanceFromSiteMeters,
@@ -6666,6 +6670,8 @@ namespace Ozikol_BCC.Api.Controllers
             get => _clockOutUtc.HasValue ? (_clockOutUtc.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_clockOutUtc.Value, DateTimeKind.Utc) : _clockOutUtc.Value.ToUniversalTime()) : null;
             set => _clockOutUtc = value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value.Value.ToUniversalTime()) : null;
         }
+        public string? ClockInMethod { get; set; }
+        public string? ClockOutMethod { get; set; }
         public bool IsClockInGeofenceVerified { get; set; }
         public bool IsClockOutGeofenceVerified { get; set; }
         public double? ClockInDistanceFromSiteMeters { get; set; }

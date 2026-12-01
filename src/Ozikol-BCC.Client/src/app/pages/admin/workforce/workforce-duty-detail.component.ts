@@ -394,7 +394,7 @@ import { ToastService } from '../../../core/services/toast.service';
 
                 <div class="timing-box">
                   <span class="timing-lbl">ACTUAL CLOCK-IN</span>
-                  <span class="timing-val text-success" *ngIf="shift.clockInUtc">{{ shift.clockInUtc | date:'shortTime' }}</span>
+                  <span class="timing-val text-success" *ngIf="shift.clockInUtc">{{ shift.clockInUtc | date:'h:mm:ss a' }}</span>
                   <span class="timing-val text-muted" *ngIf="!shift.clockInUtc">Not Clocked In</span>
                   <span class="timing-sub" *ngIf="shift.clockInUtc">{{ shift.clockInUtc | date:'mediumDate' }}</span>
                 </div>
@@ -407,9 +407,15 @@ import { ToastService } from '../../../core/services/toast.service';
 
                 <div class="timing-box">
                   <span class="timing-lbl">ACTUAL CLOCK-OUT</span>
-                  <span class="timing-val text-primary" *ngIf="shift.clockOutUtc">{{ shift.clockOutUtc | date:'shortTime' }}</span>
-                  <span class="timing-val text-muted" *ngIf="!shift.clockOutUtc">Not Clocked Out</span>
-                  <span class="timing-sub" *ngIf="shift.clockOutUtc">{{ shift.clockOutUtc | date:'mediumDate' }}</span>
+                  <ng-container *ngIf="shift.clockOutMethod === 'SystemAutoClose'; else regularMainClockOut">
+                    <span class="timing-val text-danger">Missed Clock-Out</span>
+                    <span class="timing-sub text-danger" *ngIf="shift.clockOutUtc">Auto-closed {{ shift.clockOutUtc | date:'h:mm:ss a' }}</span>
+                  </ng-container>
+                  <ng-template #regularMainClockOut>
+                    <span class="timing-val text-primary" *ngIf="shift.clockOutUtc">{{ shift.clockOutUtc | date:'h:mm:ss a' }}</span>
+                    <span class="timing-val text-muted" *ngIf="!shift.clockOutUtc">Not Clocked Out</span>
+                    <span class="timing-sub" *ngIf="shift.clockOutUtc">{{ shift.clockOutUtc | date:'mediumDate' }}</span>
+                  </ng-template>
                 </div>
               </div>
 
@@ -799,21 +805,38 @@ import { ToastService } from '../../../core/services/toast.service';
             <div class="report-telemetry-grid">
               <div class="telemetry-tile">
                 <span class="t-label">Clock-In</span>
-                <strong class="t-val">{{ shift?.clockInUtc ? (shift.clockInUtc | date:'shortTime') : 'Not Recorded' }}</strong>
+                <strong class="t-val">{{ shift?.clockInUtc ? (shift.clockInUtc | date:'h:mm:ss a') : 'Not Recorded' }}</strong>
               </div>
               <div class="telemetry-tile">
                 <span class="t-label">Clock-Out</span>
-                <strong class="t-val">{{ shift?.clockOutUtc ? (shift.clockOutUtc | date:'shortTime') : 'Not Recorded' }}</strong>
+                <strong
+                  class="t-val"
+                  [style.color]="shift?.clockOutMethod === 'SystemAutoClose' ? '#dc2626' : ''"
+                >
+                  <ng-container *ngIf="shift?.clockOutMethod === 'SystemAutoClose'; else actualClockOutTpl">
+                    Missed Clock-Out
+                    <span style="display: block; font-size: 11px; font-weight: 600; color: #64748b; margin-top: 2px;">
+                      Auto-closed {{ shift?.clockOutUtc ? (shift.clockOutUtc | date:'h:mm:ss a') : '' }}
+                    </span>
+                  </ng-container>
+                  <ng-template #actualClockOutTpl>
+                    {{ shift?.clockOutUtc ? (shift.clockOutUtc | date:'h:mm:ss a') : 'Not Recorded' }}
+                  </ng-template>
+                </strong>
               </div>
               <div class="telemetry-tile">
                 <span class="t-label">Geofence</span>
-                <strong class="t-val" [class.text-emerald]="shift?.isGeofenceVerified" [class.text-amber]="shift?.clockInUtc && !shift?.isGeofenceVerified">
-                  {{ shift?.clockInUtc ? (shift?.isGeofenceVerified ? 'Verified' : 'Out of Bounds') : 'Pending' }}
+                <strong
+                  class="t-val"
+                  [class.text-emerald]="shift?.isClockInGeofenceVerified ?? shift?.isGeofenceVerified"
+                  [class.text-amber]="shift?.clockInUtc && !(shift?.isClockInGeofenceVerified ?? shift?.isGeofenceVerified)"
+                >
+                  {{ shift?.clockInUtc ? ((shift?.isClockInGeofenceVerified ?? shift?.isGeofenceVerified) ? 'Verified' : 'Out of Bounds') : 'Pending' }}
                 </strong>
               </div>
               <div class="telemetry-tile">
                 <span class="t-label">Duty Status</span>
-                <strong class="t-val">{{ shift?.status || 'Scheduled' }}</strong>
+                <strong class="t-val">{{ shift?.clockOutMethod === 'SystemAutoClose' ? 'Auto-Closed (Missed Clock-Out)' : (shift?.status || 'Scheduled') }}</strong>
               </div>
             </div>
 
