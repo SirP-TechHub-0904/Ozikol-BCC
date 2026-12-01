@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, AfterViewInit, ViewChild, ElementRef, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, AfterViewInit, ViewChild, ElementRef, HostListener, NgZone } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
@@ -104,9 +104,9 @@ interface YearMonthGrid {
       </div>
 
       <!-- Next Shift Overview Banner Card(s) — displays all upcoming/active shifts for today or within 1 hour -->
-      <ng-container *ngIf="getUpcomingBannerShifts() as bannerShifts">
+      <ng-container *ngIf="upcomingBannerShifts as bannerShifts">
         <div class="next-shifts-stack" *ngIf="bannerShifts.length > 0; else noNextShiftTpl">
-          <div class="next-shift-banner" *ngFor="let nextShift of bannerShifts; let idx = index" (click)="openShiftStartCountdownModal(nextShift)" style="cursor: pointer;" title="Click to view shift start countdown and duty options">
+          <div class="next-shift-banner" *ngFor="let nextShift of bannerShifts; let idx = index; trackBy: trackByShiftId" (click)="openShiftStartCountdownModal(nextShift)" style="cursor: pointer;" title="Click to view shift start countdown and duty options">
             <div class="nsb-left">
               <div class="nsb-tag-row">
                 <span class="nsb-tag">
@@ -8282,18 +8282,28 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   };
 
   private routeSub?: Subscription;
+  private queryParamsSub?: Subscription;
+  upcomingBannerShifts: Shift[] = [];
 
   constructor(
     private readonly workforceService: WorkforceService,
     private readonly toast: ToastService,
     private readonly route: ActivatedRoute,
     private readonly router: Router,
-    private readonly confirmDialog: ConfirmDialogService
+    private readonly confirmDialog: ConfirmDialogService,
+    private readonly ngZone: NgZone
   ) {
     const curYear = new Date().getFullYear();
     for (let y = curYear - 2; y <= curYear + 3; y++) {
       this.availableYears.push(y);
     }
+  }
+
+  /**
+   * Stable Angular trackBy function for shift lists to prevent unnecessary DOM re-creation.
+   */
+  trackByShiftId(index: number, item: Shift): string {
+    return item?.id || String(index);
   }
 
   ngOnInit(): void {
@@ -8319,10 +8329,33 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       this.loadMyShifts();
     }
 
-    // Start 1-second interval ticker for shift countdown & automatic start popup
-    this.shiftCountdownTimer = setInterval(() => {
-      this.tickUpcomingShiftCountdown();
-    }, 1000);
+    // Run 1-second shift countdown & clock-out watcher OUTSIDE Angular's NgZone so idle ticks
+    // cause zero change detection overhead; re-enter NgZone only when visible UI state changes.
+    this.ngZone.runOutsideAngular(() => {
+      this.shiftCountdownTimer = setInterval(() => {
+        const prevShowStart = this.showShiftCountdownModal;
+        const prevStartText = this.shiftCountdownText;
+        const prevStartingNow = this.isShiftStartingNow;
+        const prevLate = this.isCountdownShiftLate;
+        const prevShowEnd = this.showClockOutPopupModal;
+        const prevEndText = this.clockOutCountdownText;
+        const prevPastEnd = this.isShiftPastScheduledEnd;
+
+        this.tickUpcomingShiftCountdown();
+
+        const uiChanged =
+          prevShowStart !== this.showShiftCountdownModal ||
+          prevShowEnd !== this.showClockOutPopupModal ||
+          (this.showShiftCountdownModal && (prevStartText !== this.shiftCountdownText || prevStartingNow !== this.isShiftStartingNow || prevLate !== this.isCountdownShiftLate)) ||
+          (this.showClockOutPopupModal && (prevEndText !== this.clockOutCountdownText || prevPastEnd !== this.isShiftPastScheduledEnd));
+
+        if (uiChanged) {
+          this.ngZone.run(() => {
+            // Re-enter Angular zone strictly when modal visibility or active ticker digits changed
+          });
+        }
+      }, 1000);
+    });
 
     this.routeSub = this.route.data.subscribe((data) => {
       const tab = data['tab'] || this.route.snapshot.queryParams['tab'];
@@ -8339,7 +8372,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       }, 100);
     });
 
-    this.route.queryParams.subscribe(params => {
+    this.queryParamsSub = this.route.queryParams.subscribe(params => {
       const tab = params['tab'];
       if (tab && tab !== this.activeTab) {
         this.activeTab = tab;
@@ -8419,6 +8452,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
 
   ngOnDestroy(): void {
     this.routeSub?.unsubscribe();
+    this.queryParamsSub?.unsubscribe();
     this.openShiftsSub?.unsubscribe();
     if (this.shiftCountdownTimer) {
       clearInterval(this.shiftCountdownTimer);
@@ -10698,6 +10732,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         this.isLoading = false;
         if (res.isSuccess && res.data) {
           this.shifts = res.data;
+          this.upcomingBannerShifts = this.getUpcomingBannerShifts();
           this.generateCalendar();
         }
       },
