@@ -304,10 +304,6 @@ import { ToastService } from '../../../core/services/toast.service';
                       <span class="material-symbols-outlined">gps_off</span>
                       <span>Device GPS unavailable / denied</span>
                     </div>
-                    <div class="violation-meta-pill" *ngIf="v.ipAddress">
-                      <span class="material-symbols-outlined">lan</span>
-                      <span>IP: {{ v.ipAddress }}</span>
-                    </div>
                   </div>
 
                   <div class="violation-footer-row" *ngIf="v.latitude !== null && v.latitude !== undefined && v.longitude !== null && v.longitude !== undefined">
