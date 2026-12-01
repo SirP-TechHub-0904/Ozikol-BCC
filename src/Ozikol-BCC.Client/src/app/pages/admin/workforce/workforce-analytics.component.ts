@@ -2043,7 +2043,7 @@ export class WorkforceAnalyticsComponent implements OnInit {
         const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
         this.upcomingShifts = list
           .filter((s: any) => !this.isShiftDone(s))
-          .sort((a: any, b: any) => new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime())
+          .sort((a: any, b: any) => new Date(b.startsAtUtc).getTime() - new Date(a.startsAtUtc).getTime())
           .slice(0, 5);
       },
       error: () => {
@@ -2138,6 +2138,10 @@ export class WorkforceAnalyticsComponent implements OnInit {
   getShiftRowClass(shift: any): string {
     if (this.isShiftCancelled(shift)) return 'shift-row-cancelled';
     if (this.isShiftDone(shift)) return 'shift-row-completed';
+    if (this.isShiftPast(shift)) {
+      const hasClockInOrReport = !!(shift?.clockInUtc || shift?.isClockedIn || shift?.reportContent || shift?.reportSubmissionUtc || shift?.reportSubmittedAtUtc);
+      return hasClockInOrReport ? 'shift-row-completed' : 'shift-row-missed';
+    }
     if (this.isShiftMissed(shift)) return 'shift-row-missed';
     const st = (shift?.status || '').toLowerCase();
     if (st === 'inprogress' || st === 'active') return 'shift-row-active';
@@ -2148,6 +2152,10 @@ export class WorkforceAnalyticsComponent implements OnInit {
   getDisplayStatus(shift: any): string {
     if (this.isShiftCancelled(shift)) return 'Cancelled';
     if (this.isShiftDone(shift)) return 'Completed';
+    if (this.isShiftPast(shift)) {
+      const hasClockInOrReport = !!(shift?.clockInUtc || shift?.isClockedIn || shift?.reportContent || shift?.reportSubmissionUtc || shift?.reportSubmittedAtUtc);
+      return hasClockInOrReport ? 'Completed' : 'Missed';
+    }
     if (this.isShiftMissed(shift)) return 'Missed';
     const st = (shift?.status || '').toLowerCase();
     if (st === 'inprogress' || st === 'active') return 'On Duty';

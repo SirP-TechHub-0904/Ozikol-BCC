@@ -90,6 +90,7 @@ interface WorkforcePolicies {
   enforceGeofenceClockInOut?: boolean;
   requireBiometricClockIn?: boolean;
   requireFacialSnapshotClockIn?: boolean;
+  reportSubmissionGraceMinutes?: number;
 }
 
 /**
@@ -1046,6 +1047,41 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
                 </p>
               </div>
             </label>
+          </div>
+
+          <!-- Policy 4: Post-Shift Report Submission Grace Period & Auto-Close -->
+          <div style="padding: 18px; border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; margin-bottom: 18px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 10px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span class="material-symbols-outlined" style="font-size: 20px; color: #0050e5;">hourglass_bottom</span>
+                <div>
+                  <strong style="font-size: 14px; color: #0f172a; display: block;">Shift Report Grace Period &amp; Auto-Close Window</strong>
+                  <span style="font-size: 12px; color: #64748b;">
+                    Grace period after a shift ends for staff to submit their duty report before the background service automatically closes the shift as Completed or Missed.
+                  </span>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <input
+                  type="number"
+                  min="5"
+                  max="240"
+                  [(ngModel)]="policies.reportSubmissionGraceMinutes"
+                  name="reportSubmissionGraceMinutes"
+                  style="width: 88px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13.5px; font-weight: 700; text-align: center;"
+                />
+                <span style="font-size: 12.5px; font-weight: 600; color: #475569;">minutes</span>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+              <span style="font-size: 11.5px; font-weight: 600; color: #64748b;">Quick Presets:</span>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 10" (click)="policies.reportSubmissionGraceMinutes = 10">10 min</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 15" (click)="policies.reportSubmissionGraceMinutes = 15">15 min</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 30" (click)="policies.reportSubmissionGraceMinutes = 30">30 min (Default)</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 45" (click)="policies.reportSubmissionGraceMinutes = 45">45 min</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 60" (click)="policies.reportSubmissionGraceMinutes = 60">1 hour</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 120" (click)="policies.reportSubmissionGraceMinutes = 120">2 hours</button>
+            </div>
           </div>
 
           <div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 10px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 12.5px; margin-bottom: 20px;">
@@ -3883,7 +3919,8 @@ export class WorkforceSettingsComponent implements OnInit {
     shiftCodePrefix: 'SHF',
     enforceGeofenceClockInOut: true,
     requireBiometricClockIn: false,
-    requireFacialSnapshotClockIn: false
+    requireFacialSnapshotClockIn: false,
+    reportSubmissionGraceMinutes: 30
   };
   isSavingPolicies = false;
   isRenumberingShifts = false;

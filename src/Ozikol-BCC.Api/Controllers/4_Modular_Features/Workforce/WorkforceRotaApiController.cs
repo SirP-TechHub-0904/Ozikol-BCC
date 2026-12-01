@@ -4965,7 +4965,8 @@ namespace Ozikol_BCC.Api.Controllers
                 ShiftCodePrefix = shiftCodePrefix,
                 EnforceGeofenceClockInOut = policy?.EnforceGeofenceClockInOut ?? true,
                 RequireBiometricClockIn = policy?.RequireBiometricClockIn ?? false,
-                RequireFacialSnapshotClockIn = policy?.RequireFacialSnapshotClockIn ?? false
+                RequireFacialSnapshotClockIn = policy?.RequireFacialSnapshotClockIn ?? false,
+                ReportSubmissionGraceMinutes = policy?.ReportSubmissionGraceMinutes ?? 30
             };
 
             return Ok(ApiResponse<BcpWorkforcePolicySettingDto>.SuccessResponse(dto, "Workforce policies retrieved successfully."));
@@ -5052,6 +5053,7 @@ namespace Ozikol_BCC.Api.Controllers
             policy.EnforceGeofenceClockInOut = request.EnforceGeofenceClockInOut;
             policy.RequireBiometricClockIn = request.RequireBiometricClockIn;
             policy.RequireFacialSnapshotClockIn = request.RequireFacialSnapshotClockIn;
+            policy.ReportSubmissionGraceMinutes = Math.Clamp(request.ReportSubmissionGraceMinutes > 0 ? request.ReportSubmissionGraceMinutes : 30, 5, 240);
 
             policy.UpdatedUtc = DateTime.UtcNow;
 
@@ -5070,6 +5072,7 @@ namespace Ozikol_BCC.Api.Controllers
                 _db.Entry(policy).Property(p => p.EnforceGeofenceClockInOut).IsModified = false;
                 _db.Entry(policy).Property(p => p.RequireBiometricClockIn).IsModified = false;
                 _db.Entry(policy).Property(p => p.RequireFacialSnapshotClockIn).IsModified = false;
+                _db.Entry(policy).Property(p => p.ReportSubmissionGraceMinutes).IsModified = false;
                 await _db.SaveChangesAsync(ct);
             }
 
@@ -5110,7 +5113,8 @@ namespace Ozikol_BCC.Api.Controllers
                 ShiftCodePrefix = resolvedPrefix,
                 EnforceGeofenceClockInOut = policy.EnforceGeofenceClockInOut,
                 RequireBiometricClockIn = policy.RequireBiometricClockIn,
-                RequireFacialSnapshotClockIn = policy.RequireFacialSnapshotClockIn
+                RequireFacialSnapshotClockIn = policy.RequireFacialSnapshotClockIn,
+                ReportSubmissionGraceMinutes = policy.ReportSubmissionGraceMinutes
             };
 
             return Ok(ApiResponse<BcpWorkforcePolicySettingDto>.SuccessResponse(dto, "Workforce operational policies updated successfully."));
@@ -7196,6 +7200,7 @@ namespace Ozikol_BCC.Api.Controllers
         public bool EnforceGeofenceClockInOut { get; set; } = true;
         public bool RequireBiometricClockIn { get; set; } = false;
         public bool RequireFacialSnapshotClockIn { get; set; } = false;
+        public int ReportSubmissionGraceMinutes { get; set; } = 30;
     }
 
     public class UpdateWorkforcePolicyRequest
@@ -7230,6 +7235,7 @@ namespace Ozikol_BCC.Api.Controllers
         public bool EnforceGeofenceClockInOut { get; set; } = true;
         public bool RequireBiometricClockIn { get; set; } = false;
         public bool RequireFacialSnapshotClockIn { get; set; } = false;
+        public int ReportSubmissionGraceMinutes { get; set; } = 30;
     }
 
     public class ClientOrganizationDto

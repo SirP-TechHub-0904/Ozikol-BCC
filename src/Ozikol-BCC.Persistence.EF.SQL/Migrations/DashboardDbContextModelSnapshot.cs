@@ -6305,6 +6305,9 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<int>("ReportSubmissionGraceMinutes")
+                        .HasColumnType("int");
+
                     b.Property<bool>("RequireBiometricClockIn")
                         .HasColumnType("bit");
 

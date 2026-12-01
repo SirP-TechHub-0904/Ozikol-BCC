@@ -204,6 +204,12 @@ namespace Ozikol_BCC.Domain.Models
         public bool RequireFacialSnapshotClockIn { get; set; } = false;
 
         /// <summary>
+        /// Grace period in minutes after a shift's scheduled end time during which staff may still submit occurrence reports
+        /// before the background auto-close worker marks the shift as Completed or Missed (defaults to 30 minutes).
+        /// </summary>
+        public int ReportSubmissionGraceMinutes { get; set; } = 30;
+
+        /// <summary>
         /// Timestamp when the policy record was created in UTC.
         /// </summary>
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;

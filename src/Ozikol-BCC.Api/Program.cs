@@ -92,6 +92,7 @@ namespace Ozikol_BCC.Api // CI trigger comment – no functional change
             builder.Services.AddHostedService<Ozikol_BCC.Api.Services.BillingRealtimeWorker>();
             // Autonomous background worker that evaluates upcoming shifts and dispatches reminders (default 1h or custom 3 slots)
             builder.Services.AddHostedService<Ozikol_BCC.Api.Services.WorkforceShiftReminderWorker>();
+            builder.Services.AddHostedService<Ozikol_BCC.Api.Services.WorkforceShiftAutoCloseWorker>();
             builder.Services.AddSingleton<Ozikol_BCC.Api.Services.ITemplateSecurityInspectorService, Ozikol_BCC.Api.Services.TemplateSecurityInspectorService>();
             builder.Services.AddMemoryCache();
 
