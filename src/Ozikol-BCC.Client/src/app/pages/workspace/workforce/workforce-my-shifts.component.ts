@@ -654,7 +654,7 @@ interface YearMonthGrid {
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let s of displayedStatementShifts" (click)="openDayDetailForShift(s)" class="clickable-statement-row" title="Click to view full shift details, instructions, and apply excuse">
+                <tr *ngFor="let s of displayedStatementShifts; trackBy: trackByShiftId" (click)="openDayDetailForShift(s)" class="clickable-statement-row" title="Click to view full shift details, instructions, and apply excuse">
                   <td>
                     <span class="shift-code-tag">{{ s.shiftCode }}</span>
                     <div class="venue-cell-sub"><strong>{{ s.postName || 'Security Operative' }}</strong></div>
@@ -9884,21 +9884,40 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     this.recalculateAnalytics();
   }
 
+  private _analyticsCacheVersion = 0;
+  private _filteredShiftsKey = '';
+  private _filteredShiftsCache: Shift[] = [];
+  private _recentBeadsKey = '';
+  private _recentBeadsCache: any[] = [];
+  private _venueDistKey = '';
+  private _venueDistCache: { name: string; hours: number; gross: number; percentage: number; shiftCount: number; effectiveRate: number; isPrimary: boolean }[] = [];
+  private _displayedStmtKey = '';
+  private _displayedStmtCache: Shift[] = [];
+
   recalculateAnalytics(): void {
+    this._analyticsCacheVersion++;
     if (this.activeTab === 'analytics') {
       setTimeout(() => this.renderCharts(), 50);
     }
   }
 
   get filteredAnalyticsShifts(): Shift[] {
-    if (!this.analyticsStartDate || !this.analyticsEndDate) return this.shifts;
+    const key = `${this._analyticsCacheVersion}|${this.shifts.length}|${this.analyticsStartDate}|${this.analyticsEndDate}`;
+    if (key === this._filteredShiftsKey) return this._filteredShiftsCache;
+    this._filteredShiftsKey = key;
+
+    if (!this.analyticsStartDate || !this.analyticsEndDate) {
+      this._filteredShiftsCache = this.shifts;
+      return this._filteredShiftsCache;
+    }
     const start = new Date(this.analyticsStartDate).getTime();
     const end = new Date(this.analyticsEndDate + 'T23:59:59').getTime();
-    return this.shifts.filter(s => {
+    this._filteredShiftsCache = this.shifts.filter(s => {
       if (!s.startsAtUtc) return false;
       const t = new Date(s.startsAtUtc).getTime();
       return t >= start && t <= end;
     });
+    return this._filteredShiftsCache;
   }
 
   get analyticsTotalShifts(): number {
@@ -10020,13 +10039,17 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   get recentClockInBeads(): any[] {
+    const key = `${this._analyticsCacheVersion}|${this.shifts.length}|${this.timesheetList.length}|${this.analyticsStartDate}|${this.analyticsEndDate}`;
+    if (key === this._recentBeadsKey) return this._recentBeadsCache;
+    this._recentBeadsKey = key;
+
     const now = new Date();
     const pastShifts = this.filteredAnalyticsShifts
       .filter(s => s.status === 'Completed' || (s.endsAtUtc && new Date(s.endsAtUtc) < now))
       .sort((a, b) => new Date(b.startsAtUtc).getTime() - new Date(a.startsAtUtc).getTime())
       .slice(0, 10);
 
-    return pastShifts.map(s => {
+    this._recentBeadsCache = pastShifts.map(s => {
       const ts = this.timesheetList.find(t => t.id === s.id || t.shiftCode === s.shiftCode);
       const isLate = this.isShiftLate(s);
       let diffMinutes = 0;
@@ -10067,9 +10090,14 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         tooltip
       };
     });
+    return this._recentBeadsCache;
   }
 
   get venueDistribution(): { name: string; hours: number; gross: number; percentage: number; shiftCount: number; effectiveRate: number; isPrimary: boolean }[] {
+    const key = `${this._analyticsCacheVersion}|${this.shifts.length}|${this.analyticsStartDate}|${this.analyticsEndDate}`;
+    if (key === this._venueDistKey) return this._venueDistCache;
+    this._venueDistKey = key;
+
     const map = new Map<string, { hours: number; gross: number; count: number }>();
     const totalHours = this.analyticsPlannedHours || 1;
 
@@ -10101,7 +10129,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     if (list.length > 0) {
       list[0].isPrimary = true;
     }
-    return list;
+    this._venueDistCache = list;
+    return this._venueDistCache;
   }
 
   isPastDate(d: string | Date | undefined): boolean {
@@ -10268,6 +10297,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   get displayedStatementShifts(): Shift[] {
+    const key = `${this._analyticsCacheVersion}|${this.shifts.length}|${this.timesheetList.length}|${this.analyticsStartDate}|${this.analyticsEndDate}|${this.statementFilter}|${this.statementSearch}|${this.stmtSortCol}|${this.stmtSortDir}`;
+    if (key === this._displayedStmtKey) return this._displayedStmtCache;
+    this._displayedStmtKey = key;
+
     const now = new Date();
     let list = this.filteredAnalyticsShifts;
 
@@ -10294,7 +10327,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     }
 
     const mult = this.stmtSortDir === 'asc' ? 1 : -1;
-    return [...list].sort((a: any, b: any) => {
+    this._displayedStmtCache = [...list].sort((a: any, b: any) => {
       if (this.stmtSortCol === 'startsAtUtc') {
         const tA = a.startsAtUtc ? new Date(a.startsAtUtc).getTime() : 0;
         const tB = b.startsAtUtc ? new Date(b.startsAtUtc).getTime() : 0;
@@ -10320,6 +10353,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       const sB = String(b[this.stmtSortCol] || '').toLowerCase();
       return sA.localeCompare(sB, undefined, { numeric: true }) * mult;
     });
+    return this._displayedStmtCache;
   }
 
   get statementTotalClockedHours(): number {
@@ -10880,6 +10914,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         this.isLoading = false;
         if (res.isSuccess && res.data) {
           this.shifts = res.data;
+          this._analyticsCacheVersion++;
           this.upcomingBannerShifts = this.getUpcomingBannerShifts();
           this.generateCalendar();
           this.tickUpcomingShiftCountdown();
@@ -11021,6 +11056,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         this.isLoading = false;
         if (res.isSuccess && res.data) {
           this.timesheetList = res.data;
+          this._analyticsCacheVersion++;
         }
       },
       error: () => {
