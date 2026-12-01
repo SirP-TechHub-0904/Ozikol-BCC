@@ -19,6 +19,7 @@ import { WorkforceService } from '../../core/services/workforce.service';
 import { MasterHelpService } from '../../core/services/master-help.service';
 import { OneSignalService } from '../../core/services/onesignal.service';
 import { HelpDrawerComponent } from '../../shared/components/help-drawer/help-drawer.component';
+import { GlobalShiftEndModalComponent } from '../../shared/components/global-shift-end-modal/global-shift-end-modal.component';
 import {
   getStoredUserRoles,
   canAccessConsole,
@@ -60,7 +61,7 @@ export interface SuiteInfoDetail {
 @Component({
   selector: 'app-admin-layout',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, AiAssistantComponent, FirstRunSetupModalComponent, TranslatePipe, HelpDrawerComponent],
+  imports: [CommonModule, FormsModule, RouterModule, AiAssistantComponent, FirstRunSetupModalComponent, TranslatePipe, HelpDrawerComponent, GlobalShiftEndModalComponent],
   template: `
     <!-- Sidebar / Navigation Drawer -->
     <aside id="sidebar" [class.collapsed]="sidebarCollapsed" [attr.data-bcp-sidebar]="isConsoleActive ? 'console' : 'workspace'">
@@ -1986,6 +1987,11 @@ export interface SuiteInfoDetail {
       [brandName]="brandName"
       (completed)="onFirstRunCompleted($event)">
     </app-first-run-setup-modal>
+
+    <!-- Global End-of-Shift Clock-Out & Extension Monitor (works from any route, zero-freeze outside NgZone) -->
+    <app-global-shift-end-modal
+      [enabled]="isFeatureActive('bcp-staff-rota') || isFeatureActive('bcp-attendance-tracking')">
+    </app-global-shift-end-modal>
 
     <!-- Workspace Email Service Notification Popup Modal (noreply@tenant.ozikol.cloud) -->
     <div class="modal-backdrop oz-lang-modal-backdrop" *ngIf="showEmailSetupModal && !showFirstRunModal">

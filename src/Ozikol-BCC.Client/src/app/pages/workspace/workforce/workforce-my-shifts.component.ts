@@ -8303,6 +8303,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
 
   private routeSub?: Subscription;
   private queryParamsSub?: Subscription;
+  /** Tracks a shift ID deep-linked from a Push/In-App/Email shift-end alert (?action=clockout&shiftId=...). */
+  private pendingDeepLinkClockOutShiftId: string | null = null;
   private resizeDebounceTimer: any = null;
   upcomingBannerShifts: Shift[] = [];
 
@@ -8413,6 +8415,12 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       } else if (!dateParam && this.selectedDay) {
         this.selectedDay = null;
         this.showDayExcuseForm = false;
+      }
+
+      // Support deep-links from Shift-End Push/In-App/Email notifications (?action=clockout&shiftId=...)
+      if (params['action'] === 'clockout' && params['shiftId']) {
+        this.pendingDeepLinkClockOutShiftId = params['shiftId'];
+        this.tryOpenDeepLinkedClockOutModal();
       }
     });
   }
@@ -10918,6 +10926,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.upcomingBannerShifts = this.getUpcomingBannerShifts();
           this.generateCalendar();
           this.tickUpcomingShiftCountdown();
+          this.tryOpenDeepLinkedClockOutModal();
         }
       },
       error: () => {
@@ -10926,6 +10935,24 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       }
     });
     this.loadLeaveRequests();
+  }
+
+  /**
+   * Opens the End-of-Shift Clock-Out / Extend popup immediately when navigated via a deep-linked
+   * Push, In-App, or Email notification (?action=clockout&shiftId=...).
+   */
+  private tryOpenDeepLinkedClockOutModal(): void {
+    if (!this.pendingDeepLinkClockOutShiftId || !this.shifts || this.shifts.length === 0) return;
+
+    const target = this.shifts.find(s => s.id === this.pendingDeepLinkClockOutShiftId);
+    this.pendingDeepLinkClockOutShiftId = null;
+
+    if (target && target.isClockedIn && !target.isClockedOut) {
+      this.dismissedClockOutShiftIds.delete(target.id);
+      this.activeClockOutShift = target;
+      this.showClockOutPopupModal = true;
+      this.tickUpcomingShiftCountdown();
+    }
   }
 
   getCountdown(s: Shift): string {

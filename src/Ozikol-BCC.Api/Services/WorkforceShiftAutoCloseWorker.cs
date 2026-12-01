@@ -8,8 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Ozikol.MasterPersistence.EF.MasterSQL;
+using Ozikol_BCC.Application.Interfaces.Services;
 using Ozikol_BCC.Infrastructure.TenantSupport;
 using Ozikol_BCC.Persistence.EF.SQL;
+using static Ozikol_BCC.Domain.Enum.Enum;
 
 namespace Ozikol_BCC.Api.Services
 {
@@ -160,6 +162,7 @@ namespace Ozikol_BCC.Api.Services
             try
             {
                 expiredCandidates = await db.BcpShifts
+                    .Include(s => s.ClientSite)
                     .Include(s => s.AttendanceRecord)
                     .Include(s => s.Assignments)
                     .Where(s => s.EndsAtUtc <= nowUtc && OpenShiftStatuses.Contains(s.Status))
@@ -169,6 +172,7 @@ namespace Ozikol_BCC.Api.Services
             {
                 // Defensive fallback if per-staff extra minutes columns are pending migration
                 expiredCandidates = await db.BcpShifts
+                    .Include(s => s.ClientSite)
                     .Include(s => s.AttendanceRecord)
                     .Where(s => s.EndsAtUtc <= nowUtc && OpenShiftStatuses.Contains(s.Status))
                     .ToListAsync(ct);
@@ -178,6 +182,7 @@ namespace Ozikol_BCC.Api.Services
 
             int closedCompleted = 0;
             int closedMissed = 0;
+            var autoClosedNotices = new List<(Ozikol_BCC.Domain.Models.BcpShift Shift, string UserId, DateTime EffectiveOutUtc)>();
 
             foreach (var shift in expiredCandidates)
             {
@@ -217,6 +222,11 @@ namespace Ozikol_BCC.Api.Services
                         att.BillableHours = Math.Round(netBillable, 2);
                         att.OvertimeHours = Math.Round(overtime, 2);
                         att.UpdatedUtc = nowUtc;
+
+                        if (!string.IsNullOrWhiteSpace(att.UserId))
+                        {
+                            autoClosedNotices.Add((shift, att.UserId, effectiveOut));
+                        }
                     }
 
                     shift.Status = "Completed";
@@ -239,6 +249,83 @@ namespace Ozikol_BCC.Api.Services
                     tenantKey,
                     closedCompleted,
                     closedMissed);
+
+                // Dispatch In-App + Push + Email receipt to staff whose open session was auto-closed as a Missed Clock-Out
+                if (autoClosedNotices.Count > 0)
+                {
+                    await DispatchAutoCloseNotificationsAsync(db, tenantKey, autoClosedNotices, ct);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Dispatches de-duplicated In-App, Push, and Email notifications to personnel whose active shift
+        /// was automatically closed after the post-shift grace period elapsed without a manual clock-out.
+        /// </summary>
+        /// <param name="db">Tenant database context.</param>
+        /// <param name="tenantKey">Resolved tenant key.</param>
+        /// <param name="notices">Auto-closed shift sessions to notify.</param>
+        /// <param name="ct">Cancellation token.</param>
+        private async Task DispatchAutoCloseNotificationsAsync(
+            DashboardDbContext db,
+            string tenantKey,
+            List<(Ozikol_BCC.Domain.Models.BcpShift Shift, string UserId, DateTime EffectiveOutUtc)> notices,
+            CancellationToken ct)
+        {
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var tenantProvider = scope.ServiceProvider.GetService<ITenantProvider>();
+                using var asyncTenantScope = tenantProvider?.BeginScope(tenantKey);
+                var dispatcher = scope.ServiceProvider.GetService<ICentralNotificationDispatcher>();
+                if (dispatcher == null) return;
+
+                var userIds = notices.Select(n => n.UserId).Distinct().ToList();
+                var profiles = await db.Users
+                    .IgnoreQueryFilters()
+                    .AsNoTracking()
+                    .Where(u => userIds.Contains(u.Id))
+                    .ToListAsync(ct);
+                var profileLookup = profiles.ToDictionary(u => u.Id);
+
+                foreach (var (shift, userId, effectiveOutUtc) in notices)
+                {
+                    var key = $"ShiftEndAlert:{shift.Id}:AutoClosed";
+                    if (await db.BcpNotifications.AnyAsync(n => n.UserId == userId && n.Module == "WorkforceShiftEndAlert" && n.MetadataJson == key, ct))
+                    {
+                        continue;
+                    }
+
+                    profileLookup.TryGetValue(userId, out var userProfile);
+                    var siteName = shift.ClientSite?.SiteName ?? "Assigned Site";
+                    var title = $"Missed Clock-Out: Shift {shift.ShiftCode} Auto-Closed";
+
+                    await dispatcher.DispatchAsync(new NotificationDispatchPayload
+                    {
+                        TargetType = NotificationDispatchTarget.SingleUser,
+                        TargetUserId = userId,
+                        RecipientEmail = userProfile?.Email,
+                        RecipientName = userProfile?.FullName ?? userProfile?.Email ?? "Staff Member",
+                        TenantKey = shift.TenantKey,
+                        Title = title,
+                        Message = $"Your shift (**{shift.ShiftCode}**) at **{siteName}** was automatically closed at **{effectiveOutUtc:HH:mm:ss} UTC** because the post-shift grace window elapsed without a manual clock-out.\n\n" +
+                                  $"If you worked additional time or need your attendance adjusted, please contact your supervisor.",
+                        EmailSubject = title,
+                        PushTitle = $"Missed Clock-Out: {shift.ShiftCode} Auto-Closed",
+                        PushBody = $"Shift {shift.ShiftCode} at {siteName} was auto-closed after the grace period. Contact your supervisor if you worked extra time.",
+                        Channels = NotificationChannels.InApp | NotificationChannels.Push | NotificationChannels.Email,
+                        Severity = NotificationSeverity.Error,
+                        Category = BcpMessageCategory.System,
+                        Module = "WorkforceShiftEndAlert",
+                        ActionUrl = "/workforce/workspace/my-shifts",
+                        Icon = "error_outline",
+                        MetadataJson = key
+                    }, ct);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "WorkforceShiftAutoCloseWorker [{TenantKey}] failed to dispatch auto-close notifications.", tenantKey);
             }
         }
 
