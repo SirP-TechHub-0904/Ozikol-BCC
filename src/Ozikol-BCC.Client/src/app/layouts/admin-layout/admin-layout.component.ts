@@ -5682,6 +5682,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   }
 
   loadSidebarForms(): void {
+    if (!this.isAdmin) return;
     this.api.get<any>('PageFormsApi').subscribe({
       next: (res) => {
         if (res && res.isSuccess && Array.isArray(res.data) && res.data.length > 0) {
@@ -5935,18 +5936,20 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
 
     this.loadTerminologyAliases();
 
-    this.api.get<any>('UsersApi/profile').subscribe({
-      next: (res) => {
-        if (res?.data) {
-          const first = res.data.firstName || 'Admin';
-          const last = res.data.lastName || 'User';
-          this.userFullName = `${first} ${last}`.trim();
-          this.userEmail = res.data.email || 'cola@admin.com';
-          this.userInitials = `${first[0]}${last[0]}`.toUpperCase();
-        }
-      },
-      error: () => { }
-    });
+    if (this.isAdmin) {
+      this.api.get<any>('UsersApi/profile').subscribe({
+        next: (res) => {
+          if (res?.data) {
+            const first = res.data.firstName || 'Admin';
+            const last = res.data.lastName || 'User';
+            this.userFullName = `${first} ${last}`.trim();
+            this.userEmail = res.data.email || 'cola@admin.com';
+            this.userInitials = `${first[0]}${last[0]}`.toUpperCase();
+          }
+        },
+        error: () => { }
+      });
+    }
 
     this.api.get<any>('SettingsApi/ecommerce').subscribe({
       next: (res) => {
@@ -5958,32 +5961,34 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       error: () => { }
     });
 
-    this.api.get<any>('DashboardApi/metrics').subscribe({
-      next: (res) => {
-        if (res?.data?.masterTenantInfo) {
-          const info = res.data.masterTenantInfo;
-          this.customDomain = info.customDomain || '';
-          this.primaryDomain = info.primaryDomain || '';
-          this.websiteUrl = info.websiteUrl || '';
-          this.tenantKey = info.tenantKey || '';
-          if (this.customDomain) {
-            localStorage.setItem('tenant_custom_domain', this.customDomain);
-          } else {
-            localStorage.removeItem('tenant_custom_domain');
+    if (this.isAdmin) {
+      this.api.get<any>('DashboardApi/metrics').subscribe({
+        next: (res) => {
+          if (res?.data?.masterTenantInfo) {
+            const info = res.data.masterTenantInfo;
+            this.customDomain = info.customDomain || '';
+            this.primaryDomain = info.primaryDomain || '';
+            this.websiteUrl = info.websiteUrl || '';
+            this.tenantKey = info.tenantKey || '';
+            if (this.customDomain) {
+              localStorage.setItem('tenant_custom_domain', this.customDomain);
+            } else {
+              localStorage.removeItem('tenant_custom_domain');
+            }
+            if (this.primaryDomain) {
+              localStorage.setItem('tenant_primary_domain', this.primaryDomain);
+            }
+            if (this.websiteUrl) {
+              localStorage.setItem('tenant_website_url', this.websiteUrl);
+            }
+            if (this.tenantKey) {
+              localStorage.setItem('tenant_key', this.tenantKey);
+            }
           }
-          if (this.primaryDomain) {
-            localStorage.setItem('tenant_primary_domain', this.primaryDomain);
-          }
-          if (this.websiteUrl) {
-            localStorage.setItem('tenant_website_url', this.websiteUrl);
-          }
-          if (this.tenantKey) {
-            localStorage.setItem('tenant_key', this.tenantKey);
-          }
-        }
-      },
-      error: () => { }
-    });
+        },
+        error: () => { }
+      });
+    }
   }
 
   /**
