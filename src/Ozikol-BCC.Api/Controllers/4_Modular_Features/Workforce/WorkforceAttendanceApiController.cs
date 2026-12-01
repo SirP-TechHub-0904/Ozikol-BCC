@@ -506,6 +506,7 @@ namespace Ozikol_BCC.Api.Controllers
         public double? AccuracyMeters { get; set; }
         public string? Method { get; set; } = "MobileGps";
         public string? PhotoUrl { get; set; }
+        public string? Note { get; set; }
     }
 
     public class ClockOutResultDto

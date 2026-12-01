@@ -1799,6 +1799,15 @@ namespace Ozikol_BCC.Api.Controllers
             att.SupervisorApproved = false;
             att.UpdatedUtc = nowUtc;
 
+            if (!string.IsNullOrWhiteSpace(request.Note))
+            {
+                var noteEntry = $"[Duty Clock-Out Report - {nowUtc:yyyy-MM-dd HH:mm} UTC]: {request.Note.Trim()}";
+                shift.ReportContent = string.IsNullOrWhiteSpace(shift.ReportContent)
+                    ? noteEntry
+                    : $"{shift.ReportContent}\n\n{noteEntry}";
+                shift.ReportSubmissionUtc = nowUtc;
+            }
+
             shift.Status = "Completed";
             shift.UpdatedUtc = nowUtc;
 
