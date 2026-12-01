@@ -2035,6 +2035,10 @@ export class WorkforceAnalyticsComponent implements OnInit {
     });
   }
 
+  /**
+   * Loads the next 5 genuinely upcoming or currently active shifts (excluding completed,
+   * cancelled, missed, and past-end shifts), ordered soonest first.
+   */
   loadUpcomingShifts(): void {
     this.isLoadingUpcomingShifts = true;
     this.workforceService.getShifts().subscribe({
@@ -2042,8 +2046,13 @@ export class WorkforceAnalyticsComponent implements OnInit {
         this.isLoadingUpcomingShifts = false;
         const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
         this.upcomingShifts = list
-          .filter((s: any) => !this.isShiftDone(s))
-          .sort((a: any, b: any) => new Date(b.startsAtUtc).getTime() - new Date(a.startsAtUtc).getTime())
+          .filter((s: any) =>
+            !this.isShiftDone(s) &&
+            !this.isShiftCancelled(s) &&
+            !this.isShiftMissed(s) &&
+            !this.isShiftPast(s)
+          )
+          .sort((a: any, b: any) => new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime())
           .slice(0, 5);
       },
       error: () => {
