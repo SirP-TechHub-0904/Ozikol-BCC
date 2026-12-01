@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, AfterViewInit, ViewChild, ElementRef, HostListener, NgZone } from '@angular/core';
+import { Component, OnInit, OnDestroy, AfterViewInit, ViewChild, ElementRef, HostListener, NgZone, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
@@ -2858,7 +2858,7 @@ interface YearMonthGrid {
                 <span *ngIf="isShiftStartingNow && !isCountdownShiftLate">DUTY WINDOW ACTIVE &bull; STARTED AT {{ activeCountdownShift.startsAtUtc | date:'HH:mm' }}</span>
                 <span *ngIf="isCountdownShiftLate">LATE ARRIVAL &bull; STARTED AT {{ activeCountdownShift.startsAtUtc | date:'HH:mm' }}</span>
               </div>
-              <div class="ticker-digits">{{ shiftCountdownText }}</div>
+              <div class="ticker-digits" #startTickerDigitsEl>{{ shiftCountdownText }}</div>
               <div class="ticker-status-msg">
                 <span *ngIf="!isShiftStartingNow">Get ready for post briefing and clock in when you arrive on site.</span>
                 <span *ngIf="isShiftStartingNow && !isCountdownShiftLate">Started {{ shiftElapsedHumanText }} ago &mdash; clock in now to record an on-time arrival.</span>
@@ -2975,7 +2975,7 @@ interface YearMonthGrid {
                 <span *ngIf="!isShiftPastScheduledEnd">SHIFT CLOSING IN &bull; ENDS AT {{ activeClockOutShift.endsAtUtc | date:'HH:mm' }}</span>
                 <span *ngIf="isShiftPastScheduledEnd">GRACE WINDOW REMAINING &bull; ENDED AT {{ activeClockOutShift.endsAtUtc | date:'HH:mm' }}</span>
               </div>
-              <div class="ticker-digits">{{ clockOutCountdownText }}</div>
+              <div class="ticker-digits" #clockOutTickerDigitsEl>{{ clockOutCountdownText }}</div>
               <div class="ticker-status-msg">
                 <span *ngIf="!isShiftPastScheduledEnd">Your scheduled shift ends shortly. Clock out on time or request extra minutes if staying longer.</span>
                 <span *ngIf="isShiftPastScheduledEnd">Scheduled close time passed. Clock out now or request extra minutes before the shift auto-closes.</span>
@@ -8298,8 +8298,12 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     preferredContactPhone: ''
   };
 
+  @ViewChild('startTickerDigitsEl') startTickerDigitsEl?: ElementRef<HTMLElement>;
+  @ViewChild('clockOutTickerDigitsEl') clockOutTickerDigitsEl?: ElementRef<HTMLElement>;
+
   private routeSub?: Subscription;
   private queryParamsSub?: Subscription;
+  private resizeDebounceTimer: any = null;
   upcomingBannerShifts: Shift[] = [];
 
   constructor(
@@ -8308,7 +8312,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     private readonly route: ActivatedRoute,
     private readonly router: Router,
     private readonly confirmDialog: ConfirmDialogService,
-    private readonly ngZone: NgZone
+    private readonly ngZone: NgZone,
+    private readonly cdr: ChangeDetectorRef
   ) {
     const curYear = new Date().getFullYear();
     for (let y = curYear - 2; y <= curYear + 3; y++) {
@@ -8347,29 +8352,36 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       this.loadMyShifts();
     }
 
-    // Run 1-second shift countdown & clock-out watcher OUTSIDE Angular's NgZone so idle ticks
-    // cause zero change detection overhead; re-enter NgZone only when visible UI state changes.
+    // Run 1-second shift countdown & clock-out watcher completely OUTSIDE Angular's NgZone.
+    // Ticker digits are updated directly on the DOM node (0 Angular CD cycles/sec); we ONLY
+    // re-enter NgZone when a modal opens, closes, or transitions stage (e.g. Closing -> Grace Window).
     this.ngZone.runOutsideAngular(() => {
       this.shiftCountdownTimer = setInterval(() => {
         const prevShowStart = this.showShiftCountdownModal;
-        const prevStartText = this.shiftCountdownText;
         const prevStartingNow = this.isShiftStartingNow;
         const prevLate = this.isCountdownShiftLate;
         const prevShowEnd = this.showClockOutPopupModal;
-        const prevEndText = this.clockOutCountdownText;
         const prevPastEnd = this.isShiftPastScheduledEnd;
 
         this.tickUpcomingShiftCountdown();
 
-        const uiChanged =
+        // Direct DOM text update for active countdown digits (zero Angular change detection overhead)
+        if (this.showShiftCountdownModal && this.startTickerDigitsEl?.nativeElement) {
+          this.startTickerDigitsEl.nativeElement.textContent = this.shiftCountdownText;
+        }
+        if (this.showClockOutPopupModal && this.clockOutTickerDigitsEl?.nativeElement) {
+          this.clockOutTickerDigitsEl.nativeElement.textContent = this.clockOutCountdownText;
+        }
+
+        const structuralChange =
           prevShowStart !== this.showShiftCountdownModal ||
           prevShowEnd !== this.showClockOutPopupModal ||
-          (this.showShiftCountdownModal && (prevStartText !== this.shiftCountdownText || prevStartingNow !== this.isShiftStartingNow || prevLate !== this.isCountdownShiftLate)) ||
-          (this.showClockOutPopupModal && (prevEndText !== this.clockOutCountdownText || prevPastEnd !== this.isShiftPastScheduledEnd));
+          (this.showShiftCountdownModal && (prevStartingNow !== this.isShiftStartingNow || prevLate !== this.isCountdownShiftLate)) ||
+          (this.showClockOutPopupModal && prevPastEnd !== this.isShiftPastScheduledEnd);
 
-        if (uiChanged) {
+        if (structuralChange) {
           this.ngZone.run(() => {
-            // Re-enter Angular zone strictly when modal visibility or active ticker digits changed
+            this.cdr.detectChanges();
           });
         }
       }, 1000);
@@ -8419,7 +8431,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   onWindowResize(): void {
     this.checkScrollArrows();
     if (this.activeTab === 'analytics') {
-      this.renderCharts();
+      if (this.resizeDebounceTimer) clearTimeout(this.resizeDebounceTimer);
+      this.resizeDebounceTimer = setTimeout(() => {
+        this.renderCharts();
+      }, 250);
     }
   }
 
@@ -8475,6 +8490,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     if (this.shiftCountdownTimer) {
       clearInterval(this.shiftCountdownTimer);
       this.shiftCountdownTimer = null;
+    }
+    if (this.resizeDebounceTimer) {
+      clearTimeout(this.resizeDebounceTimer);
+      this.resizeDebounceTimer = null;
     }
     if (this.hoursBarChart) {
       this.hoursBarChart.destroy();
@@ -10863,6 +10882,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.shifts = res.data;
           this.upcomingBannerShifts = this.getUpcomingBannerShifts();
           this.generateCalendar();
+          this.tickUpcomingShiftCountdown();
         }
       },
       error: () => {
