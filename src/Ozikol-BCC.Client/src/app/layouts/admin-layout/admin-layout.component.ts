@@ -705,6 +705,16 @@ export interface SuiteInfoDetail {
               </li>
               <li>
                 <div class="sub-nav-wrapper">
+                  <a routerLink="/workforce/console/shift-history" [class.active]="isCurrentRoute('/workforce/console/shift-history')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">history</span>Shift History</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/workforce/console/shift-history')" (click)="togglePin('Shift History', '/workforce/console/shift-history', 'history')" [title]="isPinned('/workforce/console/shift-history') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/workforce/console/shift-history') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/messages" [class.active]="isCurrentRoute('/workforce/console/messages')" class="sub-nav-item">
                     <span class="sub-nav-content">
                       <span class="material-symbols-outlined sub-icon">forum</span>

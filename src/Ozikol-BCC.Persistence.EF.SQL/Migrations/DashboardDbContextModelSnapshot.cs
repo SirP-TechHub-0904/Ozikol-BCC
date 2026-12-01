@@ -4752,6 +4752,15 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(6,2)");
 
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<decimal?>("ApprovedHours")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(8,2)");
+
                     b.Property<decimal?>("BillableHours")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(6,2)");

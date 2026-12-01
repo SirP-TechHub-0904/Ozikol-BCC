@@ -7,6 +7,7 @@ import { Chart, registerables } from 'chart.js';
 import { WorkforceService, Shift } from '../../../core/services/workforce.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
+import { ShiftHistoryBoardComponent } from '../../../shared/components/shift-history-board/shift-history-board.component';
 
 Chart.register(...registerables);
 
@@ -52,7 +53,7 @@ interface YearMonthGrid {
 @Component({
   selector: 'app-workforce-my-shifts',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, ShiftHistoryBoardComponent],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical BCC Page Header -->
@@ -1898,149 +1899,13 @@ interface YearMonthGrid {
 
       <!-- TAB 3: TIMESHEETS (DUTY HOURS & PAY SUMMARY) -->
       <div *ngIf="activeTab === 'timesheets' && !isLoading">
-        <!-- 4 KPI Summary Cards Matching Canonical Design -->
-        <div class="metrics-grid mb-4">
-          <div class="metric-card">
-            <div class="card-top">
-              <div class="card-icon bg-blue">
-                <span class="material-symbols-outlined">task_alt</span>
-              </div>
-              <span class="card-chip chip-blue">Completed</span>
-            </div>
-            <div class="card-value">{{ timesheetList.length }}</div>
-            <div class="card-label">Completed Duties</div>
-            <div class="card-sub-info">
-              <span>Recorded shifts</span>
-            </div>
-          </div>
-
-          <div class="metric-card">
-            <div class="card-top">
-              <div class="card-icon bg-teal">
-                <span class="material-symbols-outlined">schedule</span>
-              </div>
-              <span class="card-chip chip-teal">Logged Time</span>
-            </div>
-            <div class="card-value">{{ getTotalTimesheetHours() }} hrs</div>
-            <div class="card-label">Total Worked Hours</div>
-            <div class="card-sub-info">
-              <span>Hours after break deduction</span>
-            </div>
-          </div>
-
-          <div class="metric-card">
-            <div class="card-top">
-              <div class="card-icon bg-amber">
-                <span class="material-symbols-outlined">payments</span>
-              </div>
-              <span class="card-chip chip-amber">Pre-Deductions</span>
-            </div>
-            <div class="card-value">{{ currencySymbol }}{{ getTotalGrossPay() | number:'1.2-2' }}</div>
-            <div class="card-label">Gross Earnings</div>
-            <div class="card-sub-info">
-              <span>Standard + overtime wages</span>
-            </div>
-          </div>
-
-          <div class="metric-card">
-            <div class="card-top">
-              <div class="card-icon bg-green">
-                <span class="material-symbols-outlined">account_balance_wallet</span>
-              </div>
-              <span class="card-chip chip-teal">Net Pay</span>
-            </div>
-            <div class="card-value">{{ currencySymbol }}{{ getTotalNetPay() | number:'1.2-2' }}</div>
-            <div class="card-label">Net Remuneration</div>
-            <div class="card-sub-info">
-              <span>After fine deductions</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Timesheet History Table -->
-        <div class="cms-card">
-          <div class="table-toolbar">
-            <div class="toolbar-left">
-              <h3>Duty History &amp; Attendance Logs</h3>
-              <span class="count-badge" *ngIf="timesheetList.length > 0">{{ timesheetList.length }} Records</span>
-            </div>
-            <div class="toolbar-right">
-              <button type="button" class="btn btn-outline" (click)="loadTimesheets()">
-                <span class="material-symbols-outlined" [class.spin]="isLoading">refresh</span>
-                <span>Refresh</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="empty-state-card" *ngIf="timesheetList.length === 0">
-            <div class="empty-icon-circle">
-              <span class="material-symbols-outlined">receipt_long</span>
-            </div>
-            <h3>No Timesheet Records Found</h3>
-            <p>Completed shifts with attendance logs will appear here for payroll calculation.</p>
-          </div>
-
-          <div class="table-responsive" *ngIf="timesheetList.length > 0">
-            <table class="cms-table">
-              <thead>
-                <tr>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'siteName'" (click)="toggleTsSort('siteName')">
-                    <span class="th-sort-wrap">Shift / Site <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'siteName') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'startsAtUtc'" (click)="toggleTsSort('startsAtUtc')">
-                    <span class="th-sort-wrap">Date <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'startsAtUtc') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'startsAtUtc'" (click)="toggleTsSort('startsAtUtc')">
-                    <span class="th-sort-wrap">Scheduled Window <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'startsAtUtc') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'clockInUtc'" (click)="toggleTsSort('clockInUtc')">
-                    <span class="th-sort-wrap">Clock-In / Out <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'clockInUtc') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'duration'" (click)="toggleTsSort('duration')">
-                    <span class="th-sort-wrap">Duration <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'duration') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'hourlyPayRate'" (click)="toggleTsSort('hourlyPayRate')">
-                    <span class="th-sort-wrap">Rate <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'hourlyPayRate') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'fineAmount'" (click)="toggleTsSort('fineAmount')">
-                    <span class="th-sort-wrap">Deductions / Fines <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'fineAmount') }}</span></span>
-                  </th>
-                  <th class="sortable-th text-end" [class.active-sort]="tsSortCol === 'netPay'" (click)="toggleTsSort('netPay')">
-                    <span class="th-sort-wrap">Net Pay <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'netPay') }}</span></span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let t of sortedTimesheetList">
-                  <td>
-                    <div class="venue-cell-title">{{ t.siteName }}</div>
-                    <div class="venue-cell-sub">{{ t.shiftCode }} &bull; {{ t.postName }}</div>
-                  </td>
-                  <td>{{ t.startsAtUtc | date:'dd MMM yyyy' }}</td>
-                  <td>{{ t.startsAtUtc | date:'HH:mm' }} - {{ t.endsAtUtc | date:'HH:mm' }}</td>
-                  <td>
-                    <span *ngIf="t.clockInUtc" class="text-success fw-bold">{{ t.clockInUtc | date:'HH:mm' }}</span>
-                    <span *ngIf="!t.clockInUtc" class="text-muted">—</span>
-                    to
-                    <span *ngIf="t.clockOutUtc" class="text-success fw-bold">{{ t.clockOutUtc | date:'HH:mm' }}</span>
-                    <span *ngIf="!t.clockOutUtc" class="text-muted">—</span>
-                  </td>
-                  <td>{{ t.actualDurationHours || t.plannedDurationHours }} hrs</td>
-                  <td>{{ currencySymbol }}{{ t.hourlyPayRate || 10 }}/hr</td>
-                  <td>
-                    <span *ngIf="t.fineAttached" class="badge-fine-negative">
-                      -{{ currencySymbol }}{{ t.fineAmount || 0 }} ({{ t.fineReason || 'Fine' }})
-                    </span>
-                    <span *ngIf="!t.fineAttached" class="badge-fine-zero">None</span>
-                  </td>
-                  <td class="text-end fw-bold text-success">
-                    {{ currencySymbol }}{{ getShiftNetPay(t) | number:'1.2-2' }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <app-shift-history-board
+          mode="staff-self"
+          [currencyOverride]="currencySymbol"
+          title="Duty History &amp; Attendance Logs"
+          subtitle="Your worked shifts, extra minutes, admin approval status, and net remuneration."
+          [showKpis]="true">
+        </app-shift-history-board>
       </div>
 
       <!-- TAB 4: TIME OFF & LEAVE -->
