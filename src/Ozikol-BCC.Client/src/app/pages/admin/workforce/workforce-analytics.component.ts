@@ -576,7 +576,7 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
                           <span class="material-symbols-outlined">event_note</span>
                           <span>View Shift Manager</span>
                         </a>
-                        <a routerLink="/workforce/console/schedule/create" class="btn btn-primary">
+                        <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary">
                           <span class="material-symbols-outlined">add</span>
                           <span>Schedule Shift</span>
                         </a>

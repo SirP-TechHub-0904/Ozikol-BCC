@@ -193,11 +193,11 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
               <span class="material-symbols-outlined">assignment_ind</span>
               <span>Duty History &amp; Staff</span>
             </a>
-            <a [routerLink]="['/workforce/console/sites/edit', s.id]" class="btn btn-outline full-width">
+            <a *ozCanEdit="'bcp-staff-rota'" [routerLink]="['/workforce/console/sites/edit', s.id]" class="btn btn-outline full-width">
               <span class="material-symbols-outlined">tune</span>
               <span>Edit Geofence &amp; Orders</span>
             </a>
-            <div class="site-card-subactions">
+            <div class="site-card-subactions" *ozCanEdit="'bcp-staff-rota'">
               <button
                 type="button"
                 class="btn-subaction"
@@ -319,6 +319,7 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
                       <span class="material-symbols-outlined">assignment_ind</span>
                       <span>Duty &amp; Staff</span>
                     </a>
+                    <ng-container *ozCanEdit="'bcp-staff-rota'">
                     <a [routerLink]="['/workforce/console/sites/edit', s.id]" class="btn-action-sm" title="Edit Geofence &amp; Orders">
                       <span class="material-symbols-outlined">edit</span>
                       <span>Edit</span>
@@ -353,6 +354,7 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
                       <span class="material-symbols-outlined">delete</span>
                       <span>Delete</span>
                     </button>
+                    </ng-container>
                     <span
                       class="btn-action-sm btn-action-locked"
                       *ngIf="(s.totalShiftsCount || 0) > 0"
@@ -377,10 +379,12 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
         <h3>No Operating Sites Found</h3>
         <p *ngIf="searchQuery || selectedLicenceFilter">No client sites match the current search filters. Clear your filters to see all sites.</p>
         <p *ngIf="!searchQuery && !selectedLicenceFilter">Add your customer posts and geofence locations to begin scheduling shifts and enforcing check-in bounds.</p>
+        <ng-container *ozCanEdit="'bcp-staff-rota'">
         <a routerLink="/workforce/console/sites/create" class="btn btn-primary" *ngIf="!searchQuery && !selectedLicenceFilter">
           <span class="material-symbols-outlined">add_location_alt</span>
           <span>Add Client Site</span>
         </a>
+        </ng-container>
       </div>
 
       <!-- 6. Info Modal (i) -->

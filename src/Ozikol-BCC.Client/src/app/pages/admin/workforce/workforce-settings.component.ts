@@ -99,13 +99,14 @@ interface WorkforcePolicies {
 export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance' | 'forms' | 'staff-types' | 'documents' | 'emergency' | 'payroll';
 
 import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+import { canEditFeatureScope, isReadOnlyUser } from '../../../core/utils/user-role.utils';
 
 @Component({
   selector: 'app-workforce-settings',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
-    <div class="settings-page">
+    <div class="settings-page" [class.readonly-settings]="!canEditSettings">
       <!-- Canonical Dashboard Page Header -->
       <div class="page-header">
         <div class="header-left">
@@ -157,7 +158,6 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
           >
             <span class="material-symbols-outlined">add</span> Add Document Category
           </button>
-          </ng-container>
           <button
             type="button"
             class="btn btn-primary"
@@ -169,6 +169,7 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
             <span class="material-symbols-outlined spin" *ngIf="isSavingPolicies">sync</span>
             {{ isSavingPolicies ? 'Saving...' : 'Save Policies' }}
           </button>
+          </ng-container>
         </div>
       </div>
 
@@ -1784,6 +1785,25 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
     </div>
   `,
   styles: [`
+    /* Enforce Read-Only lock across all 7 Rota Settings tabs without blocking tab navigation or refresh */
+    .readonly-settings .btn-primary,
+    .readonly-settings .action-btn,
+    .readonly-settings .btn-danger,
+    .readonly-settings .btn-reset,
+    .readonly-settings .save-footer,
+    .readonly-settings .policy-footer {
+      display: none !important;
+    }
+    .readonly-settings input,
+    .readonly-settings select,
+    .readonly-settings textarea,
+    .readonly-settings .earnings-mode-card,
+    .readonly-settings .grace-preset-btn,
+    .readonly-settings .toggle-switch,
+    .readonly-settings .switch {
+      pointer-events: none !important;
+      opacity: 0.78;
+    }
     .settings-page {
       padding: 1.5rem 2rem;
       background-color: #f8fafc;
@@ -3838,6 +3858,8 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
   `]
 })
 export class WorkforceSettingsComponent implements OnInit {
+  /** True only when caller has write authority for Workforce settings (false for Read-Only groups). */
+  readonly canEditSettings: boolean = canEditFeatureScope('bcp-staff-rota') && !isReadOnlyUser();
   /** Active settings tab including payroll, policy configurator, and operational definitions */
   activeTab: WorkforceSettingsTab = 'roles';
   isLoading = false;

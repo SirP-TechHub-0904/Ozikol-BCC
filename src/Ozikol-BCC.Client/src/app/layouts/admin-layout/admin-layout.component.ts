@@ -1849,7 +1849,7 @@ export interface SuiteInfoDetail {
           </div>
         </div>
         <div class="banner-actions" style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-          <a routerLink="/billing/subscriptions" class="banner-btn">{{ 'billing.review_entitlements' | translate:'Review & Pay Now' }}</a>
+          <a *ngIf="!isReadOnly" routerLink="/billing/subscriptions" class="banner-btn">{{ 'billing.review_entitlements' | translate:'Review & Pay Now' }}</a>
           <button type="button"
                   (click)="dismissExpirationBanner()"
                   title="Close notice (will remind you again in 24 hours and remains in Notifications)"
