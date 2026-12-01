@@ -138,5 +138,48 @@ namespace Ozikol_BCC.Domain.Models
         /// </summary>
         [StringLength(500)]
         public string? Notes { get; set; }
+
+        // =========================================================================
+        // PER-STAFF EXTRA TIME / UNSCHEDULED OVERTIME EXTENSION (IN MINUTES)
+        // =========================================================================
+
+        /// <summary>
+        /// Extra / unscheduled minutes requested by this staff member beyond the shift's original scheduled end time (0–240 min).
+        /// Preserves the master shift's original <c>StartsAtUtc</c> and <c>EndsAtUtc</c> untouched.
+        /// </summary>
+        public int ExtraMinutesRequested { get; set; } = 0;
+
+        /// <summary>
+        /// Final extra minutes approved by an administrator after client confirmation (null while pending, 0 if declined).
+        /// </summary>
+        public int? ExtraMinutesApproved { get; set; }
+
+        /// <summary>
+        /// Approval workflow status for this staff member's extra time: null/"None", "Pending", "Approved", or "Declined".
+        /// </summary>
+        [StringLength(30)]
+        public string? ExtraMinutesStatus { get; set; }
+
+        /// <summary>
+        /// Mandatory operational note submitted by the staff member explaining why they stayed extra minutes and who at the client site requested it.
+        /// </summary>
+        [StringLength(1000)]
+        public string? ExtraMinutesNote { get; set; }
+
+        /// <summary>
+        /// Timestamp in UTC when the staff member submitted their extra time extension request.
+        /// </summary>
+        public DateTime? ExtraMinutesRequestedAtUtc { get; set; }
+
+        /// <summary>
+        /// Name or identifier of the administrator who reviewed (approved or declined) this staff member's extra minutes.
+        /// </summary>
+        [StringLength(150)]
+        public string? ExtraMinutesReviewedBy { get; set; }
+
+        /// <summary>
+        /// Timestamp in UTC when the administrator reviewed this staff member's extra minutes.
+        /// </summary>
+        public DateTime? ExtraMinutesReviewedAtUtc { get; set; }
     }
 }

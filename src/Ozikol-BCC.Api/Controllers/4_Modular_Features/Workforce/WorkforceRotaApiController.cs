@@ -802,6 +802,114 @@ namespace Ozikol_BCC.Api.Controllers
         }
 
         /// <summary>
+        /// Approves (with optional minute adjustment after client verification) or declines a specific staff member's
+        /// extra-time / unscheduled overtime extension on a shift assignment.
+        /// </summary>
+        [HttpPost("shifts/{shiftId:guid}/assignments/{assignmentId:guid}/review-overtime")]
+        public async Task<ActionResult<ApiResponse<object>>> ReviewAssignmentOvertime(
+            Guid shiftId,
+            Guid assignmentId,
+            [FromBody] ReviewOvertimeRequest request,
+            CancellationToken ct)
+        {
+            var shift = await _db.BcpShifts
+                .Include(s => s.Assignments)
+                .Include(s => s.AttendanceRecord)
+                .FirstOrDefaultAsync(s => s.Id == shiftId && s.TenantKey == CurrentTenantKey, ct);
+
+            if (shift == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("Shift not found.", errorCode: "ERR-2004"));
+            }
+
+            var assignment = shift.Assignments.FirstOrDefault(a => a.Id == assignmentId);
+            if (assignment == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("Staff shift assignment not found.", errorCode: "ERR-2004"));
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            if (request.Approve)
+            {
+                int finalMinutes = request.ApprovedMinutes.HasValue
+                    ? Math.Clamp(request.ApprovedMinutes.Value, 1, 480)
+                    : Math.Max(1, assignment.ExtraMinutesRequested);
+
+                assignment.ExtraMinutesApproved = finalMinutes;
+                assignment.ExtraMinutesStatus = "Approved";
+                assignment.ExtraMinutesReviewedBy = CurrentUserName;
+                assignment.ExtraMinutesReviewedAtUtc = nowUtc;
+                assignment.UpdatedUtc = nowUtc;
+
+                // Reflect approved extra minutes on the attendance record if it belongs to this officer
+                if (shift.AttendanceRecord != null && shift.AttendanceRecord.UserId == assignment.UserId)
+                {
+                    var extraHours = Math.Round(finalMinutes / 60.0m, 2);
+                    shift.AttendanceRecord.OvertimeHours = extraHours;
+                    shift.AttendanceRecord.BillableHours = Math.Round(shift.PlannedDurationHours + extraHours, 2);
+                    shift.AttendanceRecord.UpdatedUtc = nowUtc;
+                }
+            }
+            else
+            {
+                assignment.ExtraMinutesApproved = 0;
+                assignment.ExtraMinutesStatus = "Declined";
+                assignment.ExtraMinutesReviewedBy = CurrentUserName;
+                assignment.ExtraMinutesReviewedAtUtc = nowUtc;
+                assignment.UpdatedUtc = nowUtc;
+            }
+
+            await _db.SaveChangesAsync(ct);
+
+            // Notify the staff member of the overtime review decision
+            if (_notificationDispatcher != null && !string.IsNullOrWhiteSpace(assignment.UserId))
+            {
+                try
+                {
+                    var decisionTitle = request.Approve
+                        ? $"Extra Time Approved (+{assignment.ExtraMinutesApproved} min)"
+                        : "Extra Time Request Declined";
+                    var decisionMsg = request.Approve
+                        ? $"Your extra time request on shift {shift.ShiftCode} has been approved for +{assignment.ExtraMinutesApproved} minutes by {CurrentUserName}."
+                        : $"Your extra time request on shift {shift.ShiftCode} was declined by {CurrentUserName}. Scheduled main shift hours remain unaffected.";
+
+                    await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
+                    {
+                        TargetType = NotificationDispatchTarget.SingleUser,
+                        TargetUserId = assignment.UserId,
+                        TenantKey = CurrentTenantKey,
+                        Title = decisionTitle,
+                        Message = decisionMsg,
+                        Category = BcpMessageCategory.General,
+                        Severity = request.Approve ? NotificationSeverity.Success : NotificationSeverity.Warning,
+                        Channels = NotificationChannels.InApp | NotificationChannels.Push,
+                        Module = "Workforce",
+                        Icon = request.Approve ? "verified" : "cancel",
+                        ActionUrl = "/workforce/workspace/timesheets"
+                    }, ct);
+                }
+                catch
+                {
+                    // Non-blocking notification dispatch
+                }
+            }
+
+            var message = request.Approve
+                ? $"Approved +{assignment.ExtraMinutesApproved} extra minutes for {assignment.StaffFullName ?? "staff member"}."
+                : $"Declined extra time request for {assignment.StaffFullName ?? "staff member"}. Main scheduled hours preserved.";
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                assignmentId = assignment.Id,
+                extraMinutesRequested = assignment.ExtraMinutesRequested,
+                extraMinutesApproved = assignment.ExtraMinutesApproved,
+                extraMinutesStatus = assignment.ExtraMinutesStatus,
+                extraMinutesReviewedBy = assignment.ExtraMinutesReviewedBy,
+                extraMinutesReviewedAtUtc = assignment.ExtraMinutesReviewedAtUtc
+            }, message));
+        }
+
+        /// <summary>
         /// Retrieves duty execution history and aggregated performance metrics for a specific staff member.
         /// </summary>
         [HttpGet("members/{userId}/duty-history")]
@@ -2054,8 +2162,16 @@ namespace Ozikol_BCC.Api.Controllers
                         AssignedAtUtc = a.AssignedAtUtc,
                         IsClaimed = a.IsClaimed,
                         ClaimApproved = a.ClaimApproved,
-                        Notes = a.Notes
+                        Notes = a.Notes,
+                        ExtraMinutesRequested = a.ExtraMinutesRequested,
+                        ExtraMinutesApproved = a.ExtraMinutesApproved,
+                        ExtraMinutesStatus = a.ExtraMinutesStatus,
+                        ExtraMinutesNote = a.ExtraMinutesNote,
+                        ExtraMinutesRequestedAtUtc = a.ExtraMinutesRequestedAtUtc,
+                        ExtraMinutesReviewedBy = a.ExtraMinutesReviewedBy,
+                        ExtraMinutesReviewedAtUtc = a.ExtraMinutesReviewedAtUtc
                     }).ToList() ?? new List<ShiftAssignmentDto>(),
+                    EmergencyContactPhone = s.ClientSite?.EmergencyContactPhone,
                     StartsAtUtc = s.StartsAtUtc,
                     EndsAtUtc = s.EndsAtUtc,
                     IsOvernight = s.IsOvernight,
@@ -6610,6 +6726,22 @@ namespace Ozikol_BCC.Api.Controllers
         public bool IsClaimed { get; set; }
         public bool ClaimApproved { get; set; }
         public string? Notes { get; set; }
+        public int ExtraMinutesRequested { get; set; }
+        public int? ExtraMinutesApproved { get; set; }
+        public string? ExtraMinutesStatus { get; set; }
+        public string? ExtraMinutesNote { get; set; }
+        public DateTime? ExtraMinutesRequestedAtUtc { get; set; }
+        public string? ExtraMinutesReviewedBy { get; set; }
+        public DateTime? ExtraMinutesReviewedAtUtc { get; set; }
+    }
+
+    /// <summary>
+    /// Request payload for an administrator approving or declining a staff member's extra time extension.
+    /// </summary>
+    public class ReviewOvertimeRequest
+    {
+        public bool Approve { get; set; }
+        public int? ApprovedMinutes { get; set; }
     }
 
     public class CreateShiftRequest

@@ -156,10 +156,23 @@ namespace Ozikol_BCC.Api.Services
             }
 
             // Query shifts that have already passed their scheduled end time and remain open/in-progress
-            var expiredCandidates = await db.BcpShifts
-                .Include(s => s.AttendanceRecord)
-                .Where(s => s.EndsAtUtc <= nowUtc && OpenShiftStatuses.Contains(s.Status))
-                .ToListAsync(ct);
+            List<Ozikol_BCC.Domain.Models.BcpShift> expiredCandidates;
+            try
+            {
+                expiredCandidates = await db.BcpShifts
+                    .Include(s => s.AttendanceRecord)
+                    .Include(s => s.Assignments)
+                    .Where(s => s.EndsAtUtc <= nowUtc && OpenShiftStatuses.Contains(s.Status))
+                    .ToListAsync(ct);
+            }
+            catch
+            {
+                // Defensive fallback if per-staff extra minutes columns are pending migration
+                expiredCandidates = await db.BcpShifts
+                    .Include(s => s.AttendanceRecord)
+                    .Where(s => s.EndsAtUtc <= nowUtc && OpenShiftStatuses.Contains(s.Status))
+                    .ToListAsync(ct);
+            }
 
             if (expiredCandidates.Count == 0) return;
 
@@ -168,8 +181,17 @@ namespace Ozikol_BCC.Api.Services
 
             foreach (var shift in expiredCandidates)
             {
-                // Wait until scheduled end time + configured report grace period has elapsed
-                if (nowUtc < shift.EndsAtUtc.AddMinutes(graceMinutes))
+                // Respect the highest active per-staff extra time extension on this shift so auto-close does not cut off extended duty
+                int maxExtraMinutes = shift.Assignments != null && shift.Assignments.Count > 0
+                    ? shift.Assignments
+                        .Where(a => a.ExtraMinutesRequested > 0 && !string.Equals(a.ExtraMinutesStatus, "Declined", StringComparison.OrdinalIgnoreCase))
+                        .Select(a => a.ExtraMinutesRequested)
+                        .DefaultIfEmpty(0)
+                        .Max()
+                    : 0;
+
+                // Wait until scheduled end time + any active extension + configured report grace period has elapsed
+                if (nowUtc < shift.EndsAtUtc.AddMinutes(maxExtraMinutes + graceMinutes))
                 {
                     continue;
                 }

@@ -132,10 +132,36 @@ import { ToastService } from '../../../core/services/toast.service';
                         <span class="pay-override-pill" *ngIf="staff.hourlyPayRateOverride">
                           Rate: {{ currencySymbol }}{{ staff.hourlyPayRateOverride | number:'1.2-2' }}/hr
                         </span>
+                        <span class="overtime-pill pending" *ngIf="staff.extraMinutesRequested > 0 && staff.extraMinutesStatus === 'Pending'">
+                          <span class="material-symbols-outlined">more_time</span>
+                          +{{ staff.extraMinutesRequested }}m Extra • Pending Client Check
+                        </span>
+                        <span class="overtime-pill approved" *ngIf="staff.extraMinutesStatus === 'Approved' && (staff.extraMinutesApproved || 0) > 0">
+                          <span class="material-symbols-outlined">verified</span>
+                          +{{ staff.extraMinutesApproved }}m Overtime Approved
+                        </span>
+                        <span class="overtime-pill declined" *ngIf="staff.extraMinutesStatus === 'Declined'">
+                          <span class="material-symbols-outlined">cancel</span>
+                          Extra Time Declined (Main Hours)
+                        </span>
+                      </div>
+                      <div class="overtime-note-callout" *ngIf="staff.extraMinutesRequested > 0 && staff.extraMinutesNote">
+                        <span class="material-symbols-outlined">sticky_note_2</span>
+                        <span><strong>Extra Time Note:</strong> {{ staff.extraMinutesNote }}</span>
                       </div>
                     </div>
                   </div>
                   <div class="roster-actions">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-approve-overtime"
+                      *ngIf="staff.extraMinutesRequested > 0 && staff.extraMinutesStatus === 'Pending'"
+                      (click)="openReviewOvertimeModal(staff)"
+                      title="Verify with client and approve or decline extra minutes"
+                    >
+                      <span class="material-symbols-outlined">more_time</span>
+                      <span>Review Overtime</span>
+                    </button>
                     <button
                       type="button"
                       class="btn btn-sm btn-report-action"
@@ -892,6 +918,70 @@ import { ToastService } from '../../../core/services/toast.service';
               <span>Open Full Profile</span>
             </a>
             <button type="button" class="btn btn-sm btn-primary" (click)="closeStaffReportModal()">Close</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal 3: Admin Per-Staff Overtime Verification & Approval Modal -->
+      <div class="duty-modal-backdrop" *ngIf="showOvertimeModal && selectedOvertimeStaff" (click)="closeReviewOvertimeModal()">
+        <div class="duty-modal-card" (click)="$event.stopPropagation()">
+          <div class="duty-modal-header">
+            <div class="duty-modal-title-wrap">
+              <div class="duty-modal-icon" style="background: #fffbeb; color: #d97706;">
+                <span class="material-symbols-outlined">more_time</span>
+              </div>
+              <div>
+                <h3>Review Extra Time (Overtime)</h3>
+                <p>{{ selectedOvertimeStaff.staffFullName || selectedOvertimeStaff.fullName }} &bull; Requested +{{ selectedOvertimeStaff.extraMinutesRequested }} min</p>
+              </div>
+            </div>
+            <button type="button" class="duty-modal-close" (click)="closeReviewOvertimeModal()">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <div class="duty-modal-body">
+            <div class="report-content-box" *ngIf="selectedOvertimeStaff.extraMinutesNote">
+              <strong>Officer's Note:</strong> {{ selectedOvertimeStaff.extraMinutesNote }}
+            </div>
+
+            <div class="client-verify-strip" *ngIf="shift?.emergencyContactPhone">
+              <span class="material-symbols-outlined">call</span>
+              <span>Client Contact to Confirm: <strong>{{ shift.emergencyContactPhone }}</strong></span>
+            </div>
+
+            <div class="assign-field">
+              <label>Approved Extra Minutes (adjust if client confirmed fewer/more minutes)</label>
+              <input
+                type="number"
+                min="1"
+                max="480"
+                [(ngModel)]="approvedOvertimeMinutes"
+                placeholder="e.g. 60"
+              />
+            </div>
+          </div>
+
+          <div class="duty-modal-footer">
+            <button
+              type="button"
+              class="btn btn-sm btn-remove-staff"
+              style="padding: 8px 14px; font-weight: 700;"
+              [disabled]="isReviewingOvertime"
+              (click)="submitOvertimeDecision(false)"
+            >
+              Decline (Main Hours Only)
+            </button>
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              [disabled]="isReviewingOvertime || !approvedOvertimeMinutes || approvedOvertimeMinutes < 1"
+              (click)="submitOvertimeDecision(true)"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isReviewingOvertime">check_circle</span>
+              <span class="material-symbols-outlined spin" *ngIf="isReviewingOvertime">sync</span>
+              <span>{{ isReviewingOvertime ? 'Saving...' : 'Approve +' + (approvedOvertimeMinutes || 0) + ' min' }}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -2253,6 +2343,79 @@ import { ToastService } from '../../../core/services/toast.service';
       white-space: nowrap;
     }
 
+    .overtime-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .overtime-pill .material-symbols-outlined {
+      font-size: 14px;
+    }
+    .overtime-pill.pending {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fde68a;
+    }
+    .overtime-pill.approved {
+      background: #dcfce7;
+      color: #15803d;
+      border: 1px solid #bbf7d0;
+    }
+    .overtime-pill.declined {
+      background: #ffe4e6;
+      color: #be123c;
+      border: 1px solid #fecdd3;
+    }
+    .overtime-note-callout {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      margin-top: 4px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      background: #fffbeb;
+      border: 1px solid #fde68a;
+      font-size: 12px;
+      color: #78350f;
+    }
+    .overtime-note-callout .material-symbols-outlined {
+      font-size: 15px;
+      color: #d97706;
+      margin-top: 1px;
+    }
+    .btn-approve-overtime {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #f59e0b;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-approve-overtime:hover {
+      background: #fde68a;
+    }
+    .client-verify-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e3a8a;
+      font-size: 13px;
+    }
+
     /* Blocked Geofence Violations Styles */
     .geofence-violations-card {
       border: 1px solid #fecaca !important;
@@ -2483,6 +2646,12 @@ export class WorkforceDutyDetailComponent implements OnInit {
   selectedReportStaff: any = null;
   isLoadingStaffHistory = false;
   selectedStaffDutyHistory: any[] = [];
+
+  // Per-Staff Overtime Approval Modal State
+  showOvertimeModal = false;
+  selectedOvertimeStaff: any = null;
+  approvedOvertimeMinutes = 0;
+  isReviewingOvertime = false;
 
   constructor(
     private route: ActivatedRoute,
@@ -2920,6 +3089,53 @@ export class WorkforceDutyDetailComponent implements OnInit {
       (uid && (v.staffUserId || '').toLowerCase() === uid) ||
       (name && (v.staffFullName || '').toLowerCase().trim() === name)
     );
+  }
+
+  /**
+   * Opens the per-staff Overtime Review modal so an administrator can confirm or adjust approved minutes
+   * after verifying with the client, or decline the request.
+   *
+   * @param staff Selected staff assignment record.
+   */
+  openReviewOvertimeModal(staff: any): void {
+    this.selectedOvertimeStaff = staff;
+    this.approvedOvertimeMinutes = staff.extraMinutesRequested || 30;
+    this.showOvertimeModal = true;
+  }
+
+  /**
+   * Closes the Overtime Review modal.
+   */
+  closeReviewOvertimeModal(): void {
+    this.showOvertimeModal = false;
+    this.selectedOvertimeStaff = null;
+  }
+
+  /**
+   * Submits the administrator's Approve or Decline decision for a staff member's extra minutes.
+   *
+   * @param approve True to approve the specified minutes; false to decline and keep main scheduled hours only.
+   */
+  submitOvertimeDecision(approve: boolean): void {
+    if (!this.shift || !this.selectedOvertimeStaff?.id) return;
+    this.isReviewingOvertime = true;
+
+    this.workforceService.reviewAssignmentOvertime(this.shift.id, this.selectedOvertimeStaff.id, {
+      approve,
+      approvedMinutes: approve ? Math.floor(this.approvedOvertimeMinutes) : 0
+    }).subscribe({
+      next: (res: any) => {
+        this.isReviewingOvertime = false;
+        this.showOvertimeModal = false;
+        this.selectedOvertimeStaff = null;
+        this.toast.success(res?.message || (approve ? 'Extra minutes approved.' : 'Extra time request declined.'));
+        this.loadShiftReport();
+      },
+      error: (err: any) => {
+        this.isReviewingOvertime = false;
+        this.toast.error(err?.error?.message || 'Failed to save overtime review.');
+      }
+    });
   }
 }
 

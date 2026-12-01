@@ -1857,6 +1857,145 @@ namespace Ozikol_BCC.Api.Controllers
         }
 
         /// <summary>
+        /// Allows an active on-duty officer to request an extra-time extension (in minutes, max 240 min) on their own
+        /// shift assignment without modifying the master shift's scheduled start/end times.
+        /// Enforces site geofence when enabled and alerts administrators with the officer's note to verify with the client.
+        /// </summary>
+        [HttpPost("attendance/extend-shift")]
+        public async Task<ActionResult<ApiResponse<object>>> ExtendShift([FromBody] ExtendShiftRequest request, CancellationToken ct)
+        {
+            if (request.ExtraMinutes < 1 || request.ExtraMinutes > 240)
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse("Extra time must be between 1 and 240 minutes (4 hours maximum)."));
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Note))
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse("Please provide a note explaining why you are staying extra minutes (e.g. client contact who requested it)."));
+            }
+
+            var shift = await _db.BcpShifts
+                .Include(s => s.ClientSite)
+                .Include(s => s.AttendanceRecord)
+                .Include(s => s.Assignments)
+                .FirstOrDefaultAsync(s => s.Id == request.ShiftId && s.TenantKey == CurrentTenantKey, ct);
+
+            if (shift == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("Assigned shift not found.", errorCode: "ERR-2004"));
+            }
+
+            var assignment = shift.Assignments.FirstOrDefault(a => a.UserId == CurrentUserId);
+            if (assignment == null)
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse("You are not assigned to this shift."));
+            }
+
+            // Enforce site geofence before permitting an on-site extra-time extension
+            var (enforceGeofence, _, _) = await ResolveAttendanceVerificationPolicyAsync(ct);
+            bool siteHasCoordinates = shift.ClientSite != null && shift.ClientSite.Latitude.HasValue && shift.ClientSite.Longitude.HasValue;
+            if (enforceGeofence && siteHasCoordinates)
+            {
+                bool hasGps = request.Latitude.HasValue && request.Longitude.HasValue;
+                double distanceMeters = hasGps
+                    ? CalculateHaversineDistanceMeters(
+                        shift.ClientSite!.Latitude!.Value,
+                        shift.ClientSite!.Longitude!.Value,
+                        request.Latitude!.Value,
+                        request.Longitude!.Value)
+                    : double.MaxValue;
+
+                if (!hasGps || distanceMeters > shift.ClientSite!.GeofenceRadiusMeters)
+                {
+                    await LogAndNotifyGeofenceViolationAsync(shift, "Extend Shift", hasGps ? distanceMeters : null, request.Latitude, request.Longitude, ct);
+
+                    var msg = hasGps
+                        ? $"You are not in the designated geofence location ({Math.Round(distanceMeters)}m away; allowed radius: {shift.ClientSite!.GeofenceRadiusMeters}m). Shift extension was blocked and logged for your administrator."
+                        : "Your device GPS location could not be verified for this site's geofence. Shift extension was blocked and logged for your administrator.";
+
+                    return BadRequest(ApiResponse<object>.FailureResponse(msg, errorCode: "ERR-GEOFENCE-BLOCK"));
+                }
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var newTotalMinutes = assignment.ExtraMinutesRequested + request.ExtraMinutes;
+            if (newTotalMinutes > 240)
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse($"Total self-requested extra time cannot exceed 240 minutes (4 hours). You have already requested {assignment.ExtraMinutesRequested} minutes."));
+            }
+
+            assignment.ExtraMinutesRequested = newTotalMinutes;
+            assignment.ExtraMinutesStatus = "Pending";
+            var cleanNote = request.Note.Trim();
+            assignment.ExtraMinutesNote = string.IsNullOrWhiteSpace(assignment.ExtraMinutesNote)
+                ? cleanNote
+                : $"{assignment.ExtraMinutesNote} | +{request.ExtraMinutes}m: {cleanNote}";
+            assignment.ExtraMinutesRequestedAtUtc = nowUtc;
+            assignment.UpdatedUtc = nowUtc;
+
+            try
+            {
+                await _db.SaveChangesAsync(ct);
+            }
+            catch
+            {
+                return StatusCode(500, ApiResponse<object>.FailureResponse("Unable to save extra time extension right now. Please ensure latest database updates are applied."));
+            }
+
+            // Notify shift supervisor & administrators so they can verify extra minutes with the client
+            if (_notificationDispatcher != null)
+            {
+                try
+                {
+                    var siteName = shift.ClientSite?.SiteName ?? "Assigned Site";
+                    var clientPhone = !string.IsNullOrWhiteSpace(shift.ClientSite?.EmergencyContactPhone)
+                        ? $" (Client Contact: {shift.ClientSite!.EmergencyContactPhone})"
+                        : string.Empty;
+                    var supervisorTarget = !string.IsNullOrWhiteSpace(shift.CreatedByUserId) ? shift.CreatedByUserId : null;
+
+                    await NotifySupervisorsOrAdminsAsync(supervisorTarget, new NotificationDispatchPayload
+                    {
+                        TenantKey = CurrentTenantKey,
+                        Title = $"Extra Time Requested (+{newTotalMinutes} min — {shift.ShiftCode})",
+                        Message = $"{CurrentUserName} requested +{request.ExtraMinutes} min extra time (total +{newTotalMinutes} min) on shift {shift.ShiftCode} at {siteName}{clientPhone}. Note: \"{cleanNote}\". Please confirm with the client and approve or decline on Shift Details.",
+                        Category = BcpMessageCategory.General,
+                        Severity = NotificationSeverity.Update,
+                        Channels = NotificationChannels.InApp | NotificationChannels.Push | NotificationChannels.Email,
+                        SendEmailCopy = true,
+                        Module = "Workforce",
+                        Icon = "more_time",
+                        ActionUrl = $"/workforce/console/shifts/{shift.Id}/report"
+                    }, ct);
+                }
+                catch
+                {
+                    // Non-blocking notification dispatch
+                }
+            }
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                assignmentId = assignment.Id,
+                extraMinutesRequested = assignment.ExtraMinutesRequested,
+                extraMinutesStatus = assignment.ExtraMinutesStatus,
+                extraMinutesNote = assignment.ExtraMinutesNote,
+                extendedCloseUtc = shift.EndsAtUtc.AddMinutes(assignment.ExtraMinutesRequested)
+            }, $"Shift extended by +{request.ExtraMinutes} minutes (total +{newTotalMinutes} min). Pending administrator & client verification."));
+        }
+
+        /// <summary>
+        /// Request payload for an on-duty staff member extending their shift assignment in minutes.
+        /// </summary>
+        public class ExtendShiftRequest
+        {
+            public Guid ShiftId { get; set; }
+            public int ExtraMinutes { get; set; }
+            public string Note { get; set; } = string.Empty;
+            public double? Latitude { get; set; }
+            public double? Longitude { get; set; }
+        }
+
+        /// <summary>
         /// Records a mandatory welfare or lone-worker periodic check-in ping from an active post.
         /// </summary>
         [HttpPost("attendance/welfare-check")]

@@ -1,5 +1,6 @@
 import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { WorkforceService, Shift } from '../../../core/services/workforce.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -14,7 +15,7 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
 @Component({
   selector: 'app-workforce-clock',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical BCC Page Header -->
@@ -338,14 +339,24 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
 
             <!-- On-Duty Actions -->
             <div class="on-duty-action-group" *ngIf="currentShift.isClockedIn">
-              <button
-                type="button"
-                class="btn btn-warning-action full-width"
-                [disabled]="isActionLoading"
-                (click)="submitCheckCall()">
-                <span class="material-symbols-outlined">health_and_safety</span>
-                <span>Lone Worker Welfare Check-In</span>
-              </button>
+              <div class="on-duty-secondary-row">
+                <button
+                  type="button"
+                  class="btn btn-warning-action full-width"
+                  [disabled]="isActionLoading"
+                  (click)="submitCheckCall()">
+                  <span class="material-symbols-outlined">health_and_safety</span>
+                  <span>Lone Worker Welfare Check-In</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-extend-action full-width"
+                  [disabled]="isActionLoading"
+                  (click)="openExtendShiftModal()">
+                  <span class="material-symbols-outlined">more_time</span>
+                  <span>Extend Shift (Extra Minutes)</span>
+                </button>
+              </div>
               <button
                 type="button"
                 class="btn btn-danger btn-lg full-width mt-3"
@@ -364,6 +375,71 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
               <strong>Workstation Access Unlocked</strong>
               <p>You are actively authorized to authenticate into <strong>{{ currentShift.requiredWorkspaceStationName }}</strong>.</p>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Extend Shift (Extra Minutes) Modal -->
+      <div class="extend-modal-backdrop" *ngIf="showExtendModal" (click)="closeExtendShiftModal()">
+        <div class="extend-modal-card" (click)="$event.stopPropagation()">
+          <div class="extend-modal-header">
+            <div class="extend-title-wrap">
+              <div class="extend-icon-box">
+                <span class="material-symbols-outlined">more_time</span>
+              </div>
+              <div>
+                <h3>Extend Shift — Extra Minutes</h3>
+                <p>Original shift hours remain unchanged. Extra minutes require administrator &amp; client confirmation.</p>
+              </div>
+            </div>
+            <button type="button" class="extend-close-btn" (click)="closeExtendShiftModal()">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <div class="extend-modal-body">
+            <div class="extend-field">
+              <label>How many extra minutes do you need to stay? (1 – 240 min)</label>
+              <div class="extend-preset-row">
+                <button type="button" class="preset-chip" [class.active]="extendMinutes === 15" (click)="extendMinutes = 15">+15 min</button>
+                <button type="button" class="preset-chip" [class.active]="extendMinutes === 30" (click)="extendMinutes = 30">+30 min</button>
+                <button type="button" class="preset-chip" [class.active]="extendMinutes === 60" (click)="extendMinutes = 60">+60 min</button>
+                <button type="button" class="preset-chip" [class.active]="extendMinutes === 120" (click)="extendMinutes = 120">+120 min</button>
+              </div>
+              <div class="extend-minutes-input-wrap">
+                <input
+                  type="number"
+                  min="1"
+                  max="240"
+                  [(ngModel)]="extendMinutes"
+                  placeholder="e.g. 45"
+                />
+                <span>minutes</span>
+              </div>
+            </div>
+
+            <div class="extend-field">
+              <label>Reason &amp; Client Contact Note <span style="color:#dc2626;">*</span></label>
+              <textarea
+                rows="3"
+                [(ngModel)]="extendNote"
+                placeholder="e.g. Client supervisor requested I stay 60 mins extra while awaiting late relief officer..."
+              ></textarea>
+              <small>Your administrator will use this note to confirm your extra time with the client.</small>
+            </div>
+          </div>
+
+          <div class="extend-modal-footer">
+            <button type="button" class="btn btn-outline btn-sm" (click)="closeExtendShiftModal()">Cancel</button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              [disabled]="isSubmittingExtension || !extendMinutes || extendMinutes < 1 || !extendNote.trim()"
+              (click)="submitExtendShift()">
+              <span class="material-symbols-outlined" *ngIf="!isSubmittingExtension">more_time</span>
+              <span class="material-symbols-outlined spin" *ngIf="isSubmittingExtension">sync</span>
+              <span>{{ isSubmittingExtension ? 'Submitting...' : 'Confirm +' + (extendMinutes || 0) + ' min Extension' }}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1158,6 +1234,182 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
       animation: spin 0.8s linear infinite;
     }
 
+    .on-duty-secondary-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .btn-extend-action {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+    .btn-extend-action:hover:not(:disabled) {
+      background: #dbeafe;
+    }
+    .extend-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(3px);
+      z-index: 1060;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .extend-modal-card {
+      width: 100%;
+      max-width: 480px;
+      background: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+      border: 1px solid #e2e8f0;
+    }
+    .extend-modal-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .extend-title-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .extend-icon-box {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: #eff6ff;
+      color: #0050e5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .extend-title-wrap h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .extend-title-wrap p {
+      margin: 3px 0 0 0;
+      font-size: 12px;
+      color: #64748b;
+    }
+    .extend-close-btn {
+      background: transparent;
+      border: none;
+      color: #64748b;
+      cursor: pointer;
+    }
+    .extend-modal-body {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .extend-field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 8px;
+    }
+    .extend-preset-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .preset-chip {
+      padding: 8px 6px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .preset-chip.active {
+      background: #0050e5;
+      color: #ffffff;
+      border-color: #0050e5;
+    }
+    .extend-minutes-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .extend-minutes-input-wrap input {
+      width: 110px;
+      padding: 8px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .extend-minutes-input-wrap span {
+      font-size: 13px;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .extend-field textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 13px;
+      resize: vertical;
+    }
+    .extend-field small {
+      display: block;
+      margin-top: 4px;
+      font-size: 11.5px;
+      color: #64748b;
+    }
+    .extend-modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 14px 20px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+    }
+    @media (max-width: 640px) {
+      .on-duty-secondary-row {
+        grid-template-columns: 1fr;
+      }
+      .extend-preset-row {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .extend-modal-footer {
+        flex-direction: column-reverse;
+      }
+      .extend-modal-footer .btn {
+        width: 100%;
+        justify-content: center;
+      }
+    }
+
     /* Responsive */
     @media (max-width: 768px) {
       .bcp-page-container {
@@ -1297,6 +1549,12 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
   capturedPhotoDataUrl: string | null = null;
   pendingAutoClockInAfterPhoto = false;
   private mediaStream: MediaStream | null = null;
+
+  // Extend Shift (Extra Minutes) State
+  showExtendModal = false;
+  extendMinutes = 30;
+  extendNote = '';
+  isSubmittingExtension = false;
 
   constructor(
     private readonly workforceService: WorkforceService,
@@ -1670,6 +1928,64 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
       error: () => {
         this.isActionLoading = false;
         this.toast.error('Check-call failed.');
+      }
+    });
+  }
+
+  /**
+   * Opens the Extend Shift modal so an on-duty officer can request extra minutes with a mandatory note.
+   */
+  openExtendShiftModal(): void {
+    this.extendMinutes = 30;
+    this.extendNote = '';
+    this.showExtendModal = true;
+    if (!this.currentPosition) {
+      this.acquireGps();
+    }
+  }
+
+  /**
+   * Closes the Extend Shift modal.
+   */
+  closeExtendShiftModal(): void {
+    this.showExtendModal = false;
+  }
+
+  /**
+   * Submits an on-site extra-time extension request (in minutes) to the backend with live GPS verification.
+   */
+  submitExtendShift(): void {
+    if (!this.currentShift) return;
+    if (!this.extendMinutes || this.extendMinutes < 1 || this.extendMinutes > 240) {
+      this.toast.error('Please enter extra time between 1 and 240 minutes.');
+      return;
+    }
+    if (!this.extendNote.trim()) {
+      this.toast.error('Please enter a note explaining your extra minutes.');
+      return;
+    }
+    if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
+      this.acquireGps();
+      this.toast.error('Valid device GPS location is required to verify site geofence before extending your shift.');
+      return;
+    }
+
+    this.isSubmittingExtension = true;
+    this.workforceService.extendShift({
+      shiftId: this.currentShift.id,
+      extraMinutes: Math.floor(this.extendMinutes),
+      note: this.extendNote.trim(),
+      latitude: this.currentPosition?.coords.latitude,
+      longitude: this.currentPosition?.coords.longitude
+    }).subscribe({
+      next: (res: any) => {
+        this.isSubmittingExtension = false;
+        this.showExtendModal = false;
+        this.toast.success(res?.message || `Shift extended by +${this.extendMinutes} minutes (pending admin verification).`);
+      },
+      error: (err: any) => {
+        this.isSubmittingExtension = false;
+        this.toast.error(err?.error?.message || 'Failed to submit shift extension.');
       }
     });
   }

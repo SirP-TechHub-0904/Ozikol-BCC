@@ -458,6 +458,20 @@ export class WorkforceService {
     return this.apiService.post<any>('workforce/attendance/welfare-check', { shiftId });
   }
 
+  /**
+   * Requests an on-site extra-time extension (in minutes) on the current officer's shift assignment.
+   */
+  extendShift(payload: { shiftId: string; extraMinutes: number; note: string; latitude?: number; longitude?: number }): Observable<any> {
+    return this.apiService.post<any>('workforce/attendance/extend-shift', payload);
+  }
+
+  /**
+   * Approves (with optional minute adjustment) or declines a specific staff member's extra-time extension on a shift.
+   */
+  reviewAssignmentOvertime(shiftId: string, assignmentId: string, payload: { approve: boolean; approvedMinutes?: number }): Observable<any> {
+    return this.apiService.post<any>(`workforce/shifts/${shiftId}/assignments/${assignmentId}/review-overtime`, payload);
+  }
+
   getLiveDutyMonitor(): Observable<any> {
     return this.apiService.get<any>('workforce/attendance/live-monitor');
   }
