@@ -2813,13 +2813,15 @@ interface YearMonthGrid {
       <!-- 9. Automatic Shift Start Countdown & Fast Duty Clock-In Modal -->
       <div class="modal-backdrop-custom shift-countdown-backdrop" *ngIf="showShiftCountdownModal && activeCountdownShift">
         <div class="modal-card-custom shift-countdown-modal">
-          <div class="modal-header-custom" [class.header-live]="isShiftStartingNow">
+          <div class="modal-header-custom" [class.header-live]="isShiftStartingNow && !isCountdownShiftLate" [class.header-late]="isCountdownShiftLate">
             <div class="header-title-box">
-              <div class="pulse-beacon" [class.beacon-live]="isShiftStartingNow">
-                <span class="material-symbols-outlined">{{ isShiftStartingNow ? 'play_circle' : 'timer' }}</span>
+              <div class="pulse-beacon" [class.beacon-live]="isShiftStartingNow && !isCountdownShiftLate" [class.beacon-late]="isCountdownShiftLate">
+                <span class="material-symbols-outlined">{{ isCountdownShiftLate ? 'warning' : (isShiftStartingNow ? 'play_circle' : 'timer') }}</span>
               </div>
               <div>
-                <h3 class="modal-title">{{ isShiftStartingNow ? 'Shift Starting Now — Active Duty' : 'Shift Starting Soon' }}</h3>
+                <h3 class="modal-title">
+                  {{ isCountdownShiftLate ? 'Shift Overdue — Late Clock-In' : (isShiftStartingNow ? 'Shift Active — Clock In Now' : 'Shift Starting Soon') }}
+                </h3>
                 <p class="modal-subtitle">
                   <span class="shift-code-tag">{{ activeCountdownShift.shiftCode || 'Duty Shift' }}</span>
                   <span class="dot-sep">•</span>
@@ -2833,16 +2835,19 @@ interface YearMonthGrid {
           </div>
 
           <div class="modal-body-custom">
-            <!-- Countdown Ticker Box -->
-            <div class="countdown-ticker-box" [class.ticker-active]="isShiftStartingNow">
+            <!-- Live Countdown / Elapsed Late Ticker Box -->
+            <div class="countdown-ticker-box" [class.ticker-active]="isShiftStartingNow && !isCountdownShiftLate" [class.ticker-late]="isCountdownShiftLate">
               <div class="ticker-label">
-                <span class="material-symbols-outlined">{{ isShiftStartingNow ? 'notification_important' : 'hourglass_top' }}</span>
-                <span>{{ isShiftStartingNow ? 'DUTY WINDOW ACTIVE' : 'STARTS IN' }}</span>
+                <span class="material-symbols-outlined">{{ isCountdownShiftLate ? 'alarm_off' : (isShiftStartingNow ? 'notification_important' : 'hourglass_top') }}</span>
+                <span *ngIf="!isShiftStartingNow">STARTS IN</span>
+                <span *ngIf="isShiftStartingNow && !isCountdownShiftLate">DUTY WINDOW ACTIVE &bull; STARTED AT {{ activeCountdownShift.startsAtUtc | date:'HH:mm' }}</span>
+                <span *ngIf="isCountdownShiftLate">LATE ARRIVAL &bull; STARTED AT {{ activeCountdownShift.startsAtUtc | date:'HH:mm' }}</span>
               </div>
               <div class="ticker-digits">{{ shiftCountdownText }}</div>
               <div class="ticker-status-msg">
-                <span *ngIf="!isShiftStartingNow">Get ready for post briefing. Verify dress code and clock in when ready.</span>
-                <span *ngIf="isShiftStartingNow">Shift start time reached. Please clock in now to register your arrival.</span>
+                <span *ngIf="!isShiftStartingNow">Get ready for post briefing and clock in when you arrive on site.</span>
+                <span *ngIf="isShiftStartingNow && !isCountdownShiftLate">Started {{ shiftElapsedHumanText }} ago &mdash; clock in now to record an on-time arrival.</span>
+                <span *ngIf="isCountdownShiftLate">You are {{ shiftElapsedHumanText }} behind schedule. Please clock in immediately and add an arrival remark below.</span>
               </div>
             </div>
 
@@ -7661,6 +7666,10 @@ interface YearMonthGrid {
       background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
       border-bottom-color: #a7f3d0;
     }
+    .shift-countdown-modal .modal-header-custom.header-late {
+      background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
+      border-bottom-color: #fecaca;
+    }
     .header-title-box {
       display: flex;
       align-items: center;
@@ -7680,6 +7689,11 @@ interface YearMonthGrid {
     }
     .pulse-beacon.beacon-live {
       background: #10b981;
+      color: #ffffff;
+      animation: pulseLive 1.5s infinite ease-in-out;
+    }
+    .pulse-beacon.beacon-late {
+      background: #dc2626;
       color: #ffffff;
       animation: pulseLive 1.5s infinite ease-in-out;
     }
@@ -7712,6 +7726,12 @@ interface YearMonthGrid {
     }
     .countdown-ticker-box.ticker-active {
       background: linear-gradient(135deg, #065f46 0%, #047857 100%);
+    }
+    .countdown-ticker-box.ticker-late {
+      background: linear-gradient(135deg, #991b1b 0%, #b91c1c 100%);
+    }
+    .countdown-ticker-box.ticker-late .ticker-label {
+      color: #fecaca;
     }
     .ticker-label {
       display: inline-flex;
@@ -7946,6 +7966,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   activeCountdownShift: Shift | null = null;
   shiftCountdownText = '00:00';
   isShiftStartingNow = false;
+  isCountdownShiftLate = false;
+  shiftElapsedHumanText = '';
   clockInDutyNote = '';
   isDressCodeVerified = true;
   isClockingInFromModal = false;
@@ -8777,9 +8799,11 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
 
     const diffToStart = start - now; // ms until start
 
-    // Format ticker digits
+    // Format ticker digits: countdown before start, live elapsed count-up (+HH:MM:SS) after start
     if (diffToStart > 0) {
       this.isShiftStartingNow = false;
+      this.isCountdownShiftLate = false;
+      this.shiftElapsedHumanText = '';
       const totalSeconds = Math.floor(diffToStart / 1000);
       const hrs = Math.floor(totalSeconds / 3600);
       const mins = Math.floor((totalSeconds % 3600) / 60);
@@ -8791,7 +8815,24 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       }
     } else {
       this.isShiftStartingNow = true;
-      this.shiftCountdownText = '00:00';
+      const elapsedSec = Math.max(0, Math.floor(-diffToStart / 1000));
+      const hrs = Math.floor(elapsedSec / 3600);
+      const mins = Math.floor((elapsedSec % 3600) / 60);
+      const secs = elapsedSec % 60;
+
+      // Mark as late after 15-minute on-time grace window
+      this.isCountdownShiftLate = elapsedSec > 15 * 60;
+
+      if (hrs > 0) {
+        this.shiftCountdownText = `+${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        this.shiftElapsedHumanText = `${hrs} hr${hrs > 1 ? 's' : ''}${mins > 0 ? ` ${mins} min${mins > 1 ? 's' : ''}` : ''}`;
+      } else if (mins > 0) {
+        this.shiftCountdownText = `+${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        this.shiftElapsedHumanText = `${mins} min${mins > 1 ? 's' : ''}`;
+      } else {
+        this.shiftCountdownText = `+00:${secs.toString().padStart(2, '0')}`;
+        this.shiftElapsedHumanText = `${secs} sec${secs !== 1 ? 's' : ''}`;
+      }
     }
 
     // Auto-popup trigger: 1 minute before start, or during the shift window, until shift ends
