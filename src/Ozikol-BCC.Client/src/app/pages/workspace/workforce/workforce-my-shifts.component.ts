@@ -2927,6 +2927,197 @@ interface YearMonthGrid {
           </div>
         </div>
       </div>
+
+      <!-- 10. Automatic End-of-Shift Clock-Out & Extend Shift Popup Modal -->
+      <div class="modal-backdrop-custom shift-countdown-backdrop" *ngIf="showClockOutPopupModal && activeClockOutShift">
+        <div class="modal-card-custom shift-countdown-modal">
+          <div class="modal-header-custom" [class.header-live]="!isShiftPastScheduledEnd" [class.header-late]="isShiftPastScheduledEnd">
+            <div class="header-title-box">
+              <div class="pulse-beacon" [class.beacon-live]="!isShiftPastScheduledEnd" [class.beacon-late]="isShiftPastScheduledEnd">
+                <span class="material-symbols-outlined">{{ clockOutPopupMode === 'extend' ? 'more_time' : (isShiftPastScheduledEnd ? 'alarm_on' : 'logout') }}</span>
+              </div>
+              <div>
+                <h3 class="modal-title">
+                  {{ clockOutPopupMode === 'extend' ? 'Extend Shift — Request Extra Minutes' : (isShiftPastScheduledEnd ? 'Shift Ended — Clock Out or Extend' : 'Shift Closing Soon') }}
+                </h3>
+                <p class="modal-subtitle">
+                  <span class="shift-code-tag">{{ activeClockOutShift.shiftCode || 'Duty Shift' }}</span>
+                  <span class="dot-sep">&bull;</span>
+                  <span>{{ activeClockOutShift.facilityName || activeClockOutShift.siteName || 'Assigned Venue Post' }}</span>
+                </p>
+              </div>
+            </div>
+            <button type="button" class="btn-close-custom" (click)="dismissClockOutPopupModal()" title="Close / Dismiss">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <div class="modal-body-custom">
+            <!-- Live Close / Grace Window Ticker Box -->
+            <div class="countdown-ticker-box" [class.ticker-active]="!isShiftPastScheduledEnd" [class.ticker-late]="isShiftPastScheduledEnd">
+              <div class="ticker-label">
+                <span class="material-symbols-outlined">{{ isShiftPastScheduledEnd ? 'hourglass_bottom' : 'timer' }}</span>
+                <span *ngIf="!isShiftPastScheduledEnd">SHIFT CLOSING IN &bull; ENDS AT {{ activeClockOutShift.endsAtUtc | date:'HH:mm' }}</span>
+                <span *ngIf="isShiftPastScheduledEnd">GRACE WINDOW REMAINING &bull; ENDED AT {{ activeClockOutShift.endsAtUtc | date:'HH:mm' }}</span>
+              </div>
+              <div class="ticker-digits">{{ clockOutCountdownText }}</div>
+              <div class="ticker-status-msg">
+                <span *ngIf="!isShiftPastScheduledEnd">Your scheduled shift ends shortly. Clock out on time or request extra minutes if staying longer.</span>
+                <span *ngIf="isShiftPastScheduledEnd">Scheduled close time passed. Clock out now or request extra minutes before the shift auto-closes.</span>
+              </div>
+            </div>
+
+            <!-- Shift Summary Strip -->
+            <div class="shift-info-strip">
+              <div class="info-cell">
+                <span class="cell-label">Scheduled Window</span>
+                <span class="cell-val">
+                  <span class="material-symbols-outlined icon-inline">schedule</span>
+                  {{ activeClockOutShift.startsAtUtc | date:'HH:mm' }} &ndash; {{ activeClockOutShift.endsAtUtc | date:'HH:mm' }}
+                </span>
+              </div>
+              <div class="info-cell" *ngIf="activeClockOutShift.postName || activeClockOutShift.jobRoleTitle">
+                <span class="cell-label">Assigned Post</span>
+                <span class="cell-val">
+                  <span class="material-symbols-outlined icon-inline">badge</span>
+                  {{ activeClockOutShift.postName || activeClockOutShift.jobRoleTitle }}
+                </span>
+              </div>
+              <div class="info-cell">
+                <span class="cell-label">Grace Period</span>
+                <span class="cell-val">
+                  <span class="material-symbols-outlined icon-inline">verified_user</span>
+                  {{ reportSubmissionGraceMinutes }} mins
+                </span>
+              </div>
+            </div>
+
+            <!-- Mode 1: Clock-Out Form -->
+            <div *ngIf="clockOutPopupMode === 'clockout'" class="form-group-custom">
+              <label for="shiftClockOutNote" class="form-label">
+                <span>Closing &amp; Handover Note</span>
+                <span class="optional-tag">Optional</span>
+              </label>
+              <textarea
+                id="shiftClockOutNote"
+                rows="3"
+                class="form-textarea-custom"
+                [(ngModel)]="clockOutDutyNote"
+                placeholder="e.g. Post handed over cleanly, keys returned, or end-of-shift remarks..."
+              ></textarea>
+              <div class="form-hint">
+                Need to stay past closing time? Click <strong>Extend Shift</strong> below to request extra minutes instead of clocking out.
+              </div>
+            </div>
+
+            <!-- Mode 2: Inline Extend Shift (Extra Minutes) Form -->
+            <div *ngIf="clockOutPopupMode === 'extend'" class="form-group-custom">
+              <label class="form-label">
+                <span>Extra Minutes Needed (1&ndash;240 mins)</span>
+                <span class="optional-tag" style="background: #fef3c7; color: #92400e;">Admin Approval</span>
+              </label>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
+                <button
+                  type="button"
+                  *ngFor="let preset of [15, 30, 45, 60, 90, 120]"
+                  (click)="extendPopupMinutes = preset"
+                  [style.background]="extendPopupMinutes === preset ? '#0050e5' : '#f1f5f9'"
+                  [style.color]="extendPopupMinutes === preset ? '#ffffff' : '#334155'"
+                  style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer;"
+                >
+                  +{{ preset }}m
+                </button>
+              </div>
+              <input
+                type="number"
+                min="1"
+                max="240"
+                class="form-textarea-custom"
+                style="min-height: 38px; padding: 8px 12px; margin-bottom: 10px;"
+                [(ngModel)]="extendPopupMinutes"
+                placeholder="e.g. 30"
+              />
+              <label for="shiftExtendNote" class="form-label">
+                <span>Reason for Extra Minutes</span>
+                <span class="optional-tag" style="background: #fee2e2; color: #991b1b;">Required</span>
+              </label>
+              <textarea
+                id="shiftExtendNote"
+                rows="3"
+                class="form-textarea-custom"
+                [(ngModel)]="extendPopupNote"
+                placeholder="e.g. Client requested extended coverage, awaiting relief officer, or incident handover..."
+              ></textarea>
+              <div class="form-hint">
+                Your original scheduled shift time stays untouched. Extra minutes are logged separately and sent to your administrator for approval.
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer-custom countdown-footer-stack" *ngIf="clockOutPopupMode === 'clockout'">
+            <button
+              type="button"
+              class="btn btn-primary btn-clock-in-full"
+              (click)="submitModalClockOut()"
+              [disabled]="isClockingOutFromModal"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isClockingOutFromModal">logout</span>
+              <span class="material-symbols-outlined spin" *ngIf="isClockingOutFromModal">sync</span>
+              <span>{{ isClockingOutFromModal ? 'Clocking Out...' : 'Clock Out Now' }}</span>
+            </button>
+            <div class="countdown-secondary-actions">
+              <button
+                type="button"
+                class="btn btn-outline btn-sm btn-secondary-action"
+                style="border-color: #d97706; color: #b45309; background: #fffbeb;"
+                (click)="clockOutPopupMode = 'extend'"
+                [disabled]="isClockingOutFromModal"
+              >
+                <span class="material-symbols-outlined">more_time</span>
+                <span>Extend Shift (+ Min)</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm btn-secondary-action"
+                (click)="dismissClockOutPopupModal()"
+              >
+                <span>Dismiss / Later</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="modal-footer-custom countdown-footer-stack" *ngIf="clockOutPopupMode === 'extend'">
+            <button
+              type="button"
+              class="btn btn-primary btn-clock-in-full"
+              (click)="submitModalExtendShift()"
+              [disabled]="isExtendingFromModal || !extendPopupNote.trim() || !extendPopupMinutes || extendPopupMinutes < 1 || extendPopupMinutes > 240"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isExtendingFromModal">more_time</span>
+              <span class="material-symbols-outlined spin" *ngIf="isExtendingFromModal">sync</span>
+              <span>{{ isExtendingFromModal ? 'Submitting Extension...' : ('Extend Shift (+' + (extendPopupMinutes || 0) + ' min)') }}</span>
+            </button>
+            <div class="countdown-secondary-actions">
+              <button
+                type="button"
+                class="btn btn-outline btn-sm btn-secondary-action"
+                (click)="clockOutPopupMode = 'clockout'"
+                [disabled]="isExtendingFromModal"
+              >
+                <span class="material-symbols-outlined">arrow_back</span>
+                <span>Back to Clock Out</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm btn-secondary-action"
+                (click)="dismissClockOutPopupModal()"
+              >
+                <span>Dismiss / Later</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   `,
   styles: [`
@@ -7978,6 +8169,20 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   reportSubmissionGraceMinutes = 30;
   private shiftCountdownTimer: any = null;
 
+  // End-of-Shift Automatic Clock-Out & Extend Shift Popup State
+  showClockOutPopupModal = false;
+  activeClockOutShift: Shift | null = null;
+  clockOutPopupMode: 'clockout' | 'extend' = 'clockout';
+  clockOutCountdownText = '00:00';
+  isShiftPastScheduledEnd = false;
+  clockOutDutyNote = '';
+  isClockingOutFromModal = false;
+  extendPopupMinutes = 30;
+  extendPopupNote = '';
+  isExtendingFromModal = false;
+  dismissedClockOutShiftIds = new Set<string>();
+  extendedShiftExtraMinutesMap = new Map<string, number>();
+
   shifts: Shift[] = [];
   openShifts: Shift[] = [];
   openShiftsCount = 0;
@@ -8753,6 +8958,9 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
    * keeping it open until the shift ends unless dismissed for that shift.
    */
   tickUpcomingShiftCountdown(): void {
+    // Also evaluate any clocked-in shift nearing close time or inside post-shift grace window
+    this.tickActiveShiftClockOutPopup();
+
     const now = Date.now();
 
     // If modal is already open for a specific shift, keep ticking that shift; otherwise scan all upcoming shifts
@@ -8917,6 +9125,236 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       );
     } else {
       proceedClockIn();
+    }
+  }
+
+  /**
+   * Dismisses the End-of-Shift Clock-Out / Extend Shift popup for the currently displayed shift.
+   */
+  dismissClockOutPopupModal(): void {
+    if (this.activeClockOutShift?.id) {
+      this.dismissedClockOutShiftIds.add(this.activeClockOutShift.id);
+    }
+    this.showClockOutPopupModal = false;
+    this.clockOutPopupMode = 'clockout';
+  }
+
+  /**
+   * Evaluates all currently clocked-in shifts every second. Automatically displays the
+   * Clock-Out / Extend Shift popup starting 1 minute before the effective close time
+   * and throughout the post-shift grace window until the officer clocks out, extends, or dismisses it.
+   */
+  tickActiveShiftClockOutPopup(): void {
+    // Do not overlap with the Start-of-Shift countdown modal
+    if (this.showShiftCountdownModal) return;
+
+    const now = Date.now();
+    const graceMs = Math.max(5, this.reportSubmissionGraceMinutes || 30) * 60 * 1000;
+
+    // Resolve effective end time (scheduled end + any requested extra minutes)
+    const getEffectiveEndMs = (s: Shift): number => {
+      const baseEnd = s.endsAtUtc ? new Date(s.endsAtUtc).getTime() : new Date(s.startsAtUtc).getTime() + 3600000;
+      const serverExtra = Number((s as any).extraMinutesRequested || 0);
+      const localExtra = this.extendedShiftExtraMinutesMap.get(s.id) || 0;
+      const extraMins = Math.max(serverExtra, localExtra);
+      return baseEnd + extraMins * 60 * 1000;
+    };
+
+    let target: Shift | null = this.showClockOutPopupModal ? this.activeClockOutShift : null;
+
+    // Refresh target reference from latest loaded shifts
+    if (target) {
+      target = this.shifts.find(s => s.id === target!.id) || target;
+    }
+
+    if (!target) {
+      const clockedInCandidates = (this.shifts || []).filter(s =>
+        (s.isClockedIn || this.isShiftActive(s)) &&
+        !s.isClockedOut &&
+        !this.isShiftCompleted(s) &&
+        !this.dismissedClockOutShiftIds.has(s.id)
+      );
+
+      // Find any clocked-in shift within 1 minute of effective close time OR inside its grace window
+      target = clockedInCandidates.find(s => {
+        const effEnd = getEffectiveEndMs(s);
+        return (effEnd - now <= 60000) && now < (effEnd + graceMs);
+      }) || null;
+    }
+
+    if (!target || !target.endsAtUtc) return;
+
+    // If shift has been clocked out or completed, close the popup
+    if (target.isClockedOut || this.isShiftCompleted(target)) {
+      if (this.showClockOutPopupModal && !this.isClockingOutFromModal && !this.isExtendingFromModal) {
+        this.showClockOutPopupModal = false;
+      }
+      return;
+    }
+
+    const effectiveEnd = getEffectiveEndMs(target);
+    const graceDeadline = effectiveEnd + graceMs;
+
+    // If shift was extended so effective close is now > 1 min away, close the popup until the new close time
+    if (effectiveEnd - now > 60000) {
+      if (this.showClockOutPopupModal && !this.isClockingOutFromModal && !this.isExtendingFromModal) {
+        this.showClockOutPopupModal = false;
+      }
+      return;
+    }
+
+    // If grace period has completely elapsed, close popup and refresh shifts
+    if (now >= graceDeadline) {
+      if (this.showClockOutPopupModal && !this.isClockingOutFromModal && !this.isExtendingFromModal) {
+        this.showClockOutPopupModal = false;
+        this.loadMyShifts();
+      }
+      return;
+    }
+
+    // Format countdown digits: before close = time until close; after close = remaining grace window
+    const remainingMs = now < effectiveEnd ? (effectiveEnd - now) : (graceDeadline - now);
+    this.isShiftPastScheduledEnd = now >= effectiveEnd;
+
+    const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+
+    if (hrs > 0) {
+      this.clockOutCountdownText = `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    } else {
+      this.clockOutCountdownText = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+
+    // Auto-open the popup when inside the closing/grace window
+    if (!this.showClockOutPopupModal && !this.dismissedClockOutShiftIds.has(target.id)) {
+      this.activeClockOutShift = target;
+      this.clockOutPopupMode = 'clockout';
+      this.showClockOutPopupModal = true;
+    }
+  }
+
+  /**
+   * Submits fast duty clock-out directly from the End-of-Shift popup modal using
+   * 2-tier GPS acquisition and a single-flight settled lock to prevent duplicate requests.
+   */
+  submitModalClockOut(): void {
+    if (!this.activeClockOutShift || this.isClockingOutFromModal) return;
+
+    this.isClockingOutFromModal = true;
+    const shiftId = this.activeClockOutShift.id;
+    const note = this.clockOutDutyNote?.trim();
+
+    let settled = false;
+    const proceedClockOut = (lat?: number, lng?: number, accuracy?: number) => {
+      if (settled) return;
+      settled = true;
+
+      this.workforceService.clockOut({
+        shiftId,
+        latitude: lat,
+        longitude: lng,
+        accuracyMeters: accuracy,
+        method: 'DirectModalClockOut',
+        note: note || undefined
+      }).subscribe({
+        next: (res: any) => {
+          this.isClockingOutFromModal = false;
+          this.showClockOutPopupModal = false;
+          this.clockOutDutyNote = '';
+          this.toast.success(res?.message || 'Duty Clock-Out recorded successfully.');
+          this.loadMyShifts();
+        },
+        error: (err: any) => {
+          this.isClockingOutFromModal = false;
+          this.toast.error(err?.error?.message || err?.message || 'Failed to record clock-out. Please try again.');
+        }
+      });
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => proceedClockOut(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
+        () => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => proceedClockOut(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
+            () => proceedClockOut(),
+            { timeout: 10000, enableHighAccuracy: false, maximumAge: 300000 }
+          );
+        },
+        { timeout: 5000, enableHighAccuracy: true, maximumAge: 30000 }
+      );
+    } else {
+      proceedClockOut();
+    }
+  }
+
+  /**
+   * Submits a per-staff extra minutes extension request directly from the End-of-Shift popup modal,
+   * pushing back the shift's auto-close deadline and alerting administrators for overtime review.
+   */
+  submitModalExtendShift(): void {
+    if (!this.activeClockOutShift || this.isExtendingFromModal) return;
+
+    const mins = Math.floor(Number(this.extendPopupMinutes || 0));
+    const note = this.extendPopupNote?.trim();
+    if (mins < 1 || mins > 240) {
+      this.toast.error('Please enter extra minutes between 1 and 240.');
+      return;
+    }
+    if (!note) {
+      this.toast.error('Please enter a brief note explaining why extra minutes are needed.');
+      return;
+    }
+
+    this.isExtendingFromModal = true;
+    const shiftId = this.activeClockOutShift.id;
+
+    let settled = false;
+    const proceedExtend = (lat?: number, lng?: number) => {
+      if (settled) return;
+      settled = true;
+
+      this.workforceService.extendShift({
+        shiftId,
+        extraMinutes: mins,
+        note,
+        latitude: lat,
+        longitude: lng
+      }).subscribe({
+        next: (res: any) => {
+          this.isExtendingFromModal = false;
+          const prevExtra = this.extendedShiftExtraMinutesMap.get(shiftId) || 0;
+          this.extendedShiftExtraMinutesMap.set(shiftId, prevExtra + mins);
+          this.showClockOutPopupModal = false;
+          this.clockOutPopupMode = 'clockout';
+          this.extendPopupNote = '';
+          this.extendPopupMinutes = 30;
+          this.toast.success(res?.message || `Shift extended by +${mins} minutes and submitted for administrator review.`);
+          this.loadMyShifts();
+        },
+        error: (err: any) => {
+          this.isExtendingFromModal = false;
+          this.toast.error(err?.error?.message || err?.message || 'Failed to extend shift. Please try again.');
+        }
+      });
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => proceedExtend(pos.coords.latitude, pos.coords.longitude),
+        () => {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => proceedExtend(pos.coords.latitude, pos.coords.longitude),
+            () => proceedExtend(),
+            { timeout: 10000, enableHighAccuracy: false, maximumAge: 300000 }
+          );
+        },
+        { timeout: 5000, enableHighAccuracy: true, maximumAge: 30000 }
+      );
+    } else {
+      proceedExtend();
     }
   }
 
