@@ -1483,6 +1483,20 @@ namespace Ozikol_BCC.Api.Controllers
 
             try
             {
+                var metadataJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    shiftId = shift.Id,
+                    shiftCode = shift.ShiftCode,
+                    siteName,
+                    action = actionLabel,
+                    staffUserId = CurrentUserId,
+                    staffFullName = CurrentUserName,
+                    latitude,
+                    longitude,
+                    distanceMeters = distanceMeters.HasValue ? Math.Round(distanceMeters.Value, 1) : (double?)null,
+                    allowedRadiusMeters = radiusMeters
+                });
+
                 _db.BcpActivityLogs.Add(new BcpActivityLog
                 {
                     Id = Guid.CreateVersion7(),
@@ -1493,6 +1507,7 @@ namespace Ozikol_BCC.Api.Controllers
                     Module = "Workforce",
                     IpAddress = HttpContext?.Connection?.RemoteIpAddress?.ToString(),
                     UserAgent = HttpContext?.Request?.Headers["User-Agent"].FirstOrDefault(),
+                    MetadataJson = metadataJson,
                     Date = DateTime.UtcNow
                 });
                 await _db.SaveChangesAsync(ct);

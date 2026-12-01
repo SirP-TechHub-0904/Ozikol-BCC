@@ -262,6 +262,70 @@ import { ToastService } from '../../../core/services/toast.service';
             </div>
           </div>
 
+          <!-- Card 1B: Blocked Geofence / Out-of-Bounds Location Attempts -->
+          <div class="cms-card geofence-violations-card" *ngIf="getGeofenceViolations().length > 0">
+            <div class="card-header">
+              <div class="card-title-group">
+                <span class="material-symbols-outlined" style="color: #dc2626;">location_off</span>
+                <div>
+                  <h3>Blocked Location &amp; Geofence Attempts</h3>
+                  <p class="card-subtitle">Staff attempts to clock in or out from outside the designated site geofence.</p>
+                </div>
+              </div>
+              <span class="violation-count-pill">
+                {{ getGeofenceViolations().length }} Blocked Attempt{{ getGeofenceViolations().length > 1 ? 's' : '' }}
+              </span>
+            </div>
+
+            <div class="card-body">
+              <div class="violation-list">
+                <div class="violation-item-card" *ngFor="let v of getGeofenceViolations()">
+                  <div class="violation-top-row">
+                    <div class="violation-who">
+                      <span class="violation-avatar">{{ getInitials(v.staffFullName || 'Staff') }}</span>
+                      <div>
+                        <strong class="violation-name">{{ v.staffFullName || 'Staff Member' }}</strong>
+                        <span class="violation-time">{{ v.attemptedAtUtc | date:'EEE, d MMM y • h:mm:ss a' }}</span>
+                      </div>
+                    </div>
+                    <span class="violation-action-badge">{{ v.action || 'Clock-In' }} Blocked</span>
+                  </div>
+
+                  <div class="violation-location-row">
+                    <div class="violation-meta-pill" *ngIf="v.distanceMeters !== null && v.distanceMeters !== undefined">
+                      <span class="material-symbols-outlined">straighten</span>
+                      <span><strong>{{ v.distanceMeters | number:'1.0-0' }}m</strong> away (allowed: {{ v.allowedRadiusMeters || 250 }}m)</span>
+                    </div>
+                    <div class="violation-meta-pill" *ngIf="v.latitude !== null && v.latitude !== undefined && v.longitude !== null && v.longitude !== undefined">
+                      <span class="material-symbols-outlined">my_location</span>
+                      <span>{{ v.latitude | number:'1.5-5' }}, {{ v.longitude | number:'1.5-5' }}</span>
+                    </div>
+                    <div class="violation-meta-pill warn" *ngIf="v.latitude === null || v.latitude === undefined">
+                      <span class="material-symbols-outlined">gps_off</span>
+                      <span>Device GPS unavailable / denied</span>
+                    </div>
+                    <div class="violation-meta-pill" *ngIf="v.ipAddress">
+                      <span class="material-symbols-outlined">lan</span>
+                      <span>IP: {{ v.ipAddress }}</span>
+                    </div>
+                  </div>
+
+                  <div class="violation-footer-row" *ngIf="v.latitude !== null && v.latitude !== undefined && v.longitude !== null && v.longitude !== undefined">
+                    <a
+                      [href]="'https://www.google.com/maps?q=' + v.latitude + ',' + v.longitude"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="btn btn-sm btn-outline btn-open-map"
+                    >
+                      <span class="material-symbols-outlined">map</span>
+                      <span>View Captured Location on Map</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Card 2: Attendance & Geofence Verification Telemetry -->
           <div class="cms-card">
             <div class="card-header">
@@ -738,6 +802,46 @@ import { ToastService } from '../../../core/services/toast.service';
                 <span>Clock-In Audit Snapshot</span>
               </div>
               <img [src]="shift.clockInPhotoUrl" alt="Clock-In Selfie Snapshot" class="report-selfie-img" />
+            </div>
+
+            <!-- Blocked Location Attempts for this Staff Member -->
+            <div class="report-modal-section" *ngIf="getViolationsForStaff(selectedReportStaff).length > 0">
+              <div class="section-label" style="color: #b91c1c;">
+                <span class="material-symbols-outlined" style="color: #dc2626;">location_off</span>
+                <span>Blocked Geofence Attempts ({{ getViolationsForStaff(selectedReportStaff).length }})</span>
+              </div>
+              <div class="violation-list">
+                <div class="violation-item-card" *ngFor="let v of getViolationsForStaff(selectedReportStaff)">
+                  <div class="violation-top-row">
+                    <span class="violation-time" style="font-weight: 700; color: #0f172a;">{{ v.attemptedAtUtc | date:'EEE, d MMM y • h:mm:ss a' }}</span>
+                    <span class="violation-action-badge">{{ v.action || 'Clock-In' }} Blocked</span>
+                  </div>
+                  <div class="violation-location-row">
+                    <div class="violation-meta-pill" *ngIf="v.distanceMeters !== null && v.distanceMeters !== undefined">
+                      <span class="material-symbols-outlined">straighten</span>
+                      <span><strong>{{ v.distanceMeters | number:'1.0-0' }}m</strong> away (allowed: {{ v.allowedRadiusMeters || 250 }}m)</span>
+                    </div>
+                    <div class="violation-meta-pill" *ngIf="v.latitude !== null && v.latitude !== undefined && v.longitude !== null && v.longitude !== undefined">
+                      <span class="material-symbols-outlined">my_location</span>
+                      <span>{{ v.latitude | number:'1.5-5' }}, {{ v.longitude | number:'1.5-5' }}</span>
+                    </div>
+                    <div class="violation-meta-pill warn" *ngIf="v.latitude === null || v.latitude === undefined">
+                      <span class="material-symbols-outlined">gps_off</span>
+                      <span>Device GPS unavailable</span>
+                    </div>
+                    <a
+                      *ngIf="v.latitude !== null && v.latitude !== undefined && v.longitude !== null && v.longitude !== undefined"
+                      [href]="'https://www.google.com/maps?q=' + v.latitude + ',' + v.longitude"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="violation-map-link"
+                    >
+                      <span class="material-symbols-outlined">map</span>
+                      <span>View Map</span>
+                    </a>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <!-- Duty Occurrence Report & Clock-In Notes -->
@@ -2153,6 +2257,132 @@ import { ToastService } from '../../../core/services/toast.service';
       white-space: nowrap;
     }
 
+    /* Blocked Geofence Violations Styles */
+    .geofence-violations-card {
+      border: 1px solid #fecaca !important;
+    }
+    .violation-count-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #fee2e2;
+      color: #b91c1c;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .violation-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .violation-item-card {
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .violation-top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .violation-who {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .violation-avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: #dc2626;
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .violation-name {
+      display: block;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0f172a;
+      text-transform: capitalize;
+    }
+    .violation-time {
+      display: block;
+      font-size: 11.5px;
+      color: #64748b;
+    }
+    .violation-action-badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #dc2626;
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .violation-location-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .violation-meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: #ffffff;
+      border: 1px solid #fecaca;
+      color: #334155;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .violation-meta-pill.warn {
+      background: #fffbeb;
+      border-color: #fde68a;
+      color: #b45309;
+    }
+    .violation-meta-pill .material-symbols-outlined {
+      font-size: 15px;
+      color: #dc2626;
+    }
+    .violation-footer-row {
+      display: flex;
+      justify-content: flex-start;
+    }
+    .btn-open-map,
+    .violation-map-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #0050e5;
+      text-decoration: none;
+    }
+    .violation-map-link {
+      padding: 4px 9px;
+      border-radius: 6px;
+      background: #eff6ff;
+      border: 1px solid #bfdbfe;
+    }
+    .violation-map-link .material-symbols-outlined {
+      font-size: 15px;
+    }
+
     /* Mobile Responsiveness */
     @media (max-width: 900px) {
       .detail-layout {
@@ -2670,6 +2900,30 @@ export class WorkforceDutyDetailComponent implements OnInit {
   closeStaffReportModal(): void {
     this.showStaffReportModal = false;
     this.selectedReportStaff = null;
+  }
+
+  /**
+   * Returns all blocked out-of-geofence Clock-In/Out attempts recorded against this shift.
+   */
+  getGeofenceViolations(): any[] {
+    return Array.isArray(this.shift?.geofenceViolations) ? this.shift.geofenceViolations : [];
+  }
+
+  /**
+   * Filters blocked geofence attempts belonging to a specific staff member for the per-staff report modal.
+   *
+   * @param staff Target staff assignment object.
+   * @returns Matching geofence violation attempts for that staff member.
+   */
+  getViolationsForStaff(staff: any): any[] {
+    const all = this.getGeofenceViolations();
+    if (!staff) return [];
+    const uid = (staff.userId || staff.staffProfileId || '').toLowerCase();
+    const name = (staff.staffFullName || staff.fullName || '').toLowerCase().trim();
+    return all.filter(v =>
+      (uid && (v.staffUserId || '').toLowerCase() === uid) ||
+      (name && (v.staffFullName || '').toLowerCase().trim() === name)
+    );
   }
 }
 

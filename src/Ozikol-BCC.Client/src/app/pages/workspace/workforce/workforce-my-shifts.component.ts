@@ -8855,9 +8855,18 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           proceedClockIn(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
         },
         () => {
-          proceedClockIn();
+          // 2-tier fallback to network/Wi-Fi location (prevents missing GPS on desktop PCs)
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              proceedClockIn(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+            },
+            () => {
+              proceedClockIn();
+            },
+            { timeout: 10000, enableHighAccuracy: false, maximumAge: 300000 }
+          );
         },
-        { timeout: 5000, enableHighAccuracy: true }
+        { timeout: 5000, enableHighAccuracy: true, maximumAge: 30000 }
       );
     } else {
       proceedClockIn();

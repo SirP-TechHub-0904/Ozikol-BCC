@@ -2101,6 +2101,64 @@ namespace Ozikol_BCC.Api.Controllers
 
                 await HydrateShiftUserNamesAsync(new[] { dto }, ct);
 
+                // Hydrate blocked geofence violation attempts for this shift from BcpActivityLogs
+                try
+                {
+                    var shiftIdStr = dto.Id.ToString();
+                    var shiftCodeStr = dto.ShiftCode ?? string.Empty;
+                    var rawViolations = await _db.BcpActivityLogs
+                        .AsNoTracking()
+                        .Where(l => l.Module == "Workforce" &&
+                                    l.ActionType != null &&
+                                    l.ActionType.StartsWith("Geofence Violation") &&
+                                    ((l.MetadataJson != null && l.MetadataJson.Contains(shiftIdStr)) ||
+                                     (!string.IsNullOrEmpty(shiftCodeStr) && l.Description != null && l.Description.Contains(shiftCodeStr))))
+                        .OrderByDescending(l => l.Date)
+                        .Take(50)
+                        .ToListAsync(ct);
+
+                    foreach (var log in rawViolations)
+                    {
+                        double? lat = null, lng = null, dist = null;
+                        int? allowedRadius = s.ClientSite?.GeofenceRadiusMeters;
+                        string action = log.ActionType.Contains("Clock-Out", StringComparison.OrdinalIgnoreCase) ? "Clock-Out" : "Clock-In";
+
+                        if (!string.IsNullOrWhiteSpace(log.MetadataJson))
+                        {
+                            try
+                            {
+                                using var doc = System.Text.Json.JsonDocument.Parse(log.MetadataJson);
+                                var root = doc.RootElement;
+                                if (root.TryGetProperty("latitude", out var latEl) && latEl.ValueKind == System.Text.Json.JsonValueKind.Number) lat = latEl.GetDouble();
+                                if (root.TryGetProperty("longitude", out var lngEl) && lngEl.ValueKind == System.Text.Json.JsonValueKind.Number) lng = lngEl.GetDouble();
+                                if (root.TryGetProperty("distanceMeters", out var distEl) && distEl.ValueKind == System.Text.Json.JsonValueKind.Number) dist = distEl.GetDouble();
+                                if (root.TryGetProperty("allowedRadiusMeters", out var radEl) && radEl.ValueKind == System.Text.Json.JsonValueKind.Number) allowedRadius = radEl.GetInt32();
+                                if (root.TryGetProperty("action", out var actEl) && actEl.ValueKind == System.Text.Json.JsonValueKind.String) action = actEl.GetString() ?? action;
+                            }
+                            catch { }
+                        }
+
+                        dto.GeofenceViolations.Add(new ShiftGeofenceViolationDto
+                        {
+                            Id = log.Id,
+                            StaffUserId = log.PerformedByProfileId,
+                            StaffFullName = !string.IsNullOrWhiteSpace(log.PerformedByFullName) ? log.PerformedByFullName : "Staff Member",
+                            Action = action,
+                            AttemptedAtUtc = log.Date.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(log.Date, DateTimeKind.Utc) : log.Date.ToUniversalTime(),
+                            Latitude = lat,
+                            Longitude = lng,
+                            DistanceMeters = dist,
+                            AllowedRadiusMeters = allowedRadius,
+                            IpAddress = log.IpAddress,
+                            Description = log.Description
+                        });
+                    }
+                }
+                catch
+                {
+                    // Non-blocking violation hydration
+                }
+
                 return Ok(ApiResponse<ShiftDto>.SuccessResponse(dto, "Shift details retrieved successfully."));
             }
             catch (Exception ex)
@@ -6500,6 +6558,25 @@ namespace Ozikol_BCC.Api.Controllers
         public string? ClockOutPhotoUrl { get; set; }
         public string? SupervisorNotes { get; set; }
         public bool SupervisorApproved { get; set; }
+        public List<ShiftGeofenceViolationDto> GeofenceViolations { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Represents a blocked out-of-geofence Clock-In or Clock-Out attempt recorded against a shift.
+    /// </summary>
+    public class ShiftGeofenceViolationDto
+    {
+        public Guid Id { get; set; }
+        public string? StaffUserId { get; set; }
+        public string StaffFullName { get; set; } = string.Empty;
+        public string Action { get; set; } = "Clock-In";
+        public DateTime AttemptedAtUtc { get; set; }
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
+        public double? DistanceMeters { get; set; }
+        public int? AllowedRadiusMeters { get; set; }
+        public string? IpAddress { get; set; }
+        public string? Description { get; set; }
     }
 
     public class ShiftAssignmentDto
