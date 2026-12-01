@@ -10,10 +10,12 @@ import { ToastService } from '../../../core/services/toast.service';
  * Manages client locations, GPS coordinates, geofence radius boundaries,
  * Site Assignment Instructions (SIs), and SIA licensing requirements.
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-sites',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical Page Header -->
@@ -41,7 +43,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined" [class.spin]="isLoading">refresh</span>
             <span>Refresh</span>
           </button>
-          <a routerLink="/workforce/console/sites/create" class="btn btn-primary">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/sites/create" class="btn btn-primary">
             <span class="material-symbols-outlined">add_location_alt</span>
             <span>Add Client Site</span>
           </a>

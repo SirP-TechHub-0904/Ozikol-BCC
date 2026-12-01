@@ -14,10 +14,12 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
  * 3. Shift Swaps — Peer shift swap requests with instant supervisor Approve / Decline actions.
  * 4. Leave Approvals — Staff time-off and excused absence requests with instant Approve / Decline actions.
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-shift-manager',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical Dashboard Page Header -->
@@ -47,7 +49,7 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
             <span class="material-symbols-outlined">calendar_month</span>
             <span>Rota Calendar</span>
           </a>
-          <a routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Create New Shift or Recurring Schedule">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Create New Shift or Recurring Schedule">
             <span class="material-symbols-outlined">add</span>
             <span>Add New Shift</span>
           </a>
@@ -235,7 +237,7 @@ import { ConfirmDialogService } from '../../../core/services/confirm-dialog.serv
           <span class="material-symbols-outlined empty-icon">event_busy</span>
           <h4>No Shifts Found</h4>
           <p>No shifts match your current filter criteria, or no shifts have been scheduled yet.</p>
-          <a routerLink="/workforce/console/schedule/create" class="btn btn-primary">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary">
             <span class="material-symbols-outlined">add</span>
             <span>Add New Shift</span>
           </a>

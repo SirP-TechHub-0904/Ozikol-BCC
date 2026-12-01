@@ -15,6 +15,7 @@ using Ozikol_BCC.Infrastructure.TenantSupport;
 using Ozikol_BCC.Persistence.EF.SQL;
 
 using Ozikol_BCC.Api.Authorization;
+using Ozikol_BCC.Api.Filters;
 
 namespace Ozikol_BCC.Api.Controllers
 {
@@ -247,6 +248,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Approves an attendance timesheet with supervisor sign-off and optional billable hours adjustment.
         /// </summary>
         [HttpPost("timesheets/{id}/approve")]
+        [BlockReadOnlyWrites("bcp-staff-rota")]
         public async Task<ActionResult<ApiResponse<bool>>> ApproveTimesheet(
             Guid id,
             [FromBody] ApproveTimesheetRequest request,
@@ -512,6 +514,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="ct">Cancellation token.</param>
         /// <returns>The updated shift history record summary.</returns>
         [HttpPost("approve-shift")]
+        [BlockReadOnlyWrites("bcp-staff-rota")]
         public async Task<ActionResult<ApiResponse<ShiftHistoryRecordDto>>> ApproveOrAdjustShift(
             [FromBody] ApproveShiftRequest request,
             CancellationToken ct)

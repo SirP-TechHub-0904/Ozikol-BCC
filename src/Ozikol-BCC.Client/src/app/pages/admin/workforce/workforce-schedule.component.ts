@@ -49,10 +49,12 @@ interface YearMonthGrid {
  * color-coded Past / Today / Upcoming shift day cells, multi-metric daily activity pills,
  * and an interactive Day Activity Inspector panel (Sections A, B, C, D).
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-schedule',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical Dashboard Page Header -->
@@ -82,7 +84,7 @@ interface YearMonthGrid {
             <span class="material-symbols-outlined">table_rows</span>
             <span>Shift Manager</span>
           </a>
-          <a routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Create New Shift or Recurring Schedule">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Create New Shift or Recurring Schedule">
             <span class="material-symbols-outlined">add</span>
             <span>Create Schedule</span>
           </a>
@@ -560,7 +562,7 @@ interface YearMonthGrid {
               </button>
             </div>
 
-            <a routerLink="/workforce/console/schedule/create" class="btn btn-primary">
+            <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary">
               <span class="material-symbols-outlined">add</span>
               <span>+ Add Shift on This Day</span>
             </a>

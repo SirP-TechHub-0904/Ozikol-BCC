@@ -10,10 +10,12 @@ import { ToastService } from '../../../core/services/toast.service';
  * High-fidelity executive cockpit displaying KPI metrics, venue labor spend breakdowns,
  * attendance compliance distribution, and interactive staff directory with rating scorecards.
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-analytics',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical Page Header -->
@@ -45,11 +47,11 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">event_note</span>
             <span>Shift Manager</span>
           </a>
-          <a routerLink="/workforce/console/enroll" class="btn btn-outline" title="Send One-Time Registration Invitation">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/enroll" class="btn btn-outline" title="Send One-Time Registration Invitation">
             <span class="material-symbols-outlined">mail</span>
             <span>Invite to Register</span>
           </a>
-          <a routerLink="/workforce/console/staff/create" class="btn btn-primary" title="Register Staff In-House">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/staff/create" class="btn btn-primary" title="Register Staff In-House">
             <span class="material-symbols-outlined">person_add</span>
             <span>Full Staff Registration</span>
           </a>
@@ -212,7 +214,7 @@ import { ToastService } from '../../../core/services/toast.service';
                 <span class="material-symbols-outlined">calendar_month</span>
                 <span>Rota Calendar</span>
               </a>
-              <a routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Schedule New Work Assignment">
+              <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Schedule New Work Assignment">
                 <span class="material-symbols-outlined">add</span>
                 <span>Schedule Shift</span>
               </a>
@@ -230,7 +232,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined empty-icon">event_available</span>
             <h4>No Upcoming Shifts in Queue</h4>
             <p>All planned shifts are completed or no future duties have been scheduled yet.</p>
-            <a routerLink="/workforce/console/schedule/create" class="btn btn-primary btn-sm">
+            <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary btn-sm">
               <span class="material-symbols-outlined">add</span>
               <span>Schedule New Shift</span>
             </a>

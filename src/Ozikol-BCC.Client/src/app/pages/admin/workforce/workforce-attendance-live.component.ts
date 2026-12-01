@@ -10,10 +10,12 @@ import { ToastService } from '../../../core/services/toast.service';
  * Real-time operational map & telemetry feed showing active guards on site, geofence audit compliance,
  * missed clock-ins (>15m), and lone-worker hourly safety checks.
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-attendance-live',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Breadcrumbs & Header -->
@@ -49,6 +51,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span>Refresh Feed</span>
           </button>
           <button
+            *ozCanEdit="'bcp-staff-rota'"
             type="button"
             class="btn btn-outline"
             style="border-color:#bfdbfe; background:#eff6ff; color:#0050e5;"
@@ -58,7 +61,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">campaign</span>
             <span>Broadcast to Active Staff</span>
           </button>
-          <a routerLink="/workforce/workspace/clock" class="btn btn-primary" title="Open on-site clock-in terminal">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/workspace/clock" class="btn btn-primary" title="Open on-site clock-in terminal">
             <span class="material-symbols-outlined">fingerprint</span>
             <span>Clock-In Terminal</span>
           </a>

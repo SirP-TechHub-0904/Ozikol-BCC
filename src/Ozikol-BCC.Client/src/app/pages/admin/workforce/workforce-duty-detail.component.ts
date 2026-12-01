@@ -10,10 +10,12 @@ import { ToastService } from '../../../core/services/toast.service';
  * Route: `/workforce/console/shifts/:id/report`
  * Completely replaces slide-out modals with a clean, navigable inspection page.
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-duty-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Header & Breadcrumbs -->
@@ -48,6 +50,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span>Back</span>
           </button>
           <a
+            *ozCanEdit="'bcp-staff-rota'"
             [routerLink]="['/workforce/console/schedule/edit', shiftId]"
             class="btn btn-outline"
             title="Manage Shift Details, Venue, Headcount, or Assigned Personnel"
@@ -56,6 +59,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span>Manage Shift / Settings</span>
           </a>
           <button
+            *ozCanEdit="'bcp-staff-rota'"
             type="button"
             class="btn btn-primary"
             (click)="saveReportAndFines()"
@@ -205,7 +209,7 @@ import { ToastService } from '../../../core/services/toast.service';
                     <p>Target capacity is {{ getRequiredCount() }} personnel. Assign additional staff directly to this shift.</p>
                   </div>
                 </div>
-                <button type="button" class="btn btn-sm btn-primary btn-assign-cta" (click)="openAssignStaffModal()">
+                <button *ozCanEdit="'bcp-staff-rota'" type="button" class="btn btn-sm btn-primary btn-assign-cta" (click)="openAssignStaffModal()">
                   <span class="material-symbols-outlined">person_add</span>
                   <span>Assign Staff</span>
                 </button>

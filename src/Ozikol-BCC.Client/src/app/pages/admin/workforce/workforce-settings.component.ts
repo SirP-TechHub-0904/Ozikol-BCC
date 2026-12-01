@@ -98,10 +98,12 @@ interface WorkforcePolicies {
  */
 export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance' | 'forms' | 'staff-types' | 'documents' | 'emergency' | 'payroll';
 
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="settings-page">
       <!-- Canonical Dashboard Page Header -->
@@ -130,6 +132,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
           <button type="button" class="btn btn-outline" (click)="loadAllData()">
             <span class="material-symbols-outlined" [class.spin]="isLoading">refresh</span> Refresh
           </button>
+          <ng-container *ozCanEdit="'bcp-staff-rota'">
           <button
             type="button"
             class="btn btn-primary"
@@ -154,6 +157,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
           >
             <span class="material-symbols-outlined">add</span> Add Document Category
           </button>
+          </ng-container>
           <button
             type="button"
             class="btn btn-primary"
