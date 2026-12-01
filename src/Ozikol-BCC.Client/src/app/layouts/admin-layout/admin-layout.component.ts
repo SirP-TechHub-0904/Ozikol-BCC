@@ -28,6 +28,7 @@ import {
   isGlobalEditor,
   isReadOnlyUser,
   hasFeatureScope,
+  canEditFeatureScope,
   hasUserRole,
   getUserPrimaryRoleName,
   getReturnUrlForRole,
@@ -1872,59 +1873,42 @@ export interface SuiteInfoDetail {
     <!-- Central Master Page Help Drawer (Slide-Out) -->
     <app-help-drawer></app-help-drawer>
 
-    <!-- User Privileges & Access Modal -->
+    <!-- User Privileges & Access Modal (Simple: User Group Title + Accessible Features) -->
     <div class="modal-backdrop" *ngIf="showPrivilegesModal" (click)="closePrivilegesModal()">
       <div class="modal-card privileges-modal-card" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div class="modal-title-group">
             <span class="material-symbols-outlined text-blue">verified_user</span>
             <div>
-              <h3>{{ 'rbac.privileges_modal_title' | translate }}</h3>
-              <p class="modal-subtitle">{{ userFullName }} &bull; <span class="role-highlight-badge">{{ userRoleBadge }}</span></p>
+              <h3>{{ userRoleBadge }}</h3>
+              <p class="modal-subtitle">
+                {{ userFullName }}
+                <span *ngIf="privilegeAccessSummary"> &bull; <span class="role-highlight-badge">{{ privilegeAccessSummary }}</span></span>
+              </p>
             </div>
           </div>
-          <button (click)="closePrivilegesModal()" class="btn-close">&times;</button>
+          <button type="button" (click)="closePrivilegesModal()" class="btn-close">&times;</button>
         </div>
         <div class="modal-body privileges-modal-body">
           <div class="privilege-section">
             <div class="privilege-section-title">
-              <span class="material-symbols-outlined">badge</span>
-              <span>{{ 'rbac.assigned_roles' | translate }}</span>
-            </div>
-            <div class="role-chips">
-              <span class="role-chip" *ngFor="let role of userRoles">
-                {{ role }}
-              </span>
-              <span class="role-chip" *ngIf="!userRoles?.length">
-                {{ userRoleBadge }}
-              </span>
-            </div>
-          </div>
-
-          <div class="privilege-section">
-            <div class="privilege-section-title">
-              <span class="material-symbols-outlined">lock_open</span>
-              <span>{{ 'rbac.unlocked_capabilities' | translate }}</span>
-            </div>
-            <ul class="capability-list">
-              <li *ngFor="let cap of userCapabilities">
-                <span class="material-symbols-outlined check-icon-cap">check_circle</span>
-                <span>{{ cap }}</span>
-              </li>
-            </ul>
-          </div>
-
-          <div class="privilege-section">
-            <div class="privilege-section-title">
               <span class="material-symbols-outlined">grid_view</span>
-              <span>{{ 'rbac.accessible_pages' | translate }}</span>
+              <span>Accessible Features</span>
             </div>
-            <div class="suite-pills">
-              <span class="suite-pill" *ngFor="let suite of accessibleSuites">
-                <span class="material-symbols-outlined">{{ suite.icon }}</span>
-                <span>{{ suite.name }}</span>
-              </span>
+            <div class="priv-feature-list" *ngIf="privilegeFeatureList.length > 0">
+              <div class="priv-feature-row" *ngFor="let feat of privilegeFeatureList">
+                <div class="priv-feature-left">
+                  <span class="material-symbols-outlined priv-feature-icon">{{ feat.icon }}</span>
+                  <span class="priv-feature-name">{{ feat.name }}</span>
+                </div>
+                <span class="priv-access-pill" [class.readonly]="feat.access === 'Read-Only'" [class.full]="feat.access !== 'Read-Only'">
+                  {{ feat.access }}
+                </span>
+              </div>
             </div>
+            <p class="modal-subtitle" *ngIf="privilegeFeatureList.length === 0" style="margin: 8px 0 0;">
+              Personal Workspace access only.
+            </p>
           </div>
         </div>
         <div class="modal-footer privileges-footer">
@@ -3198,6 +3182,53 @@ export interface SuiteInfoDetail {
       background: #0050e5;
       color: #ffffff;
     }
+    .priv-feature-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .priv-feature-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+    .priv-feature-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .priv-feature-icon {
+      font-size: 18px;
+      color: #0050e5;
+      flex-shrink: 0;
+    }
+    .priv-feature-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #0f172a;
+    }
+    .priv-access-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .priv-access-pill.full {
+      background: #eff6ff;
+      color: #0050e5;
+    }
+    .priv-access-pill.readonly {
+      background: #fffbeb;
+      color: #b45309;
+    }
     .privileges-modal-body {
       max-height: 65vh;
       overflow-y: auto;
@@ -4219,13 +4250,80 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   }
 
   showPrivilegesModal = false;
+  privilegeFeatureList: { name: string; icon: string; access: 'Full Access' | 'Edit' | 'Read-Only' }[] = [];
+  privilegeAccessSummary = '';
 
   openPrivilegesModal(): void {
+    this.buildPrivilegeFeatureList();
     this.showPrivilegesModal = true;
   }
 
   closePrivilegesModal(): void {
     this.showPrivilegesModal = false;
+  }
+
+  /**
+   * Builds a clean, human-readable list of features the current user's group has access to
+   * (without exposing raw internal role tokens or inactive tenant modules).
+   */
+  private buildPrivilegeFeatureList(): void {
+    const roles = this.userRoles;
+    const isAdminUser = isGlobalAdmin(roles);
+    const isEditorUser = isGlobalEditor(roles);
+    const isReadOnly = isReadOnlyUser(roles);
+
+    if (isAdminUser) {
+      this.privilegeAccessSummary = 'Full Access';
+    } else if (isEditorUser) {
+      this.privilegeAccessSummary = 'Editor Access';
+    } else if (isReadOnly) {
+      this.privilegeAccessSummary = 'Read-Only Access';
+    } else {
+      this.privilegeAccessSummary = canAccessConsole(roles) ? 'Scoped Access' : 'Workspace Access';
+    }
+
+    const resolveAccess = (scopeKey: string): 'Full Access' | 'Edit' | 'Read-Only' => {
+      if (isAdminUser) return 'Full Access';
+      return (canEditFeatureScope(scopeKey, roles) && !isReadOnly) ? 'Edit' : 'Read-Only';
+    };
+
+    const items: { name: string; icon: string; access: 'Full Access' | 'Edit' | 'Read-Only' }[] = [];
+
+    if (this.canAccessSuite('dashboard')) {
+      items.push({ name: 'Console Dashboard', icon: 'dashboard', access: resolveAccess('dashboard') });
+    }
+    if ((this.isFeatureActive('bcp-staff-rota') || this.isFeatureActive('bcp-attendance-tracking')) && this.canAccessSuite('workforceshifts')) {
+      items.push({ name: 'Workforce, Shifts & Rotas', icon: 'calendar_month', access: resolveAccess('bcp-staff-rota') });
+    }
+    if (this.canAccessSuite('usermanagement')) {
+      items.push({ name: `${this.userTermSingular} Directory & Management`, icon: 'groups', access: resolveAccess('usermanager') });
+    }
+    if (this.canAccessSuite('cms')) {
+      items.push({ name: 'Website & CMS Studio', icon: 'web', access: resolveAccess('contentmanager') });
+    }
+    if (this.canAccessSuite('broadcast')) {
+      items.push({ name: 'Broadcast & Communications', icon: 'campaign', access: resolveAccess('broadcast') });
+    }
+    if (this.canAccessSuite('identity')) {
+      items.push({ name: 'Roles, Security & Governance', icon: 'shield', access: resolveAccess('identitymanager') });
+    }
+    if (this.canAccessSuite('billing')) {
+      items.push({ name: 'Billing & Subscriptions', icon: 'credit_card', access: resolveAccess('billingmanager') });
+    }
+    if (this.canAccessSuite('settings')) {
+      items.push({ name: 'Workspace Settings', icon: 'settings', access: resolveAccess('settingsmanager') });
+    }
+    if (this.isFeatureActive('bcp-events-ticketing') && this.canAccessSuite('eventsticketing')) {
+      items.push({ name: 'Events & Ticketing', icon: 'confirmation_number', access: resolveAccess('eventsmanager') });
+    }
+    if (this.isFeatureActive('bcp-finance-accounting') && this.canAccessSuite('financebanking')) {
+      items.push({ name: 'Finance & Accounting', icon: 'account_balance', access: resolveAccess('financemanager') });
+    }
+
+    // Always include Personal Workspace at the end
+    items.push({ name: 'Personal Workspace & Account', icon: 'person', access: 'Full Access' });
+
+    this.privilegeFeatureList = items;
   }
 
   get userRoles(): string[] {
