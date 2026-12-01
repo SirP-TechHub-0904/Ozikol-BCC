@@ -2155,13 +2155,15 @@ export class WorkforceScheduleComponent implements OnInit {
   }
 
   isShiftActive(shift: any): boolean {
+    // Never display a shift as "Active Now" once its scheduled end time has passed
+    if (this.hasShiftEnded(shift)) return false;
     const st = (shift?.status || '').toLowerCase();
     return (shift?.isClockedIn && !shift?.isClockedOut) || st === 'inprogress' || st === 'active';
   }
 
   isShiftCompleted(shift: any): boolean {
     if (this.isShiftDone(shift)) return true;
-    if (this.hasShiftEnded(shift) && (!!shift?.reportContent || !!shift?.reportSubmissionUtc || !!shift?.isClockedOut)) {
+    if (this.hasShiftEnded(shift) && (!!shift?.reportContent || !!shift?.reportSubmissionUtc || !!shift?.isClockedOut || !!shift?.isClockedIn || !!shift?.clockInUtc)) {
       return true;
     }
     return false;
