@@ -1418,7 +1418,8 @@ namespace Ozikol_BCC.Api.Controllers
         public async Task<ActionResult<ApiResponse<object>>> GetTenantCurrency(CancellationToken ct)
         {
             var (code, symbol) = await ResolveTenantCurrencyAsync(ct);
-            return Ok(ApiResponse<object>.SuccessResponse(new { currencyCode = code, currencySymbol = symbol }, "Tenant currency resolved successfully."));
+            var country = code == "NGN" ? "NG" : (code == "USD" ? "US" : (code == "GBP" ? "GB" : "NG"));
+            return Ok(ApiResponse<object>.SuccessResponse(new { currencyCode = code, currencySymbol = symbol, operatingCountry = country }, "Tenant currency resolved successfully."));
         }
 
         // =========================================================================
@@ -1426,7 +1427,125 @@ namespace Ozikol_BCC.Api.Controllers
         // =========================================================================
 
         /// <summary>
-        /// Records a guard's live Clock-In, calculating Haversine distance against the client site's geofence radius.
+        /// Safely resolves the tenant's attendance verification and geofence enforcement policy,
+        /// with defensive fallback if new policy columns are pending migration.
+        /// </summary>
+        private async Task<(bool EnforceGeofence, bool RequireBiometric, bool RequireFacialSnapshot)> ResolveAttendanceVerificationPolicyAsync(CancellationToken ct)
+        {
+            try
+            {
+                var policy = await _db.BcpWorkforcePolicySettings
+                    .AsNoTracking()
+                    .Where(p => p.TenantKey == CurrentTenantKey)
+                    .Select(p => new
+                    {
+                        p.EnforceGeofenceClockInOut,
+                        p.RequireBiometricClockIn,
+                        p.RequireFacialSnapshotClockIn
+                    })
+                    .FirstOrDefaultAsync(ct);
+
+                if (policy != null)
+                {
+                    return (policy.EnforceGeofenceClockInOut, policy.RequireBiometricClockIn, policy.RequireFacialSnapshotClockIn);
+                }
+            }
+            catch
+            {
+                // Defensive fallback when migration is pending: enforce geofence by default
+            }
+
+            return (true, false, false);
+        }
+
+        /// <summary>
+        /// Records a security audit log and dispatches an immediate multi-channel alert to workspace administrators
+        /// when an officer attempts to Clock-In or Clock-Out outside the designated site geofence.
+        /// </summary>
+        private async Task LogAndNotifyGeofenceViolationAsync(
+            BcpShift shift,
+            string actionLabel,
+            double? distanceMeters,
+            double? latitude,
+            double? longitude,
+            CancellationToken ct)
+        {
+            var siteName = shift.ClientSite?.SiteName ?? "Assigned Site";
+            var radiusMeters = shift.ClientSite?.GeofenceRadiusMeters ?? 250;
+            var distanceText = distanceMeters.HasValue
+                ? $"{Math.Round(distanceMeters.Value)}m away (allowed radius: {radiusMeters}m)"
+                : "device GPS coordinates unavailable";
+            var coordsText = latitude.HasValue && longitude.HasValue
+                ? $"GPS: {latitude.Value:F5}, {longitude.Value:F5}"
+                : "GPS: Not Provided";
+
+            var description = $"Blocked {actionLabel} for {CurrentUserName} on shift {shift.ShiftCode} ({siteName}) — Officer outside geofence ({distanceText}; {coordsText}).";
+
+            try
+            {
+                var metadataJson = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    shiftId = shift.Id,
+                    shiftCode = shift.ShiftCode,
+                    siteName,
+                    action = actionLabel,
+                    staffUserId = CurrentUserId,
+                    staffFullName = CurrentUserName,
+                    latitude,
+                    longitude,
+                    distanceMeters = distanceMeters.HasValue ? Math.Round(distanceMeters.Value, 1) : (double?)null,
+                    allowedRadiusMeters = radiusMeters
+                });
+
+                _db.BcpActivityLogs.Add(new BcpActivityLog
+                {
+                    Id = Guid.CreateVersion7(),
+                    ActionType = $"Geofence Violation ({actionLabel})",
+                    Description = description,
+                    PerformedByProfileId = CurrentUserId,
+                    PerformedByFullName = CurrentUserName,
+                    Module = "Workforce",
+                    IpAddress = HttpContext?.Connection?.RemoteIpAddress?.ToString(),
+                    UserAgent = HttpContext?.Request?.Headers["User-Agent"].FirstOrDefault(),
+                    MetadataJson = metadataJson,
+                    Date = DateTime.UtcNow
+                });
+                await _db.SaveChangesAsync(ct);
+            }
+            catch
+            {
+                // Never fail the geofence block response if activity logging encounters an error
+            }
+
+            if (_notificationDispatcher != null)
+            {
+                try
+                {
+                    var supervisorTarget = !string.IsNullOrWhiteSpace(shift.CreatedByUserId) ? shift.CreatedByUserId : null;
+                    await NotifySupervisorsOrAdminsAsync(supervisorTarget, new NotificationDispatchPayload
+                    {
+                        TenantKey = CurrentTenantKey,
+                        Title = $"Geofence Violation Blocked ({actionLabel} — {shift.ShiftCode})",
+                        Message = description,
+                        Category = BcpMessageCategory.General,
+                        Severity = NotificationSeverity.Error,
+                        Channels = NotificationChannels.InApp | NotificationChannels.Push | NotificationChannels.Email,
+                        SendEmailCopy = true,
+                        Module = "Workforce",
+                        Icon = "location_off",
+                        ActionUrl = "/workforce/console/live"
+                    }, ct);
+                }
+                catch
+                {
+                    // Non-blocking admin alert dispatch
+                }
+            }
+        }
+
+        /// <summary>
+        /// Records a guard's live Clock-In, calculating Haversine distance against the client site's geofence radius
+        /// and enforcing organization-level geofence, biometric, and facial snapshot verification policies.
         /// </summary>
         [HttpPost("attendance/clock-in")]
         public async Task<ActionResult<ApiResponse<ClockInResultDto>>> ClockIn([FromBody] ClockInRequest request, CancellationToken ct)
@@ -1441,20 +1560,62 @@ namespace Ozikol_BCC.Api.Controllers
                 return NotFound(ApiResponse<ClockInResultDto>.FailureResponse("Assigned shift or client site not found.", errorCode: "ERR-2004"));
             }
 
+            var (enforceGeofence, requireBiometric, requireFacialSnapshot) = await ResolveAttendanceVerificationPolicyAsync(ct);
+
             var nowUtc = DateTime.UtcNow;
             double distanceMeters = 0;
             bool isInsideGeofence = true;
+            bool siteHasCoordinates = shift.ClientSite.Latitude.HasValue && shift.ClientSite.Longitude.HasValue;
 
-            if (shift.ClientSite.Latitude.HasValue && shift.ClientSite.Longitude.HasValue &&
-                request.Latitude.HasValue && request.Longitude.HasValue)
+            if (siteHasCoordinates && request.Latitude.HasValue && request.Longitude.HasValue)
             {
                 distanceMeters = CalculateHaversineDistanceMeters(
-                    shift.ClientSite.Latitude.Value,
-                    shift.ClientSite.Longitude.Value,
+                    shift.ClientSite.Latitude!.Value,
+                    shift.ClientSite.Longitude!.Value,
                     request.Latitude.Value,
                     request.Longitude.Value);
 
                 isInsideGeofence = distanceMeters <= shift.ClientSite.GeofenceRadiusMeters;
+            }
+            else if (siteHasCoordinates)
+            {
+                isInsideGeofence = false;
+            }
+
+            // 1. Strict Geofence Enforcement: Block Clock-In and log/alert administrator if outside geofence
+            if (enforceGeofence && siteHasCoordinates && !isInsideGeofence)
+            {
+                bool hasGps = request.Latitude.HasValue && request.Longitude.HasValue;
+                await LogAndNotifyGeofenceViolationAsync(shift, "Clock-In", hasGps ? distanceMeters : null, request.Latitude, request.Longitude, ct);
+
+                var msg = hasGps
+                    ? $"You are not in the designated geofence location ({Math.Round(distanceMeters)}m away; allowed radius: {shift.ClientSite.GeofenceRadiusMeters}m). Clock-In was blocked and logged for your administrator."
+                    : "Your device GPS location could not be verified for this site's geofence. Clock-In was blocked and logged for your administrator.";
+
+                return BadRequest(ApiResponse<ClockInResultDto>.FailureResponse(msg, errorCode: "ERR-GEOFENCE-BLOCK"));
+            }
+
+            // 2. Policy-Driven Identity Verification Enforcement (Biometric / Live Facial Selfie)
+            bool hasBiometric = request.BiometricVerified;
+            bool hasPhoto = !string.IsNullOrWhiteSpace(request.PhotoUrl);
+
+            if (requireBiometric && requireFacialSnapshot && !hasBiometric && !hasPhoto)
+            {
+                return BadRequest(ApiResponse<ClockInResultDto>.FailureResponse(
+                    "Identity verification required: please complete either Device Biometrics or a Live Camera Selfie Snapshot to clock in.",
+                    errorCode: "ERR-VERIFICATION-REQUIRED"));
+            }
+            if (requireBiometric && !requireFacialSnapshot && !hasBiometric)
+            {
+                return BadRequest(ApiResponse<ClockInResultDto>.FailureResponse(
+                    "Device biometric verification (Face ID, Touch ID, Fingerprint, or Windows Hello) is required by your organization to clock in.",
+                    errorCode: "ERR-BIOMETRIC-REQUIRED"));
+            }
+            if (requireFacialSnapshot && !requireBiometric && !hasPhoto)
+            {
+                return BadRequest(ApiResponse<ClockInResultDto>.FailureResponse(
+                    "A live camera selfie snapshot is required by your organization to clock in.",
+                    errorCode: "ERR-SELFIE-REQUIRED"));
             }
 
             var lateMinutes = (int)(nowUtc - shift.StartsAtUtc).TotalMinutes;
@@ -1497,6 +1658,14 @@ namespace Ozikol_BCC.Api.Controllers
             if (shift.AttendanceRecord == null)
             {
                 _db.BcpShiftAttendances.Add(attendance);
+            }
+
+            if (!string.IsNullOrWhiteSpace(request.Note))
+            {
+                var noteEntry = $"[Duty Clock-In Note - {nowUtc:yyyy-MM-dd HH:mm} UTC]: {request.Note.Trim()}";
+                shift.ReportContent = string.IsNullOrWhiteSpace(shift.ReportContent)
+                    ? noteEntry
+                    : $"{shift.ReportContent}\n\n{noteEntry}";
             }
 
             shift.Status = "InProgress";
@@ -1583,6 +1752,32 @@ namespace Ozikol_BCC.Api.Controllers
             if (shift == null || shift.AttendanceRecord == null || !shift.AttendanceRecord.ClockInUtc.HasValue)
             {
                 return BadRequest(ApiResponse<ClockOutResultDto>.FailureResponse("Active clock-in session not found for this shift.", errorCode: "ERR-2004"));
+            }
+
+            // Strict Geofence Enforcement on Clock-Out: block and log/alert administrator if outside site geofence
+            var (enforceGeofence, _, _) = await ResolveAttendanceVerificationPolicyAsync(ct);
+            bool siteHasCoordinates = shift.ClientSite != null && shift.ClientSite.Latitude.HasValue && shift.ClientSite.Longitude.HasValue;
+            if (enforceGeofence && siteHasCoordinates)
+            {
+                bool hasGps = request.Latitude.HasValue && request.Longitude.HasValue;
+                double distanceMeters = hasGps
+                    ? CalculateHaversineDistanceMeters(
+                        shift.ClientSite!.Latitude!.Value,
+                        shift.ClientSite!.Longitude!.Value,
+                        request.Latitude!.Value,
+                        request.Longitude!.Value)
+                    : double.MaxValue;
+
+                if (!hasGps || distanceMeters > shift.ClientSite!.GeofenceRadiusMeters)
+                {
+                    await LogAndNotifyGeofenceViolationAsync(shift, "Clock-Out", hasGps ? distanceMeters : null, request.Latitude, request.Longitude, ct);
+
+                    var msg = hasGps
+                        ? $"You are not in the designated geofence location ({Math.Round(distanceMeters)}m away; allowed radius: {shift.ClientSite!.GeofenceRadiusMeters}m). Clock-Out was blocked and logged for your administrator."
+                        : "Your device GPS location could not be verified for this site's geofence. Clock-Out was blocked and logged for your administrator.";
+
+                    return BadRequest(ApiResponse<ClockOutResultDto>.FailureResponse(msg, errorCode: "ERR-GEOFENCE-BLOCK"));
+                }
             }
 
             var nowUtc = DateTime.UtcNow;

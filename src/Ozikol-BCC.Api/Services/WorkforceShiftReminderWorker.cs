@@ -7,8 +7,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Ozikol.MasterPersistence.EF.MasterSQL;
 using Ozikol_BCC.Application.Interfaces.Services;
 using Ozikol_BCC.Domain.Models;
+using Ozikol_BCC.Infrastructure.TenantSupport;
 using Ozikol_BCC.Persistence.EF.SQL;
 using static Ozikol_BCC.Domain.Enum.Enum;
 
@@ -94,17 +96,52 @@ namespace Ozikol_BCC.Api.Services
         }
 
         /// <summary>
-        /// Performs a single reminder evaluation cycle:
-        /// 1. Finds all upcoming Scheduled/Confirmed shifts starting within the next 26 hours.
-        /// 2. Resolves assigned personnel and their custom reminder preferences (or applies 1-hour default).
-        /// 3. Dispatches multi-channel alerts (In-App, Push, Email) for any active slot whose threshold is reached.
+        /// Performs a single multi-tenant reminder evaluation cycle by iterating over every active tenant
+        /// registered in <see cref="MasterCatalogDbContext.MasterTenantCatalogs"/>.
         /// </summary>
         /// <param name="ct">Cancellation token.</param>
         private async Task ProcessUpcomingShiftRemindersAsync(CancellationToken ct)
         {
             using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<DashboardDbContext>();
-            var dispatcher = scope.ServiceProvider.GetRequiredService<ICentralNotificationDispatcher>();
+            var masterDb = scope.ServiceProvider.GetRequiredService<MasterCatalogDbContext>();
+
+            var tenants = await masterDb.MasterTenantCatalogs
+                .AsNoTracking()
+                .Where(t => t.IsActive && !t.IsDeleted && !string.IsNullOrWhiteSpace(t.ConnectionString))
+                .Select(t => new { t.TenantKey, t.ConnectionString })
+                .ToListAsync(ct);
+
+            foreach (var tenant in tenants)
+            {
+                if (ct.IsCancellationRequested) break;
+                try
+                {
+                    await ProcessTenantShiftRemindersAsync(tenant.TenantKey, tenant.ConnectionString!, ct);
+                }
+                catch (Exception ex)
+                {
+                    // Isolate per-tenant errors (e.g. tenant DB not yet migrated to workforce tables)
+                    _logger.LogDebug(ex, "Skipping workforce shift reminders for tenant '{TenantKey}'.", tenant.TenantKey);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Evaluates upcoming shifts and dispatches due reminders for a single tenant database.
+        /// </summary>
+        /// <param name="tenantKey">Resolved tenant key.</param>
+        /// <param name="connectionString">Tenant SQL Server connection string.</param>
+        /// <param name="ct">Cancellation token.</param>
+        private async Task ProcessTenantShiftRemindersAsync(string tenantKey, string connectionString, CancellationToken ct)
+        {
+            using var tenantServiceScope = _scopeFactory.CreateScope();
+            var tenantProvider = tenantServiceScope.ServiceProvider.GetService<ITenantProvider>();
+            using var asyncTenantScope = tenantProvider?.BeginScope(tenantKey);
+            var dispatcher = tenantServiceScope.ServiceProvider.GetRequiredService<ICentralNotificationDispatcher>();
+
+            var optionsBuilder = new DbContextOptionsBuilder<DashboardDbContext>();
+            optionsBuilder.UseSqlServer(connectionString);
+            await using var db = new DashboardDbContext(optionsBuilder.Options, new ReminderTenantProvider(tenantKey, connectionString));
 
             var now = DateTime.UtcNow;
             // Scan up to 26 hours ahead to cover 24h custom slots and the 1h default
@@ -252,6 +289,29 @@ namespace Ozikol_BCC.Api.Services
                         }
                     }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Minimal <see cref="ITenantProvider"/> bound to a specific tenant database during background reminder sweeps.
+        /// </summary>
+        private sealed class ReminderTenantProvider : ITenantProvider
+        {
+            public string? CurrentTenant { get; }
+            public string ConnectionString { get; }
+
+            public ReminderTenantProvider(string tenantKey, string connectionString)
+            {
+                CurrentTenant = tenantKey;
+                ConnectionString = connectionString;
+            }
+
+            public IDisposable BeginScope(string tenant) => NoopDisposable.Instance;
+
+            private sealed class NoopDisposable : IDisposable
+            {
+                public static readonly NoopDisposable Instance = new();
+                public void Dispose() { }
             }
         }
     }

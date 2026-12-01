@@ -87,12 +87,16 @@ interface WorkforcePolicies {
   currencySymbol?: string;
   shiftCodeFormat?: 'Sequential' | 'SiteSequential' | 'DateDaily';
   shiftCodePrefix?: string;
+  enforceGeofenceClockInOut?: boolean;
+  requireBiometricClockIn?: boolean;
+  requireFacialSnapshotClockIn?: boolean;
+  reportSubmissionGraceMinutes?: number;
 }
 
 /**
  * Supported navigation tab keys for workforce configuration and policies.
  */
-export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | 'staff-types' | 'documents' | 'emergency' | 'payroll';
+export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance' | 'forms' | 'staff-types' | 'documents' | 'emergency' | 'payroll';
 
 @Component({
   selector: 'app-workforce-settings',
@@ -153,7 +157,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
           <button
             type="button"
             class="btn btn-primary"
-            *ngIf="activeTab === 'breaks' || activeTab === 'payroll' || activeTab === 'shift-id'"
+            *ngIf="activeTab === 'breaks' || activeTab === 'payroll' || activeTab === 'shift-id' || activeTab === 'attendance'"
             (click)="savePolicies()"
             [disabled]="isSavingPolicies"
           >
@@ -195,6 +199,16 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
         >
           <span class="material-symbols-outlined">coffee</span>
           <span>Meal &amp; Rest Breaks</span>
+        </button>
+
+        <button
+          type="button"
+          class="tab-btn"
+          [class.active]="activeTab === 'attendance'"
+          (click)="activeTab = 'attendance'"
+        >
+          <span class="material-symbols-outlined" style="color: #0050e5;">fingerprint</span>
+          <span>Attendance &amp; Security</span>
         </button>
 
         <button
@@ -957,6 +971,141 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'forms' | '
       <!-- ========================================================================= -->
       <!-- TAB: STAFF DASHBOARD & PAYROLL DISPLAY POLICY -->
       <!-- ========================================================================= -->
+      <!-- ======================================================== -->
+      <!-- TAB: ATTENDANCE VERIFICATION & GEOFENCE SECURITY         -->
+      <!-- ======================================================== -->
+      <div class="tab-pane" *ngIf="activeTab === 'attendance'">
+        <div class="content-card" style="padding: 24px;">
+          <div class="card-section-header" style="margin-bottom: 20px;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <div style="width: 44px; height: 44px; border-radius: 12px; background: #eff6ff; color: #0050e5; display: flex; align-items: center; justify-content: center;">
+                <span class="material-symbols-outlined">shield_person</span>
+              </div>
+              <div>
+                <h2 style="margin: 0; font-size: 18px; font-weight: 800; color: #0f172a;">Attendance &amp; Clock-In Security Policies</h2>
+                <p style="margin: 4px 0 0 0; font-size: 13px; color: #64748b;">
+                  Configure organization-wide geofence enforcement, hardware biometrics, and live camera selfie rules for staff Clock-In and Clock-Out.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 20px;">
+            <!-- Policy 1: Strict Geofence Enforcement -->
+            <label style="display: flex; align-items: flex-start; gap: 14px; padding: 18px; border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; cursor: pointer;">
+              <input
+                type="checkbox"
+                [(ngModel)]="policies.enforceGeofenceClockInOut"
+                name="enforceGeofenceClockInOut"
+                style="width: 18px; height: 18px; margin-top: 2px; accent-color: #0050e5;"
+              />
+              <div>
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                  <span class="material-symbols-outlined" style="font-size: 18px; color: #0050e5;">location_on</span>
+                  <strong style="font-size: 14px; color: #0f172a;">Strict Site Geofence Enforcement</strong>
+                </div>
+                <p style="margin: 0; font-size: 12.5px; color: #475569; line-height: 1.5;">
+                  Blocks staff from clocking in or clocking out outside the designated site geofence radius. Every blocked attempt is immediately logged and sent as an alert to administrators.
+                </p>
+              </div>
+            </label>
+
+            <!-- Policy 2: Hardware Device Biometrics -->
+            <label style="display: flex; align-items: flex-start; gap: 14px; padding: 18px; border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; cursor: pointer;">
+              <input
+                type="checkbox"
+                [(ngModel)]="policies.requireBiometricClockIn"
+                name="requireBiometricClockIn"
+                style="width: 18px; height: 18px; margin-top: 2px; accent-color: #0050e5;"
+              />
+              <div>
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                  <span class="material-symbols-outlined" style="font-size: 18px; color: #0050e5;">fingerprint</span>
+                  <strong style="font-size: 14px; color: #0f172a;">Require Device Biometrics</strong>
+                </div>
+                <p style="margin: 0; font-size: 12.5px; color: #475569; line-height: 1.5;">
+                  Requires hardware biometric confirmation (Face ID, Touch ID, Android Fingerprint, or Windows Hello) via WebAuthn on mobile and desktop browsers.
+                </p>
+              </div>
+            </label>
+
+            <!-- Policy 3: Live Facial Audit Snapshot (Selfie Camera) -->
+            <label style="display: flex; align-items: flex-start; gap: 14px; padding: 18px; border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; cursor: pointer;">
+              <input
+                type="checkbox"
+                [(ngModel)]="policies.requireFacialSnapshotClockIn"
+                name="requireFacialSnapshotClockIn"
+                style="width: 18px; height: 18px; margin-top: 2px; accent-color: #0050e5;"
+              />
+              <div>
+                <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
+                  <span class="material-symbols-outlined" style="font-size: 18px; color: #0050e5;">photo_camera</span>
+                  <strong style="font-size: 14px; color: #0f172a;">Require Live Camera Selfie Snapshot</strong>
+                </div>
+                <p style="margin: 0; font-size: 12.5px; color: #475569; line-height: 1.5;">
+                  Automatically opens the device camera for a watermarked selfie snapshot when staff click Clock In to prevent proxy attendance.
+                </p>
+              </div>
+            </label>
+          </div>
+
+          <!-- Policy 4: Post-Shift Report Submission Grace Period & Auto-Close -->
+          <div style="padding: 18px; border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; margin-bottom: 18px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 10px;">
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <span class="material-symbols-outlined" style="font-size: 20px; color: #0050e5;">hourglass_bottom</span>
+                <div>
+                  <strong style="font-size: 14px; color: #0f172a; display: block;">Shift Report Grace Period &amp; Auto-Close Window</strong>
+                  <span style="font-size: 12px; color: #64748b;">
+                    Grace period after a shift ends for staff to submit their duty report before the background service automatically closes the shift as Completed or Missed.
+                  </span>
+                </div>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <input
+                  type="number"
+                  min="5"
+                  max="240"
+                  [(ngModel)]="policies.reportSubmissionGraceMinutes"
+                  name="reportSubmissionGraceMinutes"
+                  style="width: 88px; padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13.5px; font-weight: 700; text-align: center;"
+                />
+                <span style="font-size: 12.5px; font-weight: 600; color: #475569;">minutes</span>
+              </div>
+            </div>
+            <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+              <span style="font-size: 11.5px; font-weight: 600; color: #64748b;">Quick Presets:</span>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 10" (click)="policies.reportSubmissionGraceMinutes = 10">10 min</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 15" (click)="policies.reportSubmissionGraceMinutes = 15">15 min</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 30" (click)="policies.reportSubmissionGraceMinutes = 30">30 min (Default)</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 45" (click)="policies.reportSubmissionGraceMinutes = 45">45 min</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 60" (click)="policies.reportSubmissionGraceMinutes = 60">1 hour</button>
+              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 120" (click)="policies.reportSubmissionGraceMinutes = 120">2 hours</button>
+            </div>
+          </div>
+
+          <div style="display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 10px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a; font-size: 12.5px; margin-bottom: 20px;">
+            <span class="material-symbols-outlined" style="font-size: 18px;">info</span>
+            <span>
+              <strong>Smart Verification Rule:</strong> When both <strong>Device Biometrics</strong> and <strong>Live Camera Selfie</strong> are enabled, staff can satisfy identity verification with <strong>either</strong> Biometrics or a Live Selfie (ideal for mixed mobile and desktop teams).
+            </span>
+          </div>
+
+          <div style="display: flex; justify-content: flex-end;">
+            <button
+              type="button"
+              class="btn btn-primary"
+              (click)="savePolicies()"
+              [disabled]="isSavingPolicies"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isSavingPolicies">save</span>
+              <span class="material-symbols-outlined spin" *ngIf="isSavingPolicies">sync</span>
+              <span>{{ isSavingPolicies ? 'Saving Security Policies...' : 'Save Attendance Security Policies' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <div class="tab-pane" *ngIf="activeTab === 'payroll'">
         <div class="policy-grid payroll-grid">
           <!-- Earnings Display Mode & Policy Config Card -->
@@ -3767,7 +3916,11 @@ export class WorkforceSettingsComponent implements OnInit {
     paydayFrequency: 'Weekly',
     paydaySpecificDay: 'Friday',
     shiftCodeFormat: 'Sequential',
-    shiftCodePrefix: 'SHF'
+    shiftCodePrefix: 'SHF',
+    enforceGeofenceClockInOut: true,
+    requireBiometricClockIn: false,
+    requireFacialSnapshotClockIn: false,
+    reportSubmissionGraceMinutes: 30
   };
   isSavingPolicies = false;
   isRenumberingShifts = false;

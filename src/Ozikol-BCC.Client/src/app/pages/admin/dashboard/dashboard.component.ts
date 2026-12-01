@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { PageHeaderComponent, PageHeaderButton } from '../../../shared/components/page-header/page-header.component';
+import { formatFriendlyAuditDetails } from '../../../core/utils/audit-log-formatter.util';
 
 @Component({
   selector: 'app-dashboard',
@@ -860,25 +861,15 @@ export class DashboardComponent implements OnInit {
     return 'history';
   }
 
+  /**
+   * Formats raw audit log details into a clean, human-readable operational summary.
+   *
+   * @param details Raw description text from the audit record.
+   * @param action Action type fallback.
+   * @returns Human-friendly audit summary string.
+   */
   formatDetails(details?: string, action?: string): string {
-    if (!details) return '';
-    let text = details.trim();
-
-    // 1. Strip internal timestamp change noise
-    text = text.replace(/(?:,\s*)?(?:UpdatedAtUtc|LastUpdatedUtc|ModifiedAt|CreatedAt|RowVersion):\s*'[^']*'\s*(?:➔|->)\s*'[^']*'/gi, '');
-
-    // 2. Clean up raw HTML code dumps
-    text = text.replace(/HtmlTemplate:\s*'[^']*'\s*(?:➔|->)\s*'[^']*'/gi, 'Template layout updated');
-
-    // 3. Clean up trailing commas, empty brackets
-    text = text.replace(/\[,\s*/g, '[').replace(/\[\]/g, '').replace(/\[:\s*\]/g, '').trim();
-    if (text.endsWith(':')) text = text.slice(0, -1).trim();
-
-    // 4. Clean up raw entity names
-    text = text.replace(/SiteCodeInjectionTag/g, 'Custom Code & Styles')
-               .replace(/TenantInstalledTemplate/g, 'Section Template');
-
-    return text;
+    return formatFriendlyAuditDetails(details, action);
   }
 
   loadMetrics(): void {

@@ -1117,9 +1117,10 @@ import { ToastService } from '../../../core/services/toast.service';
       border-radius: 16px;
       padding: 64px 24px;
       text-align: center;
-      max-width: 560px;
-      margin: 20px auto;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.02);
+      width: 100%;
+      box-sizing: border-box;
+      margin: 20px 0;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.02);
     }
     .empty-icon-circle {
       width: 56px;
@@ -1144,7 +1145,8 @@ import { ToastService } from '../../../core/services/toast.service';
     .empty-state-card p {
       font-size: 13.5px;
       color: #64748b;
-      margin: 0 0 20px 0;
+      margin: 0 auto 20px auto;
+      max-width: 540px;
       line-height: 1.5;
     }
 

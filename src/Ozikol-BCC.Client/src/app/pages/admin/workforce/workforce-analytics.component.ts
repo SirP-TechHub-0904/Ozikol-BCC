@@ -250,7 +250,7 @@ import { ToastService } from '../../../core/services/toast.service';
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let shift of upcomingShifts; let i = index">
+                <tr *ngFor="let shift of upcomingShifts; let i = index" [ngClass]="getShiftRowClass(shift)">
                   <td>
                     <div class="shift-code-group">
                       <span class="shift-idx-badge">#{{ i + 1 }}</span>
@@ -309,11 +309,11 @@ import { ToastService } from '../../../core/services/toast.service';
                   </td>
                   <td style="text-align: right;">
                     <div class="action-btn-group">
-                      <a [routerLink]="['/workforce/console/schedule/edit', shift.id]" class="btn btn-outline btn-xs" title="Edit Shift">
+                      <a *ngIf="canEditShift(shift)" [routerLink]="['/workforce/console/schedule/edit', shift.id]" class="btn btn-outline btn-xs" title="Edit Shift">
                         <span class="material-symbols-outlined">edit</span>
                         <span>Edit</span>
                       </a>
-                      <a [routerLink]="['/workforce/console/shifts', shift.id]" class="btn btn-primary btn-xs" title="View Shift Details">
+                      <a [routerLink]="['/workforce/console/shifts', shift.id, 'report']" class="btn btn-primary btn-xs" title="View Shift Details">
                         <span class="material-symbols-outlined">visibility</span>
                         <span>Details</span>
                       </a>
@@ -1762,7 +1762,37 @@ import { ToastService } from '../../../core/services/toast.service';
       vertical-align: middle;
     }
     .upcoming-table tbody tr:hover {
-      background: #fbfdff;
+      filter: brightness(0.985);
+    }
+    .upcoming-table tbody tr.shift-row-upcoming {
+      background: #f0f7ff;
+      border-left: 4px solid #3b82f6;
+    }
+    .upcoming-table tbody tr.shift-row-open {
+      background: #fffbeb;
+      border-left: 4px solid #f59e0b;
+    }
+    .upcoming-table tbody tr.shift-row-active {
+      background: #ecfeff;
+      border-left: 4px solid #06b6d4;
+    }
+    .upcoming-table tbody tr.shift-row-completed {
+      background: #ecfdf5;
+      border-left: 4px solid #10b981;
+    }
+    .upcoming-table tbody tr.shift-row-missed {
+      background: #fef2f2;
+      border-left: 4px solid #ef4444;
+    }
+    .upcoming-table tbody tr.shift-row-cancelled {
+      background: #fff1f2;
+      border-left: 4px solid #e11d48;
+      opacity: 0.88;
+    }
+    .upcoming-table tbody tr.shift-row-cancelled .shift-code-label,
+    .upcoming-table tbody tr.shift-row-cancelled .venue-name-bold {
+      text-decoration: line-through;
+      color: #64748b;
     }
     .shift-code-group {
       display: flex;
@@ -1792,8 +1822,11 @@ import { ToastService } from '../../../core/services/toast.service';
     }
     .status-tag-scheduled { background: #eff6ff; color: #1d4ed8; }
     .status-tag-active { background: #ecfdf5; color: #047857; }
+    .status-tag-completed { background: #dcfce7; color: #15803d; }
     .status-tag-open { background: #fef3c7; color: #b45309; }
     .status-tag-accepted { background: #f0fdf4; color: #15803d; }
+    .status-tag-missed { background: #fee2e2; color: #b91c1c; }
+    .status-tag-cancelled { background: #ffe4e6; color: #be123c; border: 1px solid #fecdd3; }
     .status-tag-pending { background: #f8fafc; color: #475569; }
 
     .venue-cell-info {
@@ -2010,7 +2043,7 @@ export class WorkforceAnalyticsComponent implements OnInit {
         const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
         this.upcomingShifts = list
           .filter((s: any) => !this.isShiftDone(s))
-          .sort((a: any, b: any) => new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime())
+          .sort((a: any, b: any) => new Date(b.startsAtUtc).getTime() - new Date(a.startsAtUtc).getTime())
           .slice(0, 5);
       },
       error: () => {
@@ -2051,10 +2084,80 @@ export class WorkforceAnalyticsComponent implements OnInit {
     return Math.max(0, req - assigned);
   }
 
-  getDisplayStatus(shift: any): string {
-    if (this.isShiftDone(shift)) return 'Completed';
+  /**
+   * Determines whether a shift has been cancelled.
+   *
+   * @param shift Target shift record.
+   * @returns True if the shift status is Cancelled.
+   */
+  isShiftCancelled(shift: any): boolean {
+    return (shift?.status || '').toLowerCase() === 'cancelled';
+  }
+
+  /**
+   * Determines whether a shift's scheduled end time has already passed.
+   *
+   * @param shift Target shift record.
+   * @returns True if the shift end time is in the past.
+   */
+  isShiftPast(shift: any): boolean {
+    if (!shift?.endsAtUtc) return false;
+    return new Date(shift.endsAtUtc).getTime() < Date.now();
+  }
+
+  /**
+   * Determines whether a past shift was missed (ended without completion, clock-in, or duty report).
+   *
+   * @param shift Target shift record.
+   * @returns True if the shift is missed.
+   */
+  isShiftMissed(shift: any): boolean {
+    if (this.isShiftCancelled(shift) || this.isShiftDone(shift)) return false;
     const st = (shift?.status || '').toLowerCase();
-    if (st === 'cancelled') return 'Cancelled';
+    if (st === 'missed' || st === 'noshow' || st === 'no-show') return true;
+    return this.isShiftPast(shift) && !shift?.clockInUtc && !shift?.isClockedIn && !shift?.reportSubmittedAtUtc;
+  }
+
+  /**
+   * Determines whether the Edit action should be visible for a shift.
+   * Cancelled, completed, and past shifts are locked from editing.
+   *
+   * @param shift Target shift record.
+   * @returns True if the shift can be edited.
+   */
+  canEditShift(shift: any): boolean {
+    return !this.isShiftCancelled(shift) && !this.isShiftDone(shift) && !this.isShiftPast(shift);
+  }
+
+  /**
+   * Computes the semantic row background CSS class for visual status separation.
+   *
+   * @param shift Target shift record.
+   * @returns CSS class name for the table row.
+   */
+  getShiftRowClass(shift: any): string {
+    if (this.isShiftCancelled(shift)) return 'shift-row-cancelled';
+    if (this.isShiftDone(shift)) return 'shift-row-completed';
+    if (this.isShiftPast(shift)) {
+      const hasClockInOrReport = !!(shift?.clockInUtc || shift?.isClockedIn || shift?.reportContent || shift?.reportSubmissionUtc || shift?.reportSubmittedAtUtc);
+      return hasClockInOrReport ? 'shift-row-completed' : 'shift-row-missed';
+    }
+    if (this.isShiftMissed(shift)) return 'shift-row-missed';
+    const st = (shift?.status || '').toLowerCase();
+    if (st === 'inprogress' || st === 'active') return 'shift-row-active';
+    if (this.isOpenShift(shift)) return 'shift-row-open';
+    return 'shift-row-upcoming';
+  }
+
+  getDisplayStatus(shift: any): string {
+    if (this.isShiftCancelled(shift)) return 'Cancelled';
+    if (this.isShiftDone(shift)) return 'Completed';
+    if (this.isShiftPast(shift)) {
+      const hasClockInOrReport = !!(shift?.clockInUtc || shift?.isClockedIn || shift?.reportContent || shift?.reportSubmissionUtc || shift?.reportSubmittedAtUtc);
+      return hasClockInOrReport ? 'Completed' : 'Missed';
+    }
+    if (this.isShiftMissed(shift)) return 'Missed';
+    const st = (shift?.status || '').toLowerCase();
     if (st === 'inprogress' || st === 'active') return 'On Duty';
     if (st === 'claimpending' || st === 'pendingclaim') return 'Claim Pending';
     if (this.isOpenShift(shift)) return 'Open Shift';
@@ -2066,6 +2169,9 @@ export class WorkforceAnalyticsComponent implements OnInit {
   getShiftStatusTagClass(shift: any): string {
     const display = this.getDisplayStatus(shift);
     switch (display) {
+      case 'Cancelled': return 'status-tag-cancelled';
+      case 'Completed': return 'status-tag-completed';
+      case 'Missed': return 'status-tag-missed';
       case 'On Duty': return 'status-tag-active';
       case 'Accepted': return 'status-tag-accepted';
       case 'Open Shift': return 'status-tag-open';

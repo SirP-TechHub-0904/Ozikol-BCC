@@ -182,6 +182,33 @@ namespace Ozikol_BCC.Domain.Models
         [StringLength(30)]
         public string PaydaySpecificDay { get; set; } = "Friday";
 
+        // =========================================================================
+        // 6. ATTENDANCE VERIFICATION & GEOFENCE SECURITY POLICIES
+        // =========================================================================
+
+        /// <summary>
+        /// When enabled, strictly blocks staff Clock-In and Clock-Out attempts made outside the client site's geofence radius
+        /// and automatically logs/dispatches a security alert to workspace administrators.
+        /// </summary>
+        public bool EnforceGeofenceClockInOut { get; set; } = true;
+
+        /// <summary>
+        /// When enabled, requires hardware device biometric verification (Face ID, Touch ID, Fingerprint, or Windows Hello)
+        /// during duty Clock-In. When combined with facial snapshot, either biometric or camera satisfies identity verification.
+        /// </summary>
+        public bool RequireBiometricClockIn { get; set; } = false;
+
+        /// <summary>
+        /// When enabled, requires a live watermarked camera selfie snapshot during duty Clock-In (auto-opens camera on Clock-In).
+        /// </summary>
+        public bool RequireFacialSnapshotClockIn { get; set; } = false;
+
+        /// <summary>
+        /// Grace period in minutes after a shift's scheduled end time during which staff may still submit occurrence reports
+        /// before the background auto-close worker marks the shift as Completed or Missed (defaults to 30 minutes).
+        /// </summary>
+        public int ReportSubmissionGraceMinutes { get; set; } = 30;
+
         /// <summary>
         /// Timestamp when the policy record was created in UTC.
         /// </summary>

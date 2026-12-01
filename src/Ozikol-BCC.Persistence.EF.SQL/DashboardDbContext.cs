@@ -298,7 +298,10 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
         "RawHtml",
         "GeneratedCodeJson",
         "CompiledCss",
-        "MetadataJson"
+        "MetadataJson",
+        "CustomAttributesJson",
+        "CustomQuestionsJson",
+        "EmergencyCategoriesJson"
     };
 
     /// <summary>
@@ -420,18 +423,48 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
 
                             if (!string.Equals(originalVal, currentVal, StringComparison.Ordinal))
                             {
-                                if (CodeOrBlobProperties.Contains(propName))
+                                var friendlyProp = ResolveFriendlyPropertyLabel(propName);
+
+                                if (string.Equals(propName, "CustomAttributesJson", StringComparison.OrdinalIgnoreCase))
                                 {
-                                    diffList.Add($"{propName} updated");
-                                    changeRecords.Add(new { property = propName, previous = "[Content]", @new = "[Updated Content]" });
+                                    var combined = $"{originalVal} {currentVal}";
+                                    var summary = combined.Contains("push_enabled", StringComparison.OrdinalIgnoreCase) ||
+                                                  combined.Contains("push_updated_at", StringComparison.OrdinalIgnoreCase)
+                                        ? "Push notification preferences updated"
+                                        : "Profile details & custom fields updated";
+                                    diffList.Add(summary);
+                                    changeRecords.Add(new { property = friendlyProp, previous = "[Updated]", @new = summary });
+                                }
+                                else if (propName.EndsWith("Url", StringComparison.OrdinalIgnoreCase) &&
+                                         (propName.Contains("Avatar", StringComparison.OrdinalIgnoreCase) ||
+                                          propName.Contains("Photo", StringComparison.OrdinalIgnoreCase) ||
+                                          propName.Contains("Logo", StringComparison.OrdinalIgnoreCase) ||
+                                          propName.Contains("Image", StringComparison.OrdinalIgnoreCase)))
+                                {
+                                    var summary = string.IsNullOrWhiteSpace(currentVal) || currentVal == "null"
+                                        ? $"{friendlyProp} removed"
+                                        : $"{friendlyProp} updated";
+                                    diffList.Add(summary);
+                                    changeRecords.Add(new { property = friendlyProp, previous = "[Media]", @new = summary });
+                                }
+                                else if (CodeOrBlobProperties.Contains(propName) || propName.EndsWith("Json", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    diffList.Add($"{friendlyProp} updated");
+                                    changeRecords.Add(new { property = friendlyProp, previous = "[Content]", @new = "[Updated Content]" });
                                 }
                                 else
                                 {
-                                    var origDisplay = originalVal.Length > 40 ? originalVal.Substring(0, 37) + "..." : originalVal;
-                                    var currDisplay = currentVal.Length > 40 ? currentVal.Substring(0, 37) + "..." : currentVal;
+                                    var origDisplay = FormatAuditPropertyValue(prop.OriginalValue, originalVal);
+                                    var currDisplay = FormatAuditPropertyValue(prop.CurrentValue, currentVal);
 
-                                    diffList.Add($"{propName}: '{origDisplay}' ➔ '{currDisplay}'");
-                                    changeRecords.Add(new { property = propName, previous = origDisplay, @new = currDisplay });
+                                    if (origDisplay == "Not set" && currDisplay != "Not set")
+                                        diffList.Add($"{friendlyProp} set to {currDisplay}");
+                                    else if (currDisplay == "Not set" && origDisplay != "Not set")
+                                        diffList.Add($"{friendlyProp} cleared");
+                                    else
+                                        diffList.Add($"{friendlyProp} changed from {origDisplay} to {currDisplay}");
+
+                                    changeRecords.Add(new { property = friendlyProp, previous = origDisplay, @new = currDisplay });
                                 }
                             }
                         }
@@ -440,8 +473,11 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
                         if (diffList.Count == 0)
                             continue;
 
-                        string diffString = string.Join(", ", diffList);
-                        string description = $"Updated {friendlyEntityLabel} '{identifier}': [{diffString}]";
+                        string diffString = string.Join("; ", diffList);
+                        string subject = string.Equals(friendlyEntityLabel, "User Profile", StringComparison.OrdinalIgnoreCase)
+                            ? $"Updated {identifier}'s profile"
+                            : $"Updated {friendlyEntityLabel} ({identifier})";
+                        string description = $"{subject} — {diffString}";
                         if (description.Length > 1000) description = description.Substring(0, 997) + "...";
 
                         auditLogs.Add(new BcpActivityLog
@@ -535,6 +571,70 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
         }
 
         return await base.SaveChangesAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// Converts internal EF entity property names into clean, human-readable field labels for audit descriptions.
+    /// </summary>
+    /// <param name="propName">The internal property name on the audited entity.</param>
+    /// <returns>A human-readable field label.</returns>
+    private static string ResolveFriendlyPropertyLabel(string propName) => propName switch
+    {
+        "DateOfBirth" => "Date of Birth",
+        "AvatarUrl" or "ProfilePictureUrl" => "Profile Photo",
+        "PhotoUrl" => "Photo",
+        "LogoUrl" => "Brand Logo",
+        "ImageUrl" => "Image",
+        "CustomAttributesJson" => "Profile Details",
+        "CustomQuestionsJson" => "Onboarding Questions",
+        "EmergencyCategoriesJson" => "Emergency Categories",
+        "MetadataJson" => "Additional Details",
+        "FirstName" => "First Name",
+        "LastName" => "Last Name",
+        "FullName" => "Full Name",
+        "PhoneNumber" => "Phone Number",
+        "EmailConfirmed" => "Email Verification",
+        "TwoFactorEnabled" => "Two-Factor Authentication",
+        "HtmlTemplate" => "Template Layout",
+        "CssCode" => "Custom Styles",
+        "HourlyRate" => "Hourly Pay Rate",
+        "StartsAtUtc" => "Shift Start Time",
+        "EndsAtUtc" => "Shift End Time",
+        "JobRoleTitle" => "Job Role",
+        "IsActive" => "Active Status",
+        _ => System.Text.RegularExpressions.Regex.Replace(
+            propName.EndsWith("Json", StringComparison.OrdinalIgnoreCase) ? propName[..^4] :
+            propName.EndsWith("Utc", StringComparison.OrdinalIgnoreCase) ? propName[..^3] : propName,
+            "([a-z0-9])([A-Z])", "$1 $2").Replace("_", " ").Trim()
+    };
+
+    /// <summary>
+    /// Formats a raw audited property value (handling nulls, dates, and long strings) for human readability.
+    /// </summary>
+    /// <param name="rawObj">The original typed property value.</param>
+    /// <param name="fallbackString">String representation fallback.</param>
+    /// <returns>Formatted human-readable value string.</returns>
+    private static string FormatAuditPropertyValue(object? rawObj, string fallbackString)
+    {
+        if (rawObj == null || string.IsNullOrWhiteSpace(fallbackString) ||
+            string.Equals(fallbackString, "null", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Not set";
+        }
+
+        if (rawObj is DateTime dt)
+        {
+            return dt.TimeOfDay == TimeSpan.Zero
+                ? dt.ToString("d MMM yyyy")
+                : dt.ToString("d MMM yyyy, HH:mm");
+        }
+
+        if (rawObj is DateOnly dOnly)
+        {
+            return dOnly.ToString("d MMM yyyy");
+        }
+
+        return fallbackString.Length > 40 ? fallbackString.Substring(0, 37) + "..." : fallbackString;
     }
 
     /// <summary>

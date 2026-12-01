@@ -126,6 +126,7 @@ export interface ClockInPayload {
   biometricVerified?: boolean;
   biometricType?: string;
   photoUrl?: string;
+  note?: string;
 }
 
 export interface ClockInResult {
@@ -138,6 +139,7 @@ export interface ClockInResult {
   requiredStationUnlocked: boolean;
   biometricVerified?: boolean;
   photoUrl?: string;
+  note?: string;
 }
 
 export interface ClockOutPayload {
@@ -147,6 +149,7 @@ export interface ClockOutPayload {
   accuracyMeters?: number;
   method?: string;
   photoUrl?: string;
+  note?: string;
 }
 
 export interface ClockOutResult {

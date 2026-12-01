@@ -478,6 +478,7 @@ namespace Ozikol_BCC.Api.Controllers
         public bool BiometricVerified { get; set; }
         public string? BiometricType { get; set; }
         public string? PhotoUrl { get; set; }
+        public string? Note { get; set; }
     }
 
     public class ClockInResultDto

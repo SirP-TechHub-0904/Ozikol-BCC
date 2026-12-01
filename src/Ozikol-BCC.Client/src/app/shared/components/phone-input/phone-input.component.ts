@@ -143,6 +143,10 @@ import {
     .phone-input-root {
       position: relative;
       width: 100%;
+      z-index: 20;
+    }
+    .phone-input-root.is-open {
+      z-index: 1100;
     }
     .phone-input-root.is-disabled {
       opacity: 0.65;
@@ -236,15 +240,16 @@ import {
     /* Searchable Dropdown Popover */
     .country-dropdown-popover {
       position: absolute;
-      top: calc(100% - 16px);
+      top: calc(100% + 4px);
       left: 0;
       width: 100%;
+      min-width: 300px;
       max-width: 380px;
       background: #ffffff;
       border: 1px solid #cbd5e1;
       border-radius: 12px;
       box-shadow: 0 12px 28px -4px rgba(15, 23, 42, 0.2), 0 4px 12px rgba(15, 23, 42, 0.08);
-      z-index: 1050;
+      z-index: 9999;
       overflow: hidden;
       animation: popoverFadeIn 0.15s ease-out;
     }
@@ -429,7 +434,20 @@ export class PhoneInputComponent implements OnInit, OnChanges, ControlValueAcces
 
   private applyDefaultCountry(): void {
     const regional = this.settingsService?.currentRegional;
-    const target = this.defaultCountry || regional?.operatingCountry || this.defaultCurrency || regional?.currencyCode || 'GB';
+    let target = this.defaultCountry || this.defaultCurrency;
+    if (!target) {
+      if (regional?.currencyCode && regional.currencyCode.toUpperCase() === 'NGN') {
+        target = 'NG';
+      } else if (regional?.operatingCountry && regional.operatingCountry !== 'GB') {
+        target = regional.operatingCountry;
+      } else if (regional?.currencyCode) {
+        target = regional.currencyCode;
+      } else if (regional?.operatingCountry) {
+        target = regional.operatingCountry;
+      } else {
+        target = 'NG';
+      }
+    }
     const defaultCode = resolveDefaultCountryCode(target);
     const found = this.countries.find(c => c.code === defaultCode);
     if (found) {

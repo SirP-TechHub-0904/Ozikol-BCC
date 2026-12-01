@@ -477,7 +477,7 @@ import { ToastService } from '../../../core/services/toast.service';
     }
     .status-active { background: #dcfce7; color: #15803d; border: 1px solid #86efac; }
     .status-upcoming { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
-    .status-completed { background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0; }
+    .status-completed { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
 
     .live-dot.pulse {
       display: inline-block;

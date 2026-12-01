@@ -108,9 +108,9 @@ import { PhoneInputComponent } from '../../../shared/components/phone-input/phon
               />
             </div>
 
-            <div class="form-group">
+            <div class="form-group phone-group-wrapper">
               <label class="form-label">Phone Number <span class="required">*</span></label>
-              <app-phone-input [(phoneNumber)]="model.phoneNumber"></app-phone-input>
+              <app-phone-input [(phoneNumber)]="model.phoneNumber" [defaultCurrency]="currencyCode"></app-phone-input>
             </div>
 
             <div class="form-group" *ngIf="categories.length > 0 && isCoreFieldPublished('category')">
@@ -330,8 +330,8 @@ import { PhoneInputComponent } from '../../../shared/components/phone-input/phon
     .form-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
     @media (max-width: 960px) { .form-grid-2 { grid-template-columns: 1fr; } }
 
-    .cms-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.02); }
-    .card-header { padding: 18px 22px; border-bottom: 1px solid #f1f5f9; background: #fafbfc; display: flex; align-items: center; justify-content: space-between; }
+    .cms-card { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; overflow: visible; box-shadow: 0 1px 3px rgba(0,0,0,0.02); }
+    .card-header { padding: 18px 22px; border-bottom: 1px solid #f1f5f9; background: #fafbfc; border-radius: 14px 14px 0 0; display: flex; align-items: center; justify-content: space-between; }
     .card-title-group { display: flex; align-items: center; gap: 12px; }
     .card-title-group h3 { margin: 0; font-size: 15.5px; font-weight: 700; color: #0f172a; }
     .card-subtitle { margin: 2px 0 0; font-size: 12px; color: #64748b; }
@@ -467,7 +467,8 @@ import { PhoneInputComponent } from '../../../shared/components/phone-input/phon
   `]
 })
 export class WorkforceStaffCreateComponent implements OnInit {
-  currencySymbol = '£';
+  currencySymbol = '₦';
+  currencyCode = 'NGN';
   jobRoles: any[] = [];
   staffTypes: any[] = [];
   fields: any[] = [];
@@ -518,6 +519,9 @@ export class WorkforceStaffCreateComponent implements OnInit {
       next: (res: any) => {
         if (res?.data?.currencySymbol) {
           this.currencySymbol = res.data.currencySymbol;
+        }
+        if (res?.data?.currencyCode) {
+          this.currencyCode = res.data.currencyCode;
         }
       },
       error: () => { }
