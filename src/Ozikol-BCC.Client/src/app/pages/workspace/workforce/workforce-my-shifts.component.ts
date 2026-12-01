@@ -9132,35 +9132,72 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       return;
     }
 
+    // Only short-circuit with cached GPS if it is recent (< 2m) AND accurate (<= 100m)
+    if (this.cachedGpsPosition && (this.cachedGpsPosition.accuracy ?? 9999) <= 100 && (Date.now() - this.cachedGpsPosition.acquiredAt) < 2 * 60 * 1000) {
+      onResolved(this.cachedGpsPosition.lat, this.cachedGpsPosition.lng, this.cachedGpsPosition.accuracy);
+      return;
+    }
+
     let settled = false;
+    let bestFix: { lat: number; lng: number; accuracy: number } | null = null;
+    let watchId: number | null = null;
+    let refineTimer: any = null;
+
     const finish = (lat?: number, lng?: number, accuracy?: number) => {
       if (settled) return;
       settled = true;
+      if (watchId !== null) {
+        try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ }
+        watchId = null;
+      }
+      if (refineTimer) {
+        clearTimeout(refineTimer);
+        refineTimer = null;
+      }
+
       if (lat !== undefined && lng !== undefined) {
         this.cachedGpsPosition = { lat, lng, accuracy, acquiredAt: Date.now() };
-        onResolved(lat, lng, accuracy);
+        this.ngZone.run(() => onResolved(lat, lng, accuracy));
       } else if (cacheFresh && this.cachedGpsPosition) {
-        onResolved(this.cachedGpsPosition.lat, this.cachedGpsPosition.lng, this.cachedGpsPosition.accuracy);
+        this.ngZone.run(() => onResolved(this.cachedGpsPosition!.lat, this.cachedGpsPosition!.lng, this.cachedGpsPosition!.accuracy));
       } else if (this.enforceGeofenceClockInOut) {
-        onBlockedNoGps();
+        this.ngZone.run(() => onBlockedNoGps());
       } else {
-        onResolved();
+        this.ngZone.run(() => onResolved());
       }
     };
 
-    // Fast network/Wi-Fi fix first (instant & reliable on both desktop PCs and mobile browsers)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => finish(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
-      () => {
-        // Fallback to high-accuracy GPS fix
-        navigator.geolocation.getCurrentPosition(
-          (pos) => finish(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy),
-          () => finish(),
-          { timeout: 8000, enableHighAccuracy: true, maximumAge: 60000 }
-        );
-      },
-      { timeout: 8000, enableHighAccuracy: false, maximumAge: 300000 }
-    );
+    // Watch high-accuracy position briefly (up to 3.5s) to avoid submitting a coarse IP-level first reading (> 100m)
+    this.ngZone.runOutsideAngular(() => {
+      refineTimer = setTimeout(() => {
+        if (bestFix) {
+          finish(bestFix.lat, bestFix.lng, bestFix.accuracy);
+        } else {
+          finish();
+        }
+      }, 3500);
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const acc = pos.coords.accuracy || 9999;
+          const candidate = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
+          if (!bestFix || candidate.accuracy < bestFix.accuracy) {
+            bestFix = candidate;
+          }
+          if (candidate.accuracy <= 100) {
+            finish(candidate.lat, candidate.lng, candidate.accuracy);
+          }
+        },
+        () => {
+          if (bestFix) {
+            finish(bestFix.lat, bestFix.lng, bestFix.accuracy);
+          } else {
+            finish();
+          }
+        },
+        { timeout: 8000, enableHighAccuracy: true, maximumAge: 0 }
+      );
+    });
   }
 
   /**

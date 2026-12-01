@@ -730,30 +730,41 @@ export class GlobalShiftEndModalComponent implements OnInit, OnChanges, OnDestro
   }
 
   /**
-   * Pre-warms browser geolocation outside NgZone for instant single-click clock-out.
+   * Pre-warms browser geolocation outside NgZone using high-accuracy acquisition.
+   * Only caches fixes with reasonable precision (<= 150m) so a coarse IP-based location
+   * never poisons the first Clock-Out or Extend Shift click.
    */
   private prewarmLocation(): void {
     if (typeof navigator === 'undefined' || !navigator.geolocation) return;
-    if (this.cachedCoords && Date.now() - this.cachedCoords.ts < 60_000) return;
+    if (this.cachedCoords && this.cachedCoords.accuracy <= 150 && Date.now() - this.cachedCoords.ts < 60_000) return;
 
     this.ngZone.runOutsideAngular(() => {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
-          this.cachedCoords = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy || 0,
-            ts: Date.now()
-          };
+          const acc = pos.coords.accuracy || 9999;
+          if (!this.cachedCoords || acc <= 150 || acc < this.cachedCoords.accuracy) {
+            this.cachedCoords = {
+              lat: pos.coords.latitude,
+              lng: pos.coords.longitude,
+              accuracy: acc,
+              ts: Date.now()
+            };
+          }
         },
         () => { /* fallback handled on submit */ },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 60000 }
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
       );
     });
   }
 
+  /**
+   * Acquires an accurate GPS/Wi-Fi coordinate fix before submitting Clock-Out or Extend Shift.
+   * Rejects stale or coarse IP-level fixes (> 100m accuracy) on the first reading by briefly
+   * watching for a refined high-accuracy lock (up to 3.5s) so the first click succeeds reliably.
+   */
   private acquireLocation(onSuccess: (lat: number, lng: number, acc: number) => void, onFail: () => void): void {
-    if (this.cachedCoords && Date.now() - this.cachedCoords.ts < 120_000) {
+    // Only reuse cached coordinates when both recent (< 2m) and accurate (<= 100m)
+    if (this.cachedCoords && this.cachedCoords.accuracy <= 100 && Date.now() - this.cachedCoords.ts < 120_000) {
       onSuccess(this.cachedCoords.lat, this.cachedCoords.lng, this.cachedCoords.accuracy);
       return;
     }
@@ -763,25 +774,56 @@ export class GlobalShiftEndModalComponent implements OnInit, OnChanges, OnDestro
     }
 
     let settled = false;
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        if (settled) return;
-        settled = true;
-        this.cachedCoords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          accuracy: pos.coords.accuracy || 0,
-          ts: Date.now()
-        };
-        onSuccess(this.cachedCoords.lat, this.cachedCoords.lng, this.cachedCoords.accuracy);
-      },
-      () => {
-        if (settled) return;
-        settled = true;
-        onFail();
-      },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
-    );
+    let bestFix: { lat: number; lng: number; accuracy: number } | null = null;
+    let watchId: number | null = null;
+    let refineTimer: any = null;
+
+    const finish = (fix: { lat: number; lng: number; accuracy: number } | null) => {
+      if (settled) return;
+      settled = true;
+      if (watchId !== null) {
+        try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ }
+        watchId = null;
+      }
+      if (refineTimer) {
+        clearTimeout(refineTimer);
+        refineTimer = null;
+      }
+
+      if (fix) {
+        this.cachedCoords = { lat: fix.lat, lng: fix.lng, accuracy: fix.accuracy, ts: Date.now() };
+        this.ngZone.run(() => onSuccess(fix.lat, fix.lng, fix.accuracy));
+      } else if (this.cachedCoords && Date.now() - this.cachedCoords.ts < 300_000) {
+        this.ngZone.run(() => onSuccess(this.cachedCoords!.lat, this.cachedCoords!.lng, this.cachedCoords!.accuracy));
+      } else {
+        this.ngZone.run(() => onFail());
+      }
+    };
+
+    this.ngZone.runOutsideAngular(() => {
+      // Allow up to 3.5 seconds for Windows/mobile location services to refine past a coarse IP fix
+      refineTimer = setTimeout(() => {
+        finish(bestFix);
+      }, 3500);
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const acc = pos.coords.accuracy || 9999;
+          const candidate = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
+          if (!bestFix || candidate.accuracy < bestFix.accuracy) {
+            bestFix = candidate;
+          }
+          // As soon as we get a true Wi-Fi / GPS lock (<= 100m), submit immediately
+          if (candidate.accuracy <= 100) {
+            finish(candidate);
+          }
+        },
+        () => {
+          finish(bestFix);
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+      );
+    });
   }
 
   /**
