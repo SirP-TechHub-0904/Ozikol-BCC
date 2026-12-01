@@ -103,73 +103,77 @@ interface YearMonthGrid {
         </div>
       </div>
 
-      <!-- Next Shift Overview Banner Card -->
-      <div class="next-shift-banner" (click)="openShiftStartCountdownModal(nextShift)" *ngIf="getNextShift() as nextShift; else noNextShiftTpl" style="cursor: pointer;" title="Click to view shift start countdown and duty options">
-        <div class="nsb-left">
-          <div class="nsb-tag-row">
-            <span class="nsb-tag">
-              <span class="material-symbols-outlined">schedule</span>
-              <span>Next Assigned Shift</span>
-            </span>
-            <span class="nsb-pill pill-active" *ngIf="isShiftActive(nextShift)">
-              <span class="live-dot pulse"></span> Active on Duty
-            </span>
-            <span class="nsb-pill pill-today" *ngIf="!isShiftActive(nextShift) && isShiftToday(nextShift)">
-              Today
-            </span>
-            <span class="nsb-pill pill-timing" *ngIf="!isShiftActive(nextShift) && !isShiftToday(nextShift)">
-              <span class="material-symbols-outlined" style="font-size: 13px;">alarm</span>
-              {{ getShiftRelativeTiming(nextShift) }}
-            </span>
-          </div>
-          <h3 class="nsb-venue">{{ nextShift.facilityName || nextShift.siteName || 'Assigned Venue Post' }}</h3>
-          <p class="nsb-location" *ngIf="nextShift.address || nextShift.siteAddress">
-            <span class="material-symbols-outlined">place</span>
-            <span>{{ nextShift.address || nextShift.siteAddress }} <strong *ngIf="nextShift.postCode">({{ nextShift.postCode }})</strong></span>
-          </p>
-        </div>
-
-        <div class="nsb-center">
-          <div class="nsb-time-box">
-            <div class="nsb-date">{{ nextShift.startsAtUtc | date:'EEEE, d MMMM yyyy' }}</div>
-            <div class="nsb-time">
-              <span class="material-symbols-outlined time-icon">alarm</span>
-              <strong>{{ nextShift.startsAtUtc | date:'HH:mm' }} &ndash; {{ nextShift.endsAtUtc | date:'HH:mm' }}</strong>
-              <span class="nsb-overnight-badge" *ngIf="nextShift.isOvernight">Overnight</span>
+      <!-- Next Shift Overview Banner Card(s) — displays all upcoming/active shifts for today or within 1 hour -->
+      <ng-container *ngIf="getUpcomingBannerShifts() as bannerShifts">
+        <div class="next-shifts-stack" *ngIf="bannerShifts.length > 0; else noNextShiftTpl">
+          <div class="next-shift-banner" *ngFor="let nextShift of bannerShifts; let idx = index" (click)="openShiftStartCountdownModal(nextShift)" style="cursor: pointer;" title="Click to view shift start countdown and duty options">
+            <div class="nsb-left">
+              <div class="nsb-tag-row">
+                <span class="nsb-tag">
+                  <span class="material-symbols-outlined">schedule</span>
+                  <span>{{ bannerShifts.length > 1 ? (idx === 0 ? 'Next Assigned Shift' : 'Upcoming Shift #' + (idx + 1)) : 'Next Assigned Shift' }}</span>
+                </span>
+                <span class="nsb-pill pill-active" *ngIf="isShiftActive(nextShift)">
+                  <span class="live-dot pulse"></span> Active on Duty
+                </span>
+                <span class="nsb-pill pill-today" *ngIf="!isShiftActive(nextShift) && isShiftToday(nextShift)">
+                  Today
+                </span>
+                <span class="nsb-pill pill-timing" *ngIf="!isShiftActive(nextShift) && !isShiftToday(nextShift)">
+                  <span class="material-symbols-outlined" style="font-size: 13px;">alarm</span>
+                  {{ getShiftRelativeTiming(nextShift) }}
+                </span>
+              </div>
+              <h3 class="nsb-venue">{{ nextShift.facilityName || nextShift.siteName || 'Assigned Venue Post' }}</h3>
+              <p class="nsb-location" *ngIf="nextShift.address || nextShift.siteAddress">
+                <span class="material-symbols-outlined">place</span>
+                <span>{{ nextShift.address || nextShift.siteAddress }} <strong *ngIf="nextShift.postCode">({{ nextShift.postCode }})</strong></span>
+              </p>
             </div>
-            <div class="nsb-role" *ngIf="nextShift.postName || nextShift.requiredWorkspaceStationName || nextShift.jobRoleTitle">
-              <span class="material-symbols-outlined">badge</span>
-              <span>{{ nextShift.postName || nextShift.requiredWorkspaceStationName || nextShift.jobRoleTitle }}</span>
+
+            <div class="nsb-center">
+              <div class="nsb-time-box">
+                <div class="nsb-date">{{ nextShift.startsAtUtc | date:'EEEE, d MMMM yyyy' }}</div>
+                <div class="nsb-time">
+                  <span class="material-symbols-outlined time-icon">alarm</span>
+                  <strong>{{ nextShift.startsAtUtc | date:'HH:mm' }} &ndash; {{ nextShift.endsAtUtc | date:'HH:mm' }}</strong>
+                  <span class="nsb-overnight-badge" *ngIf="nextShift.isOvernight">Overnight</span>
+                </div>
+                <div class="nsb-role" *ngIf="nextShift.postName || nextShift.requiredWorkspaceStationName || nextShift.jobRoleTitle">
+                  <span class="material-symbols-outlined">badge</span>
+                  <span>{{ nextShift.postName || nextShift.requiredWorkspaceStationName || nextShift.jobRoleTitle }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="nsb-actions">
+              <a [routerLink]="['/workforce/workspace/shifts', nextShift.id]" class="btn btn-outline btn-sm" (click)="$event.stopPropagation()">
+                <span class="material-symbols-outlined">visibility</span>
+                <span>Shift Details</span>
+              </a>
+              <button
+                type="button"
+                (click)="openShiftStartCountdownModal(nextShift); $event.stopPropagation();"
+                class="btn btn-primary btn-sm"
+                *ngIf="!isShiftActive(nextShift) && !isShiftCompleted(nextShift)"
+              >
+                <span class="material-symbols-outlined">fingerprint</span>
+                <span>Duty Clock-In</span>
+              </button>
+              <a
+                routerLink="/attendance/workspace/clock"
+                [queryParams]="{ shiftId: nextShift.id }"
+                class="btn btn-success btn-sm"
+                (click)="$event.stopPropagation()"
+                *ngIf="isShiftActive(nextShift) && !isShiftCompleted(nextShift)"
+              >
+                <span class="material-symbols-outlined">logout</span>
+                <span>Duty Clock-Out</span>
+              </a>
             </div>
           </div>
         </div>
-
-        <div class="nsb-actions">
-          <a [routerLink]="['/workforce/workspace/shifts', nextShift.id]" class="btn btn-outline btn-sm" (click)="$event.stopPropagation()">
-            <span class="material-symbols-outlined">visibility</span>
-            <span>Shift Details</span>
-          </a>
-          <button
-            type="button"
-            (click)="openShiftStartCountdownModal(nextShift); $event.stopPropagation();"
-            class="btn btn-primary btn-sm"
-            *ngIf="!isShiftActive(nextShift) && !isShiftCompleted(nextShift)"
-          >
-            <span class="material-symbols-outlined">fingerprint</span>
-            <span>Duty Clock-In</span>
-          </button>
-          <a
-            routerLink="/attendance/workspace/clock"
-            [queryParams]="{ shiftId: nextShift.id }"
-            class="btn btn-success btn-sm"
-            (click)="$event.stopPropagation()"
-            *ngIf="isShiftActive(nextShift) && !isShiftCompleted(nextShift)"
-          >
-            <span class="material-symbols-outlined">logout</span>
-            <span>Duty Clock-Out</span>
-          </a>
-        </div>
-      </div>
+      </ng-container>
 
       <ng-template #noNextShiftTpl>
         <div class="next-shift-banner empty-banner">
@@ -2867,22 +2871,7 @@ interface YearMonthGrid {
               </div>
             </div>
 
-            <!-- Uniform & Clothing Compliance Checklist -->
-            <div class="compliance-checklist-card">
-              <div class="checklist-header">
-                <span class="material-symbols-outlined text-primary">checkroom</span>
-                <strong>Uniform &amp; Duty Presentation</strong>
-              </div>
-              <label class="checklist-item">
-                <input type="checkbox" [(ngModel)]="isDressCodeVerified" />
-                <span class="item-text">
-                  <strong>Prescribed Duty Uniform &amp; ID Badge</strong>
-                  <span class="item-sub">Wearing approved duty attire, identification card visible, and duty gear ready.</span>
-                </span>
-              </label>
-            </div>
-
-            <!-- Handover Note & Operational Request (User Request) -->
+            <!-- Handover Note & Operational Request -->
             <div class="form-group-custom">
               <label for="shiftDutyNote" class="form-label">
                 <span>Duty Note &amp; Requests</span>
@@ -2893,7 +2882,7 @@ interface YearMonthGrid {
                 rows="3"
                 class="form-textarea-custom"
                 [(ngModel)]="clockInDutyNote"
-                placeholder="e.g. Handover items received, uniform verified, operational requests, or arrival remarks..."
+                placeholder="e.g. Handover items received, operational requests, or arrival remarks..."
               ></textarea>
               <div class="form-hint">
                 This note will be attached to your duty attendance record and visible to rota supervisors.
@@ -2901,35 +2890,33 @@ interface YearMonthGrid {
             </div>
           </div>
 
-          <div class="modal-footer-custom">
-            <div class="footer-left">
+          <div class="modal-footer-custom countdown-footer-stack">
+            <button
+              type="button"
+              class="btn btn-primary btn-clock-in-full"
+              (click)="submitModalClockIn()"
+              [disabled]="isClockingInFromModal"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isClockingInFromModal">fingerprint</span>
+              <span class="material-symbols-outlined spin" *ngIf="isClockingInFromModal">sync</span>
+              <span>{{ isClockingInFromModal ? 'Clocking In...' : (isShiftStartingNow ? 'Clock In Now' : 'Clock In Early') }}</span>
+            </button>
+            <div class="countdown-secondary-actions">
               <a
                 routerLink="/attendance/workspace/clock"
                 [queryParams]="{ shiftId: activeCountdownShift.id }"
-                class="btn btn-outline btn-sm"
+                class="btn btn-outline btn-sm btn-secondary-action"
                 (click)="dismissShiftCountdownModal()"
               >
                 <span class="material-symbols-outlined">qr_code_scanner</span>
-                <span>Full Geofence &amp; Camera Scan</span>
+                <span>Full Geofence &amp; Camera</span>
               </a>
-            </div>
-            <div class="footer-right">
               <button
                 type="button"
-                class="btn btn-secondary btn-sm"
+                class="btn btn-secondary btn-sm btn-secondary-action"
                 (click)="dismissShiftCountdownModal()"
               >
-                Dismiss / Later
-              </button>
-              <button
-                type="button"
-                class="btn btn-primary btn-sm btn-clock-in-now"
-                (click)="submitModalClockIn()"
-                [disabled]="isClockingInFromModal"
-              >
-                <span class="material-symbols-outlined" *ngIf="!isClockingInFromModal">fingerprint</span>
-                <span class="material-symbols-outlined spin" *ngIf="isClockingInFromModal">sync</span>
-                <span>{{ isClockingInFromModal ? 'Clocking In...' : (isShiftStartingNow ? 'Clock In Now' : 'Clock In Early') }}</span>
+                <span>Dismiss / Later</span>
               </button>
             </div>
           </div>
@@ -7872,6 +7859,63 @@ interface YearMonthGrid {
       padding: 8px 16px;
       font-size: 13px;
     }
+    .next-shifts-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+    }
+    .countdown-footer-stack {
+      display: flex !important;
+      flex-direction: column !important;
+      gap: 10px !important;
+      padding: 16px 20px !important;
+      border-top: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+    .btn-clock-in-full {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 18px;
+      font-size: 14px;
+      font-weight: 700;
+      border-radius: 10px;
+    }
+    .countdown-secondary-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      width: 100%;
+    }
+    .btn-secondary-action {
+      width: 100%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 9px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: 9px;
+      white-space: nowrap;
+      box-sizing: border-box;
+    }
+    @media (max-width: 600px) {
+      .shift-countdown-modal {
+        width: 96% !important;
+        max-height: 92vh;
+        overflow-y: auto;
+      }
+      .countdown-secondary-actions {
+        grid-template-columns: 1fr;
+      }
+      .ticker-digits {
+        font-size: 32px;
+      }
+    }
   `]
 })
 export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewInit {
@@ -7906,8 +7950,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   isDressCodeVerified = true;
   isClockingInFromModal = false;
   hasDismissedCountdownModal = false;
+  dismissedCountdownShiftIds = new Set<string>();
   requireBiometricClockIn = false;
   requireFacialSnapshotClockIn = false;
+  reportSubmissionGraceMinutes = 30;
   private shiftCountdownTimer: any = null;
 
   shifts: Shift[] = [];
@@ -8604,13 +8650,23 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
 
   isShiftActive(s: Shift | null | undefined): boolean {
     if (!s) return false;
+    // Never keep an expired unclosed shift as "Active on Duty" once its end time + grace period has elapsed
+    if (s.endsAtUtc) {
+      const endMs = new Date(s.endsAtUtc).getTime();
+      const graceMs = (this.reportSubmissionGraceMinutes || 30) * 60 * 1000;
+      if (!isNaN(endMs) && Date.now() >= endMs + graceMs) {
+        return false;
+      }
+    }
     return !!(s.isClockedIn || s.status === 'InProgress' || s.status === 'Active');
   }
 
   isShiftCompleted(s: Shift | null | undefined): boolean {
     if (!s) return false;
-    if (s.isClockedOut || s.status === 'Completed' || s.status === 'Done') return true;
+    if (s.isClockedOut || s.status === 'Completed' || s.status === 'Done' || s.status === 'Missed') return true;
     const end = new Date(s.endsAtUtc).getTime();
+    const graceMs = (this.reportSubmissionGraceMinutes || 30) * 60 * 1000;
+    if (!isNaN(end) && Date.now() >= end + graceMs) return true;
     return !isNaN(end) && end < Date.now() && !s.isClockedIn;
   }
 
@@ -8658,35 +8714,58 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   /**
-   * Dismisses the countdown modal for this session so it does not repeatedly interrupt.
+   * Dismisses the countdown modal for the currently displayed shift so it does not repeatedly interrupt,
+   * while still allowing subsequent upcoming shifts to trigger their own countdown popup.
    */
   dismissShiftCountdownModal(): void {
+    if (this.activeCountdownShift?.id) {
+      this.dismissedCountdownShiftIds.add(this.activeCountdownShift.id);
+    }
     this.hasDismissedCountdownModal = true;
     this.showShiftCountdownModal = false;
   }
 
   /**
-   * 1-second interval ticker that evaluates whether the upcoming shift is starting.
-   * Automatically displays the countdown modal within 1 minute of start time or while shift is active,
-   * keeping it open until the shift ends unless dismissed.
+   * 1-second interval ticker that evaluates all upcoming/active non-clocked-in shifts.
+   * Automatically displays the countdown modal within 1 minute of start time or while the shift window is open,
+   * keeping it open until the shift ends unless dismissed for that shift.
    */
   tickUpcomingShiftCountdown(): void {
-    const next = this.activeCountdownShift || this.getNextShift();
-    if (!next || !next.startsAtUtc) {
+    const now = Date.now();
+
+    // If modal is already open for a specific shift, keep ticking that shift; otherwise scan all upcoming shifts
+    let target: Shift | null = this.showShiftCountdownModal ? this.activeCountdownShift : null;
+
+    if (!target) {
+      const candidates = this.getUpcomingBannerShifts().filter(s =>
+        !this.isShiftCompleted(s) &&
+        !this.isShiftActive(s) &&
+        !s.isClockedOut &&
+        !this.dismissedCountdownShiftIds.has(s.id)
+      );
+
+      // Prefer any shift within 1 minute of start (or already in its start..end window)
+      target = candidates.find(s => {
+        const st = new Date(s.startsAtUtc).getTime();
+        const en = s.endsAtUtc ? new Date(s.endsAtUtc).getTime() : st + (3600 * 1000);
+        return (st - now <= 60000) && now < en;
+      }) || candidates[0] || this.getNextShift();
+    }
+
+    if (!target || !target.startsAtUtc) {
       return;
     }
 
-    // If shift is already active/clocked-in or completed, close modal
-    if (this.isShiftCompleted(next) || next.isClockedOut) {
+    // If shift is already completed or clocked out, close modal
+    if (this.isShiftCompleted(target) || target.isClockedOut) {
       if (this.showShiftCountdownModal && !this.isClockingInFromModal) {
         this.showShiftCountdownModal = false;
       }
       return;
     }
 
-    const now = Date.now();
-    const start = new Date(next.startsAtUtc).getTime();
-    const end = next.endsAtUtc ? new Date(next.endsAtUtc).getTime() : start + (3600 * 1000);
+    const start = new Date(target.startsAtUtc).getTime();
+    const end = target.endsAtUtc ? new Date(target.endsAtUtc).getTime() : start + (3600 * 1000);
 
     // If shift window has expired
     if (now >= end) {
@@ -8716,9 +8795,9 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     }
 
     // Auto-popup trigger: 1 minute before start, or during the shift window, until shift ends
-    if (diffToStart <= 60000 && now < end && !this.hasDismissedCountdownModal && !this.isShiftActive(next)) {
+    if (diffToStart <= 60000 && now < end && !this.dismissedCountdownShiftIds.has(target.id) && !this.isShiftActive(target)) {
       if (!this.showShiftCountdownModal) {
-        this.activeCountdownShift = next;
+        this.activeCountdownShift = target;
         this.showShiftCountdownModal = true;
       }
     }
@@ -8785,27 +8864,45 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     }
   }
 
-  getNextShift(): Shift | null {
-    if (!this.shifts || this.shifts.length === 0) return null;
+  /**
+   * Returns all active or upcoming shifts for today (plus any shifts starting within 1 hour of the next shift),
+   * ordered chronologically so multiple same-day or closely spaced shifts are all visible in the Next Shift banner.
+   */
+  getUpcomingBannerShifts(): Shift[] {
+    if (!this.shifts || this.shifts.length === 0) return [];
     const now = Date.now();
 
-    // 1. Check for active duty first
-    const active = this.shifts.find(s => this.isShiftActive(s) && !s.isClockedOut);
-    if (active) return active;
-
-    // 2. Look for shifts starting today or in the future that are not completed/cancelled
-    const candidates = this.shifts.filter(s => {
+    const valid = this.shifts.filter(s => {
       if (this.isShiftCompleted(s)) return false;
-      if (s.status === 'Cancelled' || s.status === 'Rejected') return false;
+      if (s.status === 'Cancelled' || s.status === 'Rejected' || s.status === 'Missed') return false;
       const end = new Date(s.endsAtUtc).getTime();
-      return isNaN(end) || end >= now;
+      const graceMs = (this.reportSubmissionGraceMinutes || 30) * 60 * 1000;
+      if (!isNaN(end) && now >= end + graceMs) return false;
+      return isNaN(end) || end >= now || this.isShiftActive(s);
     });
 
-    if (candidates.length === 0) return null;
+    if (valid.length === 0) return [];
 
-    // Sort ascending by startsAtUtc
-    candidates.sort((a, b) => new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime());
-    return candidates[0];
+    // Sort chronologically by start time
+    valid.sort((a, b) => new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime());
+
+    // Include all shifts occurring today or currently active
+    const todayOrActive = valid.filter(s => this.isShiftToday(s) || this.isShiftActive(s));
+    if (todayOrActive.length > 0) {
+      return todayOrActive;
+    }
+
+    // Otherwise include the earliest upcoming shift and any other shift starting within 1 hour of it
+    const firstStart = new Date(valid[0].startsAtUtc).getTime();
+    return valid.filter(s => {
+      const st = new Date(s.startsAtUtc).getTime();
+      return !isNaN(st) && (st - firstStart) <= (60 * 60 * 1000);
+    });
+  }
+
+  getNextShift(): Shift | null {
+    const list = this.getUpcomingBannerShifts();
+    return list.length > 0 ? list[0] : null;
   }
 
   /**
@@ -10092,6 +10189,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.paydaySpecificDay = res.data.paydaySpecificDay || 'Friday';
           this.requireBiometricClockIn = !!res.data.requireBiometricClockIn;
           this.requireFacialSnapshotClockIn = !!res.data.requireFacialSnapshotClockIn;
+          this.reportSubmissionGraceMinutes = res.data.reportSubmissionGraceMinutes ?? 30;
         }
       },
       error: () => { }
