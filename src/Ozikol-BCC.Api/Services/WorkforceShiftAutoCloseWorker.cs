@@ -7,14 +7,17 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Ozikol.MasterPersistence.EF.MasterSQL;
+using Ozikol_BCC.Infrastructure.TenantSupport;
 using Ozikol_BCC.Persistence.EF.SQL;
 
 namespace Ozikol_BCC.Api.Services
 {
     /// <summary>
-    /// Autonomous background service that automatically closes workforce shifts once their scheduled end time
-    /// plus the tenant's configured report submission grace period (<c>ReportSubmissionGraceMinutes</c>, default 30 minutes)
-    /// has elapsed.
+    /// Autonomous multi-tenant background service that scans every active tenant database in
+    /// <see cref="MasterCatalogDbContext.MasterTenantCatalogs"/> and automatically closes workforce shifts
+    /// once their scheduled end time plus the tenant's configured report submission grace period
+    /// (<c>ReportSubmissionGraceMinutes</c>, default 30 minutes) has elapsed.
     /// <para>
     /// Shifts with a recorded clock-in or submitted duty report are finalized as <c>Completed</c> (with any unclosed
     /// attendance session auto-clocked out at the scheduled end time). Shifts with neither attendance nor a duty report
@@ -32,7 +35,7 @@ namespace Ozikol_BCC.Api.Services
         /// <summary>
         /// Initializes a new instance of <see cref="WorkforceShiftAutoCloseWorker"/>.
         /// </summary>
-        /// <param name="scopeFactory">Service scope factory for resolving scoped <see cref="DashboardDbContext"/> instances.</param>
+        /// <param name="scopeFactory">Service scope factory for resolving scoped Master Catalog contexts.</param>
         /// <param name="logger">Structured diagnostic logger.</param>
         public WorkforceShiftAutoCloseWorker(
             IServiceScopeFactory scopeFactory,
@@ -43,7 +46,7 @@ namespace Ozikol_BCC.Api.Services
         }
 
         /// <summary>
-        /// Executes the periodic background sweep loop to auto-close exceeded workforce shifts.
+        /// Executes the periodic background sweep loop across all active tenant databases.
         /// </summary>
         /// <param name="stoppingToken">Cancellation token triggered on host shutdown.</param>
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -55,7 +58,7 @@ namespace Ozikol_BCC.Api.Services
             {
                 try
                 {
-                    await CloseExceededShiftsAsync(stoppingToken);
+                    await SweepAllTenantsAsync(stoppingToken);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -64,7 +67,7 @@ namespace Ozikol_BCC.Api.Services
                 catch (Exception ex)
                 {
                     // Never allow a transient DB error to crash the hosted worker
-                    _logger.LogError(ex, "Error occurred during workforce shift auto-close cycle.");
+                    _logger.LogError(ex, "Error occurred during multi-tenant workforce shift auto-close cycle.");
                 }
             }
             while (await WaitAsync(timer, stoppingToken));
@@ -88,32 +91,63 @@ namespace Ozikol_BCC.Api.Services
         }
 
         /// <summary>
-        /// Scans all open/active shifts whose scheduled end time has passed and closes any that have exceeded
-        /// their tenant's configured report submission grace period.
+        /// Resolves all active tenant databases from the Central Master Catalog and runs shift auto-close per tenant.
         /// </summary>
         /// <param name="ct">Cancellation token.</param>
-        private async Task CloseExceededShiftsAsync(CancellationToken ct)
+        private async Task SweepAllTenantsAsync(CancellationToken ct)
         {
             using var scope = _scopeFactory.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<DashboardDbContext>();
+            var masterDb = scope.ServiceProvider.GetRequiredService<MasterCatalogDbContext>();
 
+            var tenants = await masterDb.MasterTenantCatalogs
+                .AsNoTracking()
+                .Where(t => t.IsActive && !t.IsDeleted && !string.IsNullOrWhiteSpace(t.ConnectionString))
+                .Select(t => new { t.TenantKey, t.ConnectionString })
+                .ToListAsync(ct);
+
+            foreach (var tenant in tenants)
+            {
+                if (ct.IsCancellationRequested) break;
+                try
+                {
+                    await CloseExceededShiftsForTenantAsync(tenant.TenantKey, tenant.ConnectionString!, ct);
+                }
+                catch (Exception ex)
+                {
+                    // Isolate failures per tenant (e.g. tenant DB not yet migrated to workforce tables)
+                    _logger.LogDebug(ex, "Skipping workforce auto-close for tenant '{TenantKey}'.", tenant.TenantKey);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Scans a single tenant database for open/active shifts whose scheduled end time plus the tenant's
+        /// report submission grace period has elapsed, and closes them as Completed or Missed.
+        /// </summary>
+        /// <param name="tenantKey">Resolved tenant key.</param>
+        /// <param name="connectionString">Tenant SQL Server connection string.</param>
+        /// <param name="ct">Cancellation token.</param>
+        private async Task CloseExceededShiftsForTenantAsync(string tenantKey, string connectionString, CancellationToken ct)
+        {
+            var optionsBuilder = new DbContextOptionsBuilder<DashboardDbContext>();
+            optionsBuilder.UseSqlServer(connectionString);
+
+            await using var db = new DashboardDbContext(optionsBuilder.Options, new BackgroundTenantProvider(tenantKey, connectionString));
             var nowUtc = DateTime.UtcNow;
 
-            // Load per-tenant grace periods safely (defensive fallback to 30m if migration is pending)
-            var graceByTenant = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            // Load tenant grace period safely (defensive fallback to 30m if migration is pending)
+            int graceMinutes = 30;
             try
             {
-                var policies = await db.BcpWorkforcePolicySettings
+                var configured = await db.BcpWorkforcePolicySettings
                     .AsNoTracking()
-                    .Select(p => new { p.TenantKey, p.ReportSubmissionGraceMinutes })
-                    .ToListAsync(ct);
+                    .Where(p => p.TenantKey == tenantKey)
+                    .Select(p => p.ReportSubmissionGraceMinutes)
+                    .FirstOrDefaultAsync(ct);
 
-                foreach (var p in policies)
+                if (configured > 0)
                 {
-                    if (!string.IsNullOrWhiteSpace(p.TenantKey))
-                    {
-                        graceByTenant[p.TenantKey] = Math.Clamp(p.ReportSubmissionGraceMinutes > 0 ? p.ReportSubmissionGraceMinutes : 30, 5, 240);
-                    }
+                    graceMinutes = Math.Clamp(configured, 5, 240);
                 }
             }
             catch
@@ -134,10 +168,6 @@ namespace Ozikol_BCC.Api.Services
 
             foreach (var shift in expiredCandidates)
             {
-                int graceMinutes = graceByTenant.TryGetValue(shift.TenantKey ?? string.Empty, out var configured)
-                    ? configured
-                    : 30;
-
                 // Wait until scheduled end time + configured report grace period has elapsed
                 if (nowUtc < shift.EndsAtUtc.AddMinutes(graceMinutes))
                 {
@@ -183,9 +213,33 @@ namespace Ozikol_BCC.Api.Services
             {
                 await db.SaveChangesAsync(ct);
                 _logger.LogInformation(
-                    "WorkforceShiftAutoCloseWorker closed {Completed} completed shift(s) and {Missed} missed shift(s).",
+                    "WorkforceShiftAutoCloseWorker [{TenantKey}] closed {Completed} completed shift(s) and {Missed} missed shift(s).",
+                    tenantKey,
                     closedCompleted,
                     closedMissed);
+            }
+        }
+
+        /// <summary>
+        /// Minimal scoped <see cref="ITenantProvider"/> bound to a specific tenant database during background sweeps.
+        /// </summary>
+        private sealed class BackgroundTenantProvider : ITenantProvider
+        {
+            public string? CurrentTenant { get; }
+            public string ConnectionString { get; }
+
+            public BackgroundTenantProvider(string tenantKey, string connectionString)
+            {
+                CurrentTenant = tenantKey;
+                ConnectionString = connectionString;
+            }
+
+            public IDisposable BeginScope(string tenant) => NoopDisposable.Instance;
+
+            private sealed class NoopDisposable : IDisposable
+            {
+                public static readonly NoopDisposable Instance = new();
+                public void Dispose() { }
             }
         }
     }

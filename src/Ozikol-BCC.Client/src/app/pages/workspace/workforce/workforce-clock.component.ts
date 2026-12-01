@@ -220,7 +220,17 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
                     {{ currentPosition.coords.latitude | number:'1.4-4' }}, {{ currentPosition.coords.longitude | number:'1.4-4' }}
                     <span class="acc-meter">(±{{ currentPosition.coords.accuracy | number:'1.0-0' }}m)</span>
                   </p>
-                  <p class="pillar-telemetry pending" *ngIf="!currentPosition">Acquiring GPS fix...</p>
+                  <p class="pillar-telemetry pending" *ngIf="!currentPosition">
+                    {{ gpsErrorMessage || 'Acquiring GPS fix...' }}
+                  </p>
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-outline mt-2"
+                    *ngIf="!currentPosition"
+                    (click)="acquireGps(true)">
+                    <span class="material-symbols-outlined">my_location</span>
+                    <span>Retry GPS</span>
+                  </button>
                 </div>
               </div>
 
@@ -1265,6 +1275,7 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
   isLoading = false;
   isActionLoading = false;
   currentPosition: GeolocationPosition | null = null;
+  gpsErrorMessage = '';
 
   // Tenant Attendance Verification Policy (loaded from Rota Settings)
   attendancePolicy = {
@@ -1329,14 +1340,53 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
     this.masterHelpService.open('/attendance/workspace/clock');
   }
 
-  acquireGps(): void {
-    if ('geolocation' in navigator) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => { this.currentPosition = pos; },
-        (err) => { this.toast.error('Unable to retrieve device GPS coordinates: ' + err.message); },
-        { enableHighAccuracy: true, timeout: 10000 }
-      );
+  /**
+   * Acquires device geolocation using a resilient 2-tier strategy:
+   * 1. High-accuracy GPS (ideal for mobile devices).
+   * 2. Automatic fallback to standard network/Wi-Fi location (ideal for Windows/macOS desktop browsers).
+   *
+   * @param showSuccessToast Whether to display a confirmation toast when location is acquired.
+   */
+  acquireGps(showSuccessToast = false): void {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      this.gpsErrorMessage = 'Geolocation is not supported by this browser.';
+      return;
     }
+
+    this.gpsErrorMessage = 'Acquiring GPS fix...';
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        this.currentPosition = pos;
+        this.gpsErrorMessage = '';
+        if (showSuccessToast) {
+          this.toast.success('Device location acquired successfully.');
+        }
+      },
+      (highAccErr) => {
+        // Fallback to standard network/Wi-Fi geolocation (prevents timeout errors on desktop PCs)
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            this.currentPosition = pos;
+            this.gpsErrorMessage = '';
+            if (showSuccessToast) {
+              this.toast.success('Device location acquired successfully.');
+            }
+          },
+          (fallbackErr) => {
+            const msg = fallbackErr.code === 1
+              ? 'Location permission denied. Please allow location access in your browser.'
+              : 'Unable to retrieve location right now. Click "Retry GPS" or check Windows/browser location services.';
+            this.gpsErrorMessage = msg;
+            if (showSuccessToast) {
+              this.toast.error(msg);
+            }
+          },
+          { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 }
+        );
+      },
+      { enableHighAccuracy: true, timeout: 7000, maximumAge: 30000 }
+    );
   }
 
   async checkBiometricHardware(): Promise<void> {
