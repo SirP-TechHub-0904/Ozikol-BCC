@@ -195,6 +195,8 @@ function fmtTime(iso?: string): string {
 }
 
 function buildExportHtml(options: {
+  companyName?: string;
+  staffName?: string;
   title: string;
   subtitle: string;
   staffAliasSingular: string;
@@ -202,8 +204,10 @@ function buildExportHtml(options: {
   includeStaffColumn: boolean;
   rows: ShiftHistoryItem[];
 }): string {
-  const { title, subtitle, staffAliasSingular, currencySymbol, includeStaffColumn, rows } = options;
+  const { companyName, staffName, title, subtitle, staffAliasSingular, currencySymbol, includeStaffColumn, rows } = options;
   const totals = computeShiftHistoryTotals(rows);
+  const orgName = (companyName || '').trim();
+  const docTitle = orgName ? `${orgName} — ${title}` : title;
 
   const bodyRows = rows.map((r, idx) => {
     const clockOutLabel = r.clockOutMethod === 'SystemAutoClose'
@@ -240,11 +244,16 @@ function buildExportHtml(options: {
     <html>
     <head>
       <meta charset="utf-8" />
-      <title>${escapeHtml(title)}</title>
+      <title>${escapeHtml(docTitle)}</title>
       <style>
         body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; }
-        h1 { margin: 0 0 4px; color: #0050e5; font-size: 20px; }
-        .sub { color: #64748b; margin-bottom: 16px; font-size: 12px; }
+        .report-header { border-bottom: 3px solid #0050e5; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+        .org-name { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: #0050e5; margin: 0 0 4px; }
+        h1 { margin: 0 0 4px; color: #0f172a; font-size: 21px; font-weight: 800; }
+        .staff-line { font-size: 13px; font-weight: 700; color: #334155; margin: 2px 0 4px; }
+        .sub { color: #64748b; margin: 0; font-size: 11.5px; }
+        .meta-right { text-align: right; font-size: 11px; color: #64748b; white-space: nowrap; }
+        .meta-right strong { color: #0f172a; display: block; font-size: 12px; margin-bottom: 2px; }
         table { width: 100%; border-collapse: collapse; margin-top: 10px; }
         th, td { border: 1px solid #cbd5e1; padding: 7px 8px; text-align: left; vertical-align: top; }
         th { background: #f1f5f9; font-weight: 700; font-size: 11px; text-transform: uppercase; color: #334155; }
@@ -253,8 +262,18 @@ function buildExportHtml(options: {
       </style>
     </head>
     <body>
-      <h1>${escapeHtml(title)}</h1>
-      <div class="sub">${escapeHtml(subtitle)} &bull; Generated ${escapeHtml(new Date().toLocaleString())}</div>
+      <div class="report-header">
+        <div>
+          ${orgName ? `<div class="org-name">${escapeHtml(orgName)}</div>` : ''}
+          <h1>${escapeHtml(title)}</h1>
+          ${staffName ? `<div class="staff-line">${escapeHtml(staffAliasSingular)}: ${escapeHtml(staffName)}</div>` : ''}
+          <div class="sub">${escapeHtml(subtitle)}</div>
+        </div>
+        <div class="meta-right">
+          <strong>Official Shift &amp; Payroll Report</strong>
+          <span>Generated: ${escapeHtml(new Date().toLocaleString())}</span>
+        </div>
+      </div>
       <table>
         <thead>
           <tr>
@@ -294,6 +313,8 @@ function buildExportHtml(options: {
  * Exports shift history rows to PDF via a clean print-to-PDF window.
  */
 export function exportShiftHistoryToPdf(options: {
+  companyName?: string;
+  staffName?: string;
   title: string;
   subtitle: string;
   staffAliasSingular: string;
@@ -316,6 +337,8 @@ export function exportShiftHistoryToPdf(options: {
  */
 export function exportShiftHistoryToExcel(options: {
   filename: string;
+  companyName?: string;
+  staffName?: string;
   title: string;
   subtitle: string;
   staffAliasSingular: string;
@@ -333,6 +356,8 @@ export function exportShiftHistoryToExcel(options: {
  */
 export function exportShiftHistoryToWord(options: {
   filename: string;
+  companyName?: string;
+  staffName?: string;
   title: string;
   subtitle: string;
   staffAliasSingular: string;

@@ -1314,6 +1314,16 @@ export class ShiftHistoryBoardComponent implements OnInit, OnChanges {
   }
 
   // --- Exports ---
+  private get exportCompanyName(): string {
+    const b: any = this.settingsService.currentBrand;
+    return (b?.brandName || b?.organizationName || b?.siteTitle || b?.companyName || '').trim();
+  }
+
+  private get exportStaffName(): string | undefined {
+    if (this.mode === 'admin-all') return undefined;
+    return this.filteredRows[0]?.staffFullName || this.allRows[0]?.staffFullName || undefined;
+  }
+
   private buildExportSubtitle(): string {
     const rangeTxt = this.fromDate && this.toDate ? `${this.fromDate} to ${this.toDate}` : 'All Time';
     return `Period: ${rangeTxt} • Status: ${this.selectedApprovalStatus}`;
@@ -1321,6 +1331,8 @@ export class ShiftHistoryBoardComponent implements OnInit, OnChanges {
 
   exportPdf(): void {
     exportShiftHistoryToPdf({
+      companyName: this.exportCompanyName,
+      staffName: this.exportStaffName,
       title: this.title,
       subtitle: this.buildExportSubtitle(),
       staffAliasSingular: this.staffAliasSingular,
@@ -1333,6 +1345,8 @@ export class ShiftHistoryBoardComponent implements OnInit, OnChanges {
   exportExcel(): void {
     exportShiftHistoryToExcel({
       filename: `shift-history-${this.fromDate || 'all'}-${this.toDate || 'all'}`,
+      companyName: this.exportCompanyName,
+      staffName: this.exportStaffName,
       title: this.title,
       subtitle: this.buildExportSubtitle(),
       staffAliasSingular: this.staffAliasSingular,
@@ -1345,6 +1359,8 @@ export class ShiftHistoryBoardComponent implements OnInit, OnChanges {
   exportWord(): void {
     exportShiftHistoryToWord({
       filename: `shift-history-${this.fromDate || 'all'}-${this.toDate || 'all'}`,
+      companyName: this.exportCompanyName,
+      staffName: this.exportStaffName,
       title: this.title,
       subtitle: this.buildExportSubtitle(),
       staffAliasSingular: this.staffAliasSingular,
