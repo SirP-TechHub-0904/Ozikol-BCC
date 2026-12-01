@@ -6025,7 +6025,66 @@ namespace Ozikol_BCC.Api.Controllers
                 }).ToList()
             };
 
+            var isReadOnlyCaller = IsWorkforceReadOnlyCaller();
+
+            // Redact sensitive tax & banking remittance PII for Read-Only user groups
+            if (isReadOnlyCaller)
+            {
+                dto.BankName = null;
+                dto.AccountHolderName = null;
+                dto.SortCode = null;
+                dto.AccountNumber = null;
+                dto.NationalInsuranceNumber = null;
+            }
+
             return Ok(ApiResponse<StaffMemberDetailDto>.SuccessResponse(dto, "Staff member profile retrieved successfully."));
+        }
+
+        /// <summary>
+        /// Determines whether the current authenticated caller only holds Read-Only authority
+        /// for Workforce staff profiles (no Global Admin, Global Editor, or Workforce Edit scope).
+        /// </summary>
+        /// <returns><c>true</c> if the caller is restricted to Read-Only access; otherwise <c>false</c>.</returns>
+        private bool IsWorkforceReadOnlyCaller()
+        {
+            var roles = User.Claims
+                .Where(c => c.Type == System.Security.Claims.ClaimTypes.Role || string.Equals(c.Type, "role", StringComparison.OrdinalIgnoreCase))
+                .Select(c => (c.Value ?? string.Empty).Trim())
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .ToList();
+
+            if (roles.Count == 0) return false;
+
+            var normalized = roles
+                .Select(r => r.ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", ""))
+                .ToList();
+
+            // Global Admin / Global Editor / UserManager roles always have full edit authority
+            var fullEditRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "superadmin", "admin", "administrator", "tenantadmin", "organizationadmin",
+                "systemadmin", "globaladmin", "editor", "globaleditor", "featureeditor", "featureedit"
+            };
+            if (normalized.Any(r => fullEditRoles.Contains(r))) return false;
+
+            // Check for explicit scoped Workforce edit grant (e.g. "bcp-staff-rota:Edit" or "Workforce:Edit")
+            foreach (var r in roles)
+            {
+                var parts = r.Split(':');
+                if (parts.Length >= 2)
+                {
+                    var scope = parts[0].ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "");
+                    var level = parts[1].ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "");
+                    bool isWorkforceScope = scope.Contains("workforce") || scope.Contains("staffrota") || scope.Contains("bcpstaffrota") || scope.Contains("shift");
+                    if (isWorkforceScope && (level == "edit" || level == "write" || level == "admin" || level == "manage" || level == "full"))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            // Otherwise, if any role is ReadOnly or ends with :readonly/:read/:view, enforce read-only protection
+            return normalized.Any(r => r == "readonly" || r.EndsWith(":readonly") || r.EndsWith(":read") || r.EndsWith(":view"));
         }
 
         /// <summary>
@@ -6038,6 +6097,11 @@ namespace Ozikol_BCC.Api.Controllers
             [FromBody] UpdateStaffMemberDetailRequest request,
             CancellationToken ct)
         {
+            // Enforce Read-Only restriction server-side so Read-Only user groups cannot mutate profiles
+            if (IsWorkforceReadOnlyCaller())
+            {
+                return StatusCode(403, ApiResponse<bool>.FailureResponse("Read-only access: you do not have permission to save or modify staff profile details."));
+            }
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
             var profile = await _db.BcpShiftStaffProfiles.FirstOrDefaultAsync(p => p.TenantKey == CurrentTenantKey && p.UserId == userId, ct);
 

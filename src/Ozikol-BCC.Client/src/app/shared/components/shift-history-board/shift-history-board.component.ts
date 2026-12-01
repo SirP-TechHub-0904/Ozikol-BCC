@@ -5,6 +5,7 @@ import { RouterModule } from '@angular/router';
 import { WorkforceService } from '../../../core/services/workforce.service';
 import { SettingsService } from '../../../core/services/settings.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { canEditFeatureScope, isReadOnlyUser } from '../../../core/utils/user-role.utils';
 import {
   ShiftHistoryItem,
   PageSizeOption,
@@ -1000,6 +1001,9 @@ export class ShiftHistoryBoardComponent implements OnInit, OnChanges {
   /** Optional currency symbol override (defaults to tenant SettingsService currency). */
   @Input() currencyOverride?: string;
 
+  /** When true, hides all admin approval/adjustment mutation controls (used for Read-Only user groups). */
+  @Input() readOnly = false;
+
   readonly pageSizeOptions: PageSizeOption[] = PAGE_SIZE_OPTIONS;
 
   viewMode: 'list' | 'cards' = 'list';
@@ -1048,7 +1052,9 @@ export class ShiftHistoryBoardComponent implements OnInit, OnChanges {
   ) {}
 
   get canApprove(): boolean {
-    return this.mode === 'admin-all' || this.mode === 'admin-member';
+    if (this.readOnly) return false;
+    if (this.mode !== 'admin-all' && this.mode !== 'admin-member') return false;
+    return canEditFeatureScope('bcp-staff-rota') && !isReadOnlyUser();
   }
 
   get staffAliasSingular(): string {

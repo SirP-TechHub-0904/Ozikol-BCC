@@ -6,6 +6,7 @@ import { WorkforceService } from '../../../core/services/workforce.service';
 import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { ShiftHistoryBoardComponent } from '../../../shared/components/shift-history-board/shift-history-board.component';
+import { canEditFeatureScope, isReadOnlyUser } from '../../../core/utils/user-role.utils';
 
 interface StaffMemberDetail {
   userId: string;
@@ -89,7 +90,7 @@ interface StaffMemberDetail {
             <span class="material-symbols-outlined">arrow_back</span>
             <span>Back to Staff Manager</span>
           </a>
-          <button type="button" class="btn btn-primary" *ngIf="member" (click)="saveMemberDetail()" [disabled]="isSaving">
+          <button type="button" class="btn btn-primary" *ngIf="member && canEditProfile" (click)="saveMemberDetail()" [disabled]="isSaving">
             <span class="material-symbols-outlined" *ngIf="!isSaving">save</span>
             <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
             <span>{{ isSaving ? 'Saving...' : 'Save Changes' }}</span>
@@ -235,11 +236,11 @@ interface StaffMemberDetail {
                 <div class="form-row-dual">
                   <div class="form-group">
                     <label class="form-label">First Name</label>
-                    <input type="text" class="form-control" [(ngModel)]="member.firstName" placeholder="e.g. First Name" />
+                    <input type="text" class="form-control" [(ngModel)]="member.firstName" [disabled]="!canEditProfile" placeholder="e.g. First Name" />
                   </div>
                   <div class="form-group">
                     <label class="form-label">Last Name</label>
-                    <input type="text" class="form-control" [(ngModel)]="member.lastName" placeholder="e.g. Last Name" />
+                    <input type="text" class="form-control" [(ngModel)]="member.lastName" [disabled]="!canEditProfile" placeholder="e.g. Last Name" />
                   </div>
                 </div>
 
@@ -250,11 +251,11 @@ interface StaffMemberDetail {
                   </div>
                   <div class="form-group">
                     <label class="form-label">Phone Number</label>
-                    <input type="tel" class="form-control" [(ngModel)]="member.phoneNumber" placeholder="e.g. +0 (000) 000-0000" />
+                    <input type="tel" class="form-control" [(ngModel)]="member.phoneNumber" [disabled]="!canEditProfile" placeholder="e.g. +0 (000) 000-0000" />
                   </div>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" *ngIf="canEditProfile">
                   <label class="form-label">National Insurance / Tax ID</label>
                   <input type="text" class="form-control" [(ngModel)]="member.nationalInsuranceNumber" placeholder="e.g. QQ 12 34 56 A" />
                 </div>
@@ -270,24 +271,24 @@ interface StaffMemberDetail {
               <div class="card-body">
                 <div class="form-group">
                   <label class="form-label">Full Name of Emergency Contact</label>
-                  <input type="text" class="form-control" [(ngModel)]="member.emergencyContactName" placeholder="e.g. First Last" />
+                  <input type="text" class="form-control" [(ngModel)]="member.emergencyContactName" [disabled]="!canEditProfile" placeholder="e.g. First Last" />
                 </div>
 
                 <div class="form-row-dual">
                   <div class="form-group">
                     <label class="form-label">Relationship</label>
-                    <input type="text" class="form-control" [(ngModel)]="member.emergencyContactRelationship" placeholder="e.g. Spouse / Parent / Sibling" />
+                    <input type="text" class="form-control" [(ngModel)]="member.emergencyContactRelationship" [disabled]="!canEditProfile" placeholder="e.g. Spouse / Parent / Sibling" />
                   </div>
                   <div class="form-group">
                     <label class="form-label">24/7 Emergency Phone Number</label>
-                    <input type="tel" class="form-control" [(ngModel)]="member.emergencyContactPhone" placeholder="e.g. +0 (000) 000-0000" />
+                    <input type="tel" class="form-control" [(ngModel)]="member.emergencyContactPhone" [disabled]="!canEditProfile" placeholder="e.g. +0 (000) 000-0000" />
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Payroll & Remittance Banking -->
-            <div class="profile-card full-width">
+            <!-- Payroll & Remittance Banking (Hidden for Read-Only User Groups) -->
+            <div class="profile-card full-width" *ngIf="canEditProfile">
               <div class="card-header">
                 <span class="material-symbols-outlined text-blue">account_balance</span>
                 <h3>Direct Payroll &amp; Banking Remittance</h3>
@@ -315,7 +316,7 @@ interface StaffMemberDetail {
             </div>
           </div>
 
-          <div class="save-bar">
+          <div class="save-bar" *ngIf="canEditProfile">
             <button type="button" class="btn btn-primary" (click)="saveMemberDetail()" [disabled]="isSaving">
               <span class="material-symbols-outlined" *ngIf="!isSaving">save</span>
               <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
@@ -496,7 +497,7 @@ interface StaffMemberDetail {
             </div>
           </div>
 
-          <div class="save-bar">
+          <div class="save-bar" *ngIf="canEditProfile">
             <button type="button" class="btn btn-primary" (click)="saveMemberDetail()" [disabled]="isSaving">
               <span class="material-symbols-outlined" *ngIf="!isSaving">save</span>
               <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
@@ -518,7 +519,7 @@ interface StaffMemberDetail {
                   <p class="card-sub">Right to work documents, statutory licenses, and training certificates.</p>
                 </div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" (click)="openUploadModal()">
+              <button type="button" class="btn btn-primary btn-sm" *ngIf="canEditProfile" (click)="openUploadModal()">
                 <span class="material-symbols-outlined">upload_file</span> + Upload Document
               </button>
             </div>
@@ -682,7 +683,7 @@ interface StaffMemberDetail {
             </div>
           </div>
 
-          <div class="save-bar" *ngIf="registrationFields.length > 0">
+          <div class="save-bar" *ngIf="registrationFields.length > 0 && canEditProfile">
             <button type="button" class="btn btn-primary" (click)="saveMemberDetail()" [disabled]="isSaving">
               <span class="material-symbols-outlined" *ngIf="!isSaving">save</span>
               <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
@@ -699,6 +700,7 @@ interface StaffMemberDetail {
           <app-shift-history-board
             mode="admin-member"
             [fixedUserId]="userId"
+            [readOnly]="!canEditProfile"
             [currencyOverride]="member.currencySymbol"
             title="Work History &amp; Duty Reports"
             subtitle="Comprehensive record of worked shifts, extra minutes, admin approvals, and payroll totals."
@@ -2076,6 +2078,8 @@ interface StaffMemberDetail {
 })
 export class WorkforceMemberProfileComponent implements OnInit {
   userId = '';
+  /** True only when the current user has edit authority for Workforce profiles (false for Read-Only user groups). */
+  readonly canEditProfile: boolean = canEditFeatureScope('bcp-staff-rota') && !isReadOnlyUser();
   member: StaffMemberDetail | null = null;
   isLoading = true;
   isSaving = false;
@@ -2358,6 +2362,7 @@ export class WorkforceMemberProfileComponent implements OnInit {
       return;
     }
 
+    if (!this.canEditProfile) return;
     this.isSaving = true;
 
     const availMap: { [key: string]: any } = {};
@@ -2417,6 +2422,7 @@ export class WorkforceMemberProfileComponent implements OnInit {
   }
 
   openUploadModal(): void {
+    if (!this.canEditProfile) return;
     const defaultCategory = this.documentCategories.length > 0
       ? this.documentCategories[0].name
       : this.fallbackCategories[0].name;
