@@ -40,6 +40,41 @@ import {
   imports: [CommonModule, FormsModule, RouterModule],
   template: `
     <div class="shb-wrapper">
+      <!-- Top Reporting Period & Date Range Bar (drives both KPI Cards and Shift History Table) -->
+      <div class="shb-period-bar">
+        <div class="shb-period-left">
+          <span class="material-symbols-outlined shb-period-icon">date_range</span>
+          <div>
+            <div class="shb-period-title">Reporting Period</div>
+            <div class="shb-period-sub">
+              {{ fromDate && toDate ? (fromDate + ' to ' + toDate) : 'All Time' }}
+              &bull; Updates KPI summary cards and shift records below
+            </div>
+          </div>
+        </div>
+        <div class="shb-period-controls">
+          <div class="shb-filter-group">
+            <label class="shb-filter-lbl">Time Frame</label>
+            <select class="shb-select" [(ngModel)]="datePreset" (ngModelChange)="onPresetChange($event)">
+              <option value="this_week">Current Week (7d)</option>
+              <option value="last_7_days">Last 7 Days</option>
+              <option value="this_month">This Month</option>
+              <option value="last_30_days">Last 30 Days</option>
+              <option value="all">All Time</option>
+              <option value="custom">Custom Range</option>
+            </select>
+          </div>
+          <div class="shb-filter-group">
+            <label class="shb-filter-lbl">From</label>
+            <input type="date" class="shb-input" [(ngModel)]="fromDate" (change)="onCustomDateChange()">
+          </div>
+          <div class="shb-filter-group">
+            <label class="shb-filter-lbl">To</label>
+            <input type="date" class="shb-input" [(ngModel)]="toDate" (change)="onCustomDateChange()">
+          </div>
+        </div>
+      </div>
+
       <!-- KPI Summary Strip -->
       <div class="shb-kpi-grid" *ngIf="showKpis">
         <div class="shb-kpi-card">
@@ -127,30 +162,8 @@ import {
           </div>
         </div>
 
-        <!-- Filter & Date Range Toolbar -->
+        <!-- Filter & Search Toolbar -->
         <div class="shb-toolbar">
-          <div class="shb-filter-group">
-            <label class="shb-filter-lbl">Time Frame</label>
-            <select class="shb-select" [(ngModel)]="datePreset" (ngModelChange)="onPresetChange($event)">
-              <option value="this_week">Current Week (7d)</option>
-              <option value="last_7_days">Last 7 Days</option>
-              <option value="this_month">This Month</option>
-              <option value="last_30_days">Last 30 Days</option>
-              <option value="all">All Time</option>
-              <option value="custom">Custom Range</option>
-            </select>
-          </div>
-
-          <div class="shb-filter-group">
-            <label class="shb-filter-lbl">From</label>
-            <input type="date" class="shb-input" [(ngModel)]="fromDate" (change)="onCustomDateChange()">
-          </div>
-
-          <div class="shb-filter-group">
-            <label class="shb-filter-lbl">To</label>
-            <input type="date" class="shb-input" [(ngModel)]="toDate" (change)="onCustomDateChange()">
-          </div>
-
           <div class="shb-filter-group" *ngIf="mode === 'admin-all'">
             <label class="shb-filter-lbl">{{ staffAliasSingular }}</label>
             <select class="shb-select" [(ngModel)]="selectedStaffId" (ngModelChange)="onFilterChange()">
@@ -676,7 +689,20 @@ import {
     </div>
   `,
   styles: [`
-    .shb-wrapper { display: flex; flex-direction: column; gap: 18px; }
+    .shb-wrapper { display: flex; flex-direction: column; gap: 16px; }
+    .shb-period-bar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 14px 18px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+    }
+    .shb-period-left { display: flex; align-items: center; gap: 10px; }
+    .shb-period-icon {
+      width: 38px; height: 38px; border-radius: 10px; background: #eff6ff; color: #0050e5;
+      display: inline-flex; align-items: center; justify-content: center; font-size: 20px; flex-shrink: 0;
+    }
+    .shb-period-title { font-size: 14px; font-weight: 700; color: #0f172a; }
+    .shb-period-sub { font-size: 12px; color: #64748b; margin-top: 2px; }
+    .shb-period-controls { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
     .shb-kpi-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
