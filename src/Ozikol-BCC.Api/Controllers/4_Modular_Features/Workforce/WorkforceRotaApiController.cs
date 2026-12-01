@@ -1211,7 +1211,11 @@ namespace Ozikol_BCC.Api.Controllers
                             AssignedAtUtc = a.AssignedAtUtc,
                             IsClaimed = a.IsClaimed,
                             ClaimApproved = a.ClaimApproved,
-                            Notes = a.Notes
+                            Notes = a.Notes,
+                            ExtraMinutesRequested = a.ExtraMinutesRequested,
+                            ExtraMinutesApproved = a.ExtraMinutesApproved,
+                            ExtraMinutesStatus = a.ExtraMinutesStatus,
+                            ExtraMinutesNote = a.ExtraMinutesNote
                         }).ToList(),
                         StartsAtUtc = s.StartsAtUtc,
                         EndsAtUtc = s.EndsAtUtc,

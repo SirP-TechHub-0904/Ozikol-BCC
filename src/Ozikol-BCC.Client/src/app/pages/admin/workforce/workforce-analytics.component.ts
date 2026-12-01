@@ -287,6 +287,13 @@ import { ToastService } from '../../../core/services/toast.service';
                         <span class="duration-pill" *ngIf="getShiftDurationHours(shift)">({{ getShiftDurationHours(shift) }})</span>
                         <span class="overnight-pill" *ngIf="shift.isOvernight">Overnight</span>
                       </div>
+                      <div
+                        *ngIf="getShiftExtraMinutes(shift) > 0"
+                        style="display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11px; font-weight: 700; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; padding: 2px 7px; border-radius: 6px; width: fit-content;"
+                      >
+                        <span class="material-symbols-outlined" style="font-size: 13px;">more_time</span>
+                        <span>Extended until {{ getShiftEffectiveEndDate(shift) | date:'HH:mm' }} (+{{ getShiftExtraMinutes(shift) }}m max)</span>
+                      </div>
                     </div>
                   </td>
                   <td>
@@ -2049,7 +2056,8 @@ export class WorkforceAnalyticsComponent implements OnInit {
   }
 
   /**
-   * Returns total requested/approved extra minutes across a shift's staff assignments.
+   * Returns the highest requested/approved extra minutes across all staff assignments on a shift
+   * (e.g., if 4 staff are assigned and their extensions are +0m, +30m, +60m, +120m, returns 120).
    */
   getShiftExtraMinutes(shift: any): number {
     if (!shift) return 0;
@@ -2061,6 +2069,15 @@ export class WorkforceAnalyticsComponent implements OnInit {
         }, 0)
       : 0;
     return Math.max(direct, assignMax);
+  }
+
+  /**
+   * Returns the effective end timestamp (scheduled end + highest staff extra minutes) for a shift.
+   */
+  getShiftEffectiveEndDate(shift: any): Date | null {
+    if (!shift?.endsAtUtc) return null;
+    const extraMins = this.getShiftExtraMinutes(shift);
+    return new Date(new Date(shift.endsAtUtc).getTime() + extraMins * 60 * 1000);
   }
 
   /**
