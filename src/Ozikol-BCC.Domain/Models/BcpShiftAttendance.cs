@@ -189,7 +189,21 @@ namespace Ozikol_BCC.Domain.Models
         public bool SupervisorApproved { get; set; }
 
         /// <summary>
-        /// User identifier of the supervisor who approved the timesheet.
+        /// Admin approval workflow status for this shift attendance record: <c>Pending</c>, <c>Approved</c>, or <c>Denied</c>.
+        /// </summary>
+        [Required]
+        [StringLength(30)]
+        public string ApprovalStatus { get; set; } = "Pending";
+
+        /// <summary>
+        /// Optional admin-overridden approved work hours. When <c>null</c>, payable hours default to
+        /// calculated worked hours plus approved/requested extra minutes.
+        /// </summary>
+        [Column(TypeName = "decimal(8,2)")]
+        public decimal? ApprovedHours { get; set; }
+
+        /// <summary>
+        /// User identifier of the supervisor who approved or denied the timesheet.
         /// </summary>
         [StringLength(100)]
         public string? SupervisorApprovedBy { get; set; }

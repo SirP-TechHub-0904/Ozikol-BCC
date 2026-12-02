@@ -1,5 +1,6 @@
 import { Component, OnInit, OnDestroy, ViewChild, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { WorkforceService, Shift } from '../../../core/services/workforce.service';
 import { ToastService } from '../../../core/services/toast.service';
@@ -14,7 +15,7 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
 @Component({
   selector: 'app-workforce-clock',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical BCC Page Header -->
@@ -188,22 +189,22 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
             </div>
           </div>
 
-          <!-- 3-Pillar Verification Matrix -->
-          <div class="verification-section">
+          <!-- Policy-Driven Security Verification Matrix (Only shows enabled verification checks) -->
+          <div class="verification-section" *ngIf="attendancePolicy.enforceGeofenceClockInOut || attendancePolicy.requireBiometricClockIn || attendancePolicy.requireFacialSnapshotClockIn">
             <div class="verification-header">
               <div class="v-title-row">
                 <span class="material-symbols-outlined v-shield-icon">security</span>
                 <div>
-                  <h4 class="v-heading">3-Pillar Security Verification</h4>
-                  <p class="v-sub">Strict multi-factor audit required for attendance compliance</p>
+                  <h4 class="v-heading">Security Verification</h4>
+                  <p class="v-sub">Organization-enabled verification checks required for attendance compliance</p>
                 </div>
               </div>
               <span class="badge-live-sec">Live Telemetry</span>
             </div>
 
             <div class="pillars-grid">
-              <!-- Pillar 1: GPS Geolocation -->
-              <div class="pillar-card" [class.pillar-success]="!!currentPosition">
+              <!-- GPS Geolocation (shown only when Geofencing is enabled) -->
+              <div class="pillar-card" *ngIf="attendancePolicy.enforceGeofenceClockInOut" [class.pillar-success]="!!currentPosition" [class.span-full]="!attendancePolicy.requireBiometricClockIn">
                 <div class="pillar-top">
                   <div class="pillar-icon-box">
                     <span class="material-symbols-outlined">
@@ -215,7 +216,7 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
                   </span>
                 </div>
                 <div class="pillar-content">
-                  <span class="pillar-name">1. Geolocation Check</span>
+                  <span class="pillar-name">Geolocation Check</span>
                   <p class="pillar-telemetry" *ngIf="currentPosition">
                     {{ currentPosition.coords.latitude | number:'1.4-4' }}, {{ currentPosition.coords.longitude | number:'1.4-4' }}
                     <span class="acc-meter">(±{{ currentPosition.coords.accuracy | number:'1.0-0' }}m)</span>
@@ -234,8 +235,8 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
                 </div>
               </div>
 
-              <!-- Pillar 2: Device Biometrics -->
-              <div class="pillar-card" [class.pillar-success]="biometricStatus.verified">
+              <!-- Device Biometrics (shown only when Biometrics is enabled) -->
+              <div class="pillar-card" *ngIf="attendancePolicy.requireBiometricClockIn" [class.pillar-success]="biometricStatus.verified" [class.span-full]="!attendancePolicy.enforceGeofenceClockInOut">
                 <div class="pillar-top">
                   <div class="pillar-icon-box">
                     <span class="material-symbols-outlined">
@@ -243,11 +244,11 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
                     </span>
                   </div>
                   <span class="pillar-status" [class.acquired]="biometricStatus.verified">
-                    {{ biometricStatus.verified ? 'Verified' : (attendancePolicy.requireBiometricClockIn ? (biometricStatus.isAvailable ? 'Required' : 'Unavailable') : 'Optional') }}
+                    {{ biometricStatus.verified ? 'Verified' : (biometricStatus.isAvailable ? 'Required' : 'Unavailable') }}
                   </span>
                 </div>
                 <div class="pillar-content">
-                  <span class="pillar-name">2. Device Biometrics</span>
+                  <span class="pillar-name">Device Biometrics</span>
                   <p class="pillar-telemetry">{{ biometricStatus.label }}</p>
                   <button
                     type="button"
@@ -260,8 +261,8 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
                 </div>
               </div>
 
-              <!-- Pillar 3: Live Facecam Audit Snapshot -->
-              <div class="pillar-card span-full" [class.pillar-success]="!!capturedPhotoDataUrl">
+              <!-- Live Facecam Audit Snapshot (shown only when Camera Selfie is enabled) -->
+              <div class="pillar-card span-full" *ngIf="attendancePolicy.requireFacialSnapshotClockIn" [class.pillar-success]="!!capturedPhotoDataUrl">
                 <div class="pillar-top">
                   <div class="pillar-icon-box">
                     <span class="material-symbols-outlined">photo_camera</span>
@@ -284,13 +285,13 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
                       <span>Retake Snapshot</span>
                     </button>
                     <span class="pillar-status" [class.acquired]="!!capturedPhotoDataUrl">
-                      {{ capturedPhotoDataUrl ? 'Captured' : (attendancePolicy.requireFacialSnapshotClockIn ? 'Required' : 'Optional') }}
+                      {{ capturedPhotoDataUrl ? 'Captured' : 'Required' }}
                     </span>
                   </div>
                 </div>
 
                 <div class="pillar-content">
-                  <span class="pillar-name">3. Live Facial Audit Snapshot</span>
+                  <span class="pillar-name">Live Facial Audit Snapshot</span>
                   <p class="pillar-telemetry">
                     {{ capturedPhotoDataUrl ? 'Facial frame captured with embedded cryptographic watermark.' : 'Camera snapshot captured on clock-in to prevent proxy attendance.' }}
                   </p>
@@ -323,6 +324,74 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
           <!-- Hidden Canvas for Watermark Injection -->
           <canvas #canvasEl style="display: none;"></canvas>
 
+          <!-- Unified Duty Report, Handover & Shift Extension Panel -->
+          <div style="margin-top: 18px; padding: 16px 18px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; flex-wrap: wrap;">
+              <label for="dutyUnifiedNote" style="display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #0f172a; margin: 0;">
+                <span class="material-symbols-outlined" style="font-size: 18px; color: #0050e5;">edit_note</span>
+                <span>{{ currentShift.isClockedIn ? 'Duty Report, Handover &amp; Shift Extension Note' : 'Arrival / Handover Note (Optional)' }}</span>
+              </label>
+              <span style="font-size: 11px; font-weight: 600; color: #64748b;">
+                {{ currentShift.isClockedIn ? 'Used for Clock-Out Report or Extra Minutes Extension' : 'Attached to your shift attendance record' }}
+              </span>
+            </div>
+
+            <!-- Inline Extra Minutes Timeframe Selector (visible when On Duty & toggled) -->
+            <div *ngIf="currentShift.isClockedIn && showInlineExtendPanel" style="margin-bottom: 12px; padding: 12px 14px; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 10px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; flex-wrap: wrap;">
+                <span style="font-size: 12px; font-weight: 700; color: #1e3a8a; display: inline-flex; align-items: center; gap: 5px;">
+                  <span class="material-symbols-outlined" style="font-size: 16px;">more_time</span>
+                  Select Extra Minutes to Extend Shift (1&ndash;240 mins)
+                </span>
+                <button type="button" (click)="showInlineExtendPanel = false" style="background: none; border: none; color: #64748b; font-size: 12px; font-weight: 600; cursor: pointer;">
+                  Hide
+                </button>
+              </div>
+              <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 6px;">
+                <button
+                  type="button"
+                  *ngFor="let preset of [15, 30, 45, 60, 90, 120]"
+                  (click)="extendMinutes = preset"
+                  [style.background]="extendMinutes === preset ? '#0050e5' : '#ffffff'"
+                  [style.color]="extendMinutes === preset ? '#ffffff' : '#334155'"
+                  [style.border-color]="extendMinutes === preset ? '#0050e5' : '#cbd5e1'"
+                  style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer;"
+                >
+                  +{{ preset }}m
+                </button>
+                <div style="display: inline-flex; align-items: center; gap: 5px; margin-left: 4px;">
+                  <input
+                    type="number"
+                    min="1"
+                    max="240"
+                    [(ngModel)]="extendMinutes"
+                    placeholder="30"
+                    style="width: 72px; padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12.5px; font-weight: 700; text-align: center; background: #ffffff;"
+                  />
+                  <span style="font-size: 12px; font-weight: 600; color: #475569;">mins</span>
+                </div>
+                <button
+                  type="button"
+                  class="btn btn-primary btn-sm"
+                  style="margin-left: auto;"
+                  [disabled]="isSubmittingExtension || !extendMinutes || extendMinutes < 1 || extendMinutes > 240 || !dutyReportNote.trim()"
+                  (click)="submitExtendShift()"
+                >
+                  <span class="material-symbols-outlined" style="font-size: 16px;">check_circle</span>
+                  <span>{{ isSubmittingExtension ? 'Extending...' : ('Confirm +' + (extendMinutes || 0) + ' min') }}</span>
+                </button>
+              </div>
+            </div>
+
+            <textarea
+              id="dutyUnifiedNote"
+              rows="3"
+              [(ngModel)]="dutyReportNote"
+              style="width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13px; color: #0f172a; background: #ffffff; resize: vertical; font-family: inherit;"
+              [placeholder]="currentShift.isClockedIn ? 'Type your end-of-shift duty report, handover remarks, or reason for extending extra minutes...' : 'Optional arrival remarks or handover note...'"
+            ></textarea>
+          </div>
+
           <!-- Duty Execution Actions Bar -->
           <div class="duty-actions-bar">
             <!-- Clock In Action -->
@@ -338,14 +407,24 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
 
             <!-- On-Duty Actions -->
             <div class="on-duty-action-group" *ngIf="currentShift.isClockedIn">
-              <button
-                type="button"
-                class="btn btn-warning-action full-width"
-                [disabled]="isActionLoading"
-                (click)="submitCheckCall()">
-                <span class="material-symbols-outlined">health_and_safety</span>
-                <span>Lone Worker Welfare Check-In</span>
-              </button>
+              <div class="on-duty-secondary-row">
+                <button
+                  type="button"
+                  class="btn btn-warning-action full-width"
+                  [disabled]="isActionLoading"
+                  (click)="submitCheckCall()">
+                  <span class="material-symbols-outlined">health_and_safety</span>
+                  <span>Lone Worker Welfare Check-In</span>
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-extend-action full-width"
+                  [disabled]="isActionLoading"
+                  (click)="toggleInlineExtendPanel()">
+                  <span class="material-symbols-outlined">more_time</span>
+                  <span>{{ showInlineExtendPanel ? 'Hide Extra Minutes' : 'Extend Shift (Extra Minutes)' }}</span>
+                </button>
+              </div>
               <button
                 type="button"
                 class="btn btn-danger btn-lg full-width mt-3"
@@ -364,6 +443,71 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
               <strong>Workstation Access Unlocked</strong>
               <p>You are actively authorized to authenticate into <strong>{{ currentShift.requiredWorkspaceStationName }}</strong>.</p>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Extend Shift (Extra Minutes) Modal -->
+      <div class="extend-modal-backdrop" *ngIf="showExtendModal" (click)="closeExtendShiftModal()">
+        <div class="extend-modal-card" (click)="$event.stopPropagation()">
+          <div class="extend-modal-header">
+            <div class="extend-title-wrap">
+              <div class="extend-icon-box">
+                <span class="material-symbols-outlined">more_time</span>
+              </div>
+              <div>
+                <h3>Extend Shift — Extra Minutes</h3>
+                <p>Original shift hours remain unchanged. Extra minutes require administrator &amp; client confirmation.</p>
+              </div>
+            </div>
+            <button type="button" class="extend-close-btn" (click)="closeExtendShiftModal()">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <div class="extend-modal-body">
+            <div class="extend-field">
+              <label>How many extra minutes do you need to stay? (1 – 240 min)</label>
+              <div class="extend-preset-row">
+                <button type="button" class="preset-chip" [class.active]="extendMinutes === 15" (click)="extendMinutes = 15">+15 min</button>
+                <button type="button" class="preset-chip" [class.active]="extendMinutes === 30" (click)="extendMinutes = 30">+30 min</button>
+                <button type="button" class="preset-chip" [class.active]="extendMinutes === 60" (click)="extendMinutes = 60">+60 min</button>
+                <button type="button" class="preset-chip" [class.active]="extendMinutes === 120" (click)="extendMinutes = 120">+120 min</button>
+              </div>
+              <div class="extend-minutes-input-wrap">
+                <input
+                  type="number"
+                  min="1"
+                  max="240"
+                  [(ngModel)]="extendMinutes"
+                  placeholder="e.g. 45"
+                />
+                <span>minutes</span>
+              </div>
+            </div>
+
+            <div class="extend-field">
+              <label>Reason &amp; Client Contact Note <span style="color:#dc2626;">*</span></label>
+              <textarea
+                rows="3"
+                [(ngModel)]="extendNote"
+                placeholder="e.g. Client supervisor requested I stay 60 mins extra while awaiting late relief officer..."
+              ></textarea>
+              <small>Your administrator will use this note to confirm your extra time with the client.</small>
+            </div>
+          </div>
+
+          <div class="extend-modal-footer">
+            <button type="button" class="btn btn-outline btn-sm" (click)="closeExtendShiftModal()">Cancel</button>
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              [disabled]="isSubmittingExtension || !extendMinutes || extendMinutes < 1 || !extendNote.trim()"
+              (click)="submitExtendShift()">
+              <span class="material-symbols-outlined" *ngIf="!isSubmittingExtension">more_time</span>
+              <span class="material-symbols-outlined spin" *ngIf="isSubmittingExtension">sync</span>
+              <span>{{ isSubmittingExtension ? 'Submitting...' : 'Confirm +' + (extendMinutes || 0) + ' min Extension' }}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1158,6 +1302,182 @@ import { MasterHelpService } from '../../../core/services/master-help.service';
       animation: spin 0.8s linear infinite;
     }
 
+    .on-duty-secondary-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .btn-extend-action {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 16px;
+      border-radius: 10px;
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+    }
+    .btn-extend-action:hover:not(:disabled) {
+      background: #dbeafe;
+    }
+    .extend-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(3px);
+      z-index: 1060;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .extend-modal-card {
+      width: 100%;
+      max-width: 480px;
+      background: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+      border: 1px solid #e2e8f0;
+    }
+    .extend-modal-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 20px;
+      background: #f8fafc;
+      border-bottom: 1px solid #e2e8f0;
+    }
+    .extend-title-wrap {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .extend-icon-box {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: #eff6ff;
+      color: #0050e5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .extend-title-wrap h3 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .extend-title-wrap p {
+      margin: 3px 0 0 0;
+      font-size: 12px;
+      color: #64748b;
+    }
+    .extend-close-btn {
+      background: transparent;
+      border: none;
+      color: #64748b;
+      cursor: pointer;
+    }
+    .extend-modal-body {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .extend-field label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #334155;
+      margin-bottom: 8px;
+    }
+    .extend-preset-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .preset-chip {
+      padding: 8px 6px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .preset-chip.active {
+      background: #0050e5;
+      color: #ffffff;
+      border-color: #0050e5;
+    }
+    .extend-minutes-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .extend-minutes-input-wrap input {
+      width: 110px;
+      padding: 8px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .extend-minutes-input-wrap span {
+      font-size: 13px;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .extend-field textarea {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 13px;
+      resize: vertical;
+    }
+    .extend-field small {
+      display: block;
+      margin-top: 4px;
+      font-size: 11.5px;
+      color: #64748b;
+    }
+    .extend-modal-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      padding: 14px 20px;
+      background: #f8fafc;
+      border-top: 1px solid #e2e8f0;
+    }
+    @media (max-width: 640px) {
+      .on-duty-secondary-row {
+        grid-template-columns: 1fr;
+      }
+      .extend-preset-row {
+        grid-template-columns: repeat(2, 1fr);
+      }
+      .extend-modal-footer {
+        flex-direction: column-reverse;
+      }
+      .extend-modal-footer .btn {
+        width: 100%;
+        justify-content: center;
+      }
+    }
+
     /* Responsive */
     @media (max-width: 768px) {
       .bcp-page-container {
@@ -1297,6 +1617,14 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
   capturedPhotoDataUrl: string | null = null;
   pendingAutoClockInAfterPhoto = false;
   private mediaStream: MediaStream | null = null;
+
+  // Unified Duty Report, Handover & Shift Extension State
+  dutyReportNote = '';
+  showInlineExtendPanel = false;
+  showExtendModal = false;
+  extendMinutes = 30;
+  extendNote = '';
+  isSubmittingExtension = false;
 
   constructor(
     private readonly workforceService: WorkforceService,
@@ -1546,8 +1874,12 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
     });
   }
 
+  /**
+   * Submits duty clock-in for the active shift after validating geofence, biometric, and camera policies.
+   * Guarded by isActionLoading to prevent duplicate concurrent submissions.
+   */
   performClockIn(): void {
-    if (!this.currentShift) return;
+    if (!this.currentShift || this.isActionLoading) return;
 
     if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
       this.acquireGps();
@@ -1591,11 +1923,13 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
       method: 'MobileGps-Biometric',
       biometricVerified: this.biometricStatus.verified,
       biometricType: this.biometricStatus.type,
-      photoUrl: this.capturedPhotoDataUrl || undefined
+      photoUrl: this.capturedPhotoDataUrl || undefined,
+      note: this.dutyReportNote?.trim() || undefined
     }).subscribe({
       next: (res: any) => {
         this.isActionLoading = false;
         if (res.isSuccess && res.data) {
+          this.dutyReportNote = '';
           this.toast.success(res.message || 'Clocked in successfully with biometric verification.');
           if (this.currentShift) {
             this.currentShift.isClockedIn = true;
@@ -1612,8 +1946,12 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
     });
   }
 
+  /**
+   * Submits duty clock-out for the active shift after verifying site geofence policy.
+   * Attaches the unified duty report/handover note if entered, and is guarded by isActionLoading.
+   */
   performClockOut(): void {
-    if (!this.currentShift) return;
+    if (!this.currentShift || this.isActionLoading) return;
 
     if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
       this.acquireGps();
@@ -1633,11 +1971,14 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
       longitude: lng,
       accuracyMeters: accuracy,
       method: 'MobileGps-Biometric',
-      photoUrl: this.capturedPhotoDataUrl || undefined
+      photoUrl: this.capturedPhotoDataUrl || undefined,
+      note: this.dutyReportNote?.trim() || undefined
     }).subscribe({
       next: (res: any) => {
         this.isActionLoading = false;
         if (res.isSuccess && res.data) {
+          this.dutyReportNote = '';
+          this.showInlineExtendPanel = false;
           this.toast.success('Clocked out successfully. Duration: ' + res.data.totalDurationHours + ' hrs.');
           if (this.currentShift) {
             this.currentShift.isClockedOut = true;
@@ -1670,6 +2011,79 @@ export class WorkforceClockComponent implements OnInit, OnDestroy {
       error: () => {
         this.isActionLoading = false;
         this.toast.error('Check-call failed.');
+      }
+    });
+  }
+
+  /**
+   * Toggles the inline Extra Minutes timeframe selector directly above the shared duty note box.
+   */
+  toggleInlineExtendPanel(): void {
+    this.showInlineExtendPanel = !this.showInlineExtendPanel;
+    if (this.showInlineExtendPanel && this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
+      this.acquireGps();
+    }
+  }
+
+  /**
+   * Opens the Extend Shift modal so an on-duty officer can request extra minutes with a mandatory note.
+   */
+  openExtendShiftModal(): void {
+    this.extendMinutes = 30;
+    this.extendNote = this.dutyReportNote?.trim() || '';
+    this.showExtendModal = true;
+    if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
+      this.acquireGps();
+    }
+  }
+
+  /**
+   * Closes the Extend Shift modal.
+   */
+  closeExtendShiftModal(): void {
+    this.showExtendModal = false;
+  }
+
+  /**
+   * Submits an on-site extra-time extension request (in minutes) to the backend using
+   * the unified duty report / extension note and optional GPS geofence verification.
+   */
+  submitExtendShift(): void {
+    if (!this.currentShift || this.isSubmittingExtension) return;
+    const noteText = (this.showInlineExtendPanel ? this.dutyReportNote : (this.extendNote || this.dutyReportNote))?.trim() || '';
+    if (!this.extendMinutes || this.extendMinutes < 1 || this.extendMinutes > 240) {
+      this.toast.error('Please enter extra time between 1 and 240 minutes.');
+      return;
+    }
+    if (!noteText) {
+      this.toast.error('Please enter a note explaining your extra minutes.');
+      return;
+    }
+    if (this.attendancePolicy.enforceGeofenceClockInOut && !this.currentPosition) {
+      this.acquireGps();
+      this.toast.error('Valid device GPS location is required to verify site geofence before extending your shift.');
+      return;
+    }
+
+    this.isSubmittingExtension = true;
+    this.workforceService.extendShift({
+      shiftId: this.currentShift.id,
+      extraMinutes: Math.floor(this.extendMinutes),
+      note: noteText,
+      latitude: this.currentPosition?.coords.latitude,
+      longitude: this.currentPosition?.coords.longitude
+    }).subscribe({
+      next: (res: any) => {
+        this.isSubmittingExtension = false;
+        this.showExtendModal = false;
+        this.showInlineExtendPanel = false;
+        this.dutyReportNote = '';
+        this.extendNote = '';
+        this.toast.success(res?.message || `Shift extended by +${this.extendMinutes} minutes (pending admin verification).`);
+      },
+      error: (err: any) => {
+        this.isSubmittingExtension = false;
+        this.toast.error(err?.error?.message || 'Failed to submit shift extension.');
       }
     });
   }

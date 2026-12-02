@@ -27,6 +27,7 @@ namespace Ozikol_BCC.Api.Authorization
     public sealed class RequireFeatureFilter : IAsyncActionFilter
     {
         private readonly string _featureCode;
+        private readonly string[] _featureCodes;
         private readonly bool _allowReadOnly;
         private readonly bool _allowMemberAccess;
         private readonly ITenantFeatureGateService? _featureGateService;
@@ -58,6 +59,10 @@ namespace Ozikol_BCC.Api.Authorization
             ILogger<RequireFeatureFilter>? logger = null)
         {
             _featureCode = (featureCode ?? string.Empty).Trim().ToLowerInvariant();
+            _featureCodes = _featureCode
+                .Split(new[] { '|', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
             _allowReadOnly = allowReadOnly;
             _allowMemberAccess = allowMemberAccess;
             _dbContext = dbContext;
@@ -81,10 +86,19 @@ namespace Ozikol_BCC.Api.Authorization
                 tenantKey = httpContext.Request.Headers["X-Tenant-Key"].ToString();
             }
 
-            // 1. Gate 1: Organization-level Modular Capability Subscription
-            if (!string.IsNullOrWhiteSpace(tenantKey) && _featureGateService != null && !string.IsNullOrWhiteSpace(_featureCode))
+            // 1. Gate 1: Organization-level Modular Capability Subscription (supports pipe/comma OR-logic across related features)
+            if (!string.IsNullOrWhiteSpace(tenantKey) && _featureGateService != null && _featureCodes.Length > 0)
             {
-                var isSubscribed = await _featureGateService.IsFeatureActiveAsync(tenantKey, _featureCode, httpContext.RequestAborted);
+                bool isSubscribed = false;
+                foreach (var code in _featureCodes)
+                {
+                    if (await _featureGateService.IsFeatureActiveAsync(tenantKey, code, httpContext.RequestAborted))
+                    {
+                        isSubscribed = true;
+                        break;
+                    }
+                }
+
                 if (!isSubscribed)
                 {
                     _logger.LogWarning("❌ [FeatureGate] Tenant '{TenantKey}' has no active subscription for feature '{FeatureCode}'.", tenantKey, _featureCode);
@@ -157,13 +171,15 @@ namespace Ozikol_BCC.Api.Authorization
                 return;
             }
 
-            // Check BcpUserFeatureRoles assignment for this user on this specific feature
+            // Check BcpUserFeatureRoles assignment for this user on any permitted feature code
             var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
             bool isStaffAuthorized = false;
+            var targetKeys = _featureCodes
+                .Select(c => c.Replace("-", "").Replace("_", ""))
+                .ToArray();
 
             if (!string.IsNullOrEmpty(userId))
             {
-                var targetKey = _featureCode.Replace("-", "").Replace("_", "");
                 var assignedRoles = await _dbContext.BcpUserFeatureRoles
                     .AsNoTracking()
                     .Where(f => f.ProfileId == userId && f.IsActive && f.FeatureAreaKey != null)
@@ -172,7 +188,7 @@ namespace Ozikol_BCC.Api.Authorization
                 foreach (var ar in assignedRoles)
                 {
                     var cleanAssigned = (ar.FeatureAreaKey ?? "").ToLowerInvariant().Replace("-", "").Replace("_", "");
-                    if (cleanAssigned == targetKey || cleanAssigned.Contains(targetKey) || targetKey.Contains(cleanAssigned))
+                    if (targetKeys.Any(targetKey => cleanAssigned == targetKey || cleanAssigned.Contains(targetKey) || targetKey.Contains(cleanAssigned)))
                     {
                         if (isMutation)
                         {
@@ -194,25 +210,24 @@ namespace Ozikol_BCC.Api.Authorization
             // Direct role claim check: Recognize feature-specific role claims from Identity/JWT
             if (!isStaffAuthorized)
             {
-                var targetKey = _featureCode.Replace("-", "").Replace("_", "");
                 foreach (var claim in roleClaims)
                 {
-                    if (claim.StartsWith("featureedit") && claim.Contains(targetKey))
+                    if (claim.StartsWith("featureedit") && targetKeys.Any(k => claim.Contains(k)))
                     {
                         isStaffAuthorized = true;
                         break;
                     }
-                    if (!isMutation && claim.StartsWith("readonly") && claim.Contains(targetKey))
+                    if (!isMutation && claim.StartsWith("readonly") && targetKeys.Any(k => claim.Contains(k)))
                     {
                         isStaffAuthorized = true;
                         break;
                     }
 
-                    if (claim.Contains(targetKey) ||
-                        (_featureCode == "bcp-staff-rota" && (claim.Contains("rota") || claim.Contains("shift") || claim.Contains("workforce"))) ||
-                        (_featureCode == "bcp-attendance-tracking" && (claim.Contains("attendance") || claim.Contains("checkin"))) ||
-                        (_featureCode == "bcp-mass-communication" && (claim.Contains("marketing") || claim.Contains("broadcast"))) ||
-                        (_featureCode == "bcp-social-media" && (claim.Contains("social") || claim.Contains("marketer"))))
+                    if (targetKeys.Any(k => claim.Contains(k)) ||
+                        (_featureCodes.Contains("bcp-staff-rota") && (claim.Contains("rota") || claim.Contains("shift") || claim.Contains("workforce"))) ||
+                        (_featureCodes.Contains("bcp-attendance-tracking") && (claim.Contains("attendance") || claim.Contains("checkin"))) ||
+                        (_featureCodes.Contains("bcp-mass-communication") && (claim.Contains("marketing") || claim.Contains("broadcast"))) ||
+                        (_featureCodes.Contains("bcp-social-media") && (claim.Contains("social") || claim.Contains("marketer"))))
                     {
                         if (isMutation)
                         {

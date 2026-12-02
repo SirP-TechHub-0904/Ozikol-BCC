@@ -458,6 +458,20 @@ export class WorkforceService {
     return this.apiService.post<any>('workforce/attendance/welfare-check', { shiftId });
   }
 
+  /**
+   * Requests an on-site extra-time extension (in minutes) on the current officer's shift assignment.
+   */
+  extendShift(payload: { shiftId: string; extraMinutes: number; note: string; latitude?: number; longitude?: number }): Observable<any> {
+    return this.apiService.post<any>('workforce/attendance/extend-shift', payload);
+  }
+
+  /**
+   * Approves (with optional minute adjustment) or declines a specific staff member's extra-time extension on a shift.
+   */
+  reviewAssignmentOvertime(shiftId: string, assignmentId: string, payload: { approve: boolean; approvedMinutes?: number }): Observable<any> {
+    return this.apiService.post<any>(`workforce/shifts/${shiftId}/assignments/${assignmentId}/review-overtime`, payload);
+  }
+
   getLiveDutyMonitor(): Observable<any> {
     return this.apiService.get<any>('workforce/attendance/live-monitor');
   }
@@ -483,6 +497,75 @@ export class WorkforceService {
 
   approveTimesheet(attendanceId: string, payload: { adjustedBillableHours?: number; supervisorNotes?: string }): Observable<any> {
     return this.apiService.post<any>(`workforce/attendance/timesheets/${attendanceId}/approve`, payload);
+  }
+
+  /**
+   * Fetches per-staff shift history rows for Admin Shift History or Member Profile views.
+   */
+  getShiftHistory(filters?: { from?: string; to?: string; userId?: string; siteId?: string; approvalStatus?: string }): Observable<any> {
+    const params: any = {};
+    if (filters?.from) params.from = filters.from;
+    if (filters?.to) params.to = filters.to;
+    if (filters?.userId) params.userId = filters.userId;
+    if (filters?.siteId) params.siteId = filters.siteId;
+    if (filters?.approvalStatus && filters.approvalStatus !== 'All') params.approvalStatus = filters.approvalStatus;
+    return this.apiService.get<any>('workforce/attendance/shift-history', params).pipe(
+      map((res: any) => {
+        if (res?.data && Array.isArray(res.data)) {
+          res.data = res.data.map((r: any) => this.normalizeShiftHistoryDates(r));
+        }
+        return res;
+      })
+    );
+  }
+
+  /**
+   * Fetches the authenticated staff member's own shift history and timesheet records.
+   */
+  getMyShiftHistory(filters?: { from?: string; to?: string; approvalStatus?: string }): Observable<any> {
+    const params: any = {};
+    if (filters?.from) params.from = filters.from;
+    if (filters?.to) params.to = filters.to;
+    if (filters?.approvalStatus && filters.approvalStatus !== 'All') params.approvalStatus = filters.approvalStatus;
+    return this.apiService.get<any>('workforce/attendance/my-shift-history', params).pipe(
+      map((res: any) => {
+        if (res?.data && Array.isArray(res.data)) {
+          res.data = res.data.map((r: any) => this.normalizeShiftHistoryDates(r));
+        }
+        return res;
+      })
+    );
+  }
+
+  /**
+   * Approves, denies, or overrides approved hours on any worked shift record.
+   */
+  approveOrAdjustShift(payload: {
+    shiftId: string;
+    userId?: string;
+    decision: 'Approved' | 'Denied' | 'Pending';
+    approvedHours?: number | null;
+    supervisorNotes?: string;
+  }): Observable<any> {
+    return this.apiService.post<any>('workforce/attendance/approve-shift', payload).pipe(
+      map((res: any) => {
+        if (res?.data) {
+          res.data = this.normalizeShiftHistoryDates(res.data);
+        }
+        return res;
+      })
+    );
+  }
+
+  private normalizeShiftHistoryDates(r: any): any {
+    if (!r) return r;
+    if (r.startsAtUtc) r.startsAtUtc = this.normalizeUtcIso(r.startsAtUtc);
+    if (r.endsAtUtc) r.endsAtUtc = this.normalizeUtcIso(r.endsAtUtc);
+    if (r.clockInUtc) r.clockInUtc = this.normalizeUtcIso(r.clockInUtc);
+    if (r.clockOutUtc) r.clockOutUtc = this.normalizeUtcIso(r.clockOutUtc);
+    if (r.supervisorApprovedAtUtc) r.supervisorApprovedAtUtc = this.normalizeUtcIso(r.supervisorApprovedAtUtc);
+    if (r.reportSubmissionUtc) r.reportSubmissionUtc = this.normalizeUtcIso(r.reportSubmissionUtc);
+    return r;
   }
 
   validateStationAccess(stationId: string): Observable<any> {

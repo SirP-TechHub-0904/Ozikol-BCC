@@ -14,10 +14,12 @@ import { ToastService } from '../../../core/services/toast.service';
  * - Admin-only Close and Re-Open authority.
  * - Direct "+ New Staff Follow-Up" ticket initiation by Admin.
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-message-pool',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical Dashboard Page Header -->
@@ -47,7 +49,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">badge</span>
             <span>Staff Manager</span>
           </a>
-          <button type="button" class="btn btn-primary" (click)="openNewFollowUpModal()">
+          <button *ozCanEdit="'bcp-staff-rota'" type="button" class="btn btn-primary" (click)="openNewFollowUpModal()">
             <span class="material-symbols-outlined">add_comment</span>
             <span>+ New Staff Follow-Up</span>
           </button>

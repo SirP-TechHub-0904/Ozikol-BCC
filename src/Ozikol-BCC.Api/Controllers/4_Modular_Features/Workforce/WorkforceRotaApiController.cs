@@ -802,6 +802,114 @@ namespace Ozikol_BCC.Api.Controllers
         }
 
         /// <summary>
+        /// Approves (with optional minute adjustment after client verification) or declines a specific staff member's
+        /// extra-time / unscheduled overtime extension on a shift assignment.
+        /// </summary>
+        [HttpPost("shifts/{shiftId:guid}/assignments/{assignmentId:guid}/review-overtime")]
+        public async Task<ActionResult<ApiResponse<object>>> ReviewAssignmentOvertime(
+            Guid shiftId,
+            Guid assignmentId,
+            [FromBody] ReviewOvertimeRequest request,
+            CancellationToken ct)
+        {
+            var shift = await _db.BcpShifts
+                .Include(s => s.Assignments)
+                .Include(s => s.AttendanceRecord)
+                .FirstOrDefaultAsync(s => s.Id == shiftId && s.TenantKey == CurrentTenantKey, ct);
+
+            if (shift == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("Shift not found.", errorCode: "ERR-2004"));
+            }
+
+            var assignment = shift.Assignments.FirstOrDefault(a => a.Id == assignmentId);
+            if (assignment == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("Staff shift assignment not found.", errorCode: "ERR-2004"));
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            if (request.Approve)
+            {
+                int finalMinutes = request.ApprovedMinutes.HasValue
+                    ? Math.Clamp(request.ApprovedMinutes.Value, 1, 480)
+                    : Math.Max(1, assignment.ExtraMinutesRequested);
+
+                assignment.ExtraMinutesApproved = finalMinutes;
+                assignment.ExtraMinutesStatus = "Approved";
+                assignment.ExtraMinutesReviewedBy = CurrentUserName;
+                assignment.ExtraMinutesReviewedAtUtc = nowUtc;
+                assignment.UpdatedUtc = nowUtc;
+
+                // Reflect approved extra minutes on the attendance record if it belongs to this officer
+                if (shift.AttendanceRecord != null && shift.AttendanceRecord.UserId == assignment.UserId)
+                {
+                    var extraHours = Math.Round(finalMinutes / 60.0m, 2);
+                    shift.AttendanceRecord.OvertimeHours = extraHours;
+                    shift.AttendanceRecord.BillableHours = Math.Round(shift.PlannedDurationHours + extraHours, 2);
+                    shift.AttendanceRecord.UpdatedUtc = nowUtc;
+                }
+            }
+            else
+            {
+                assignment.ExtraMinutesApproved = 0;
+                assignment.ExtraMinutesStatus = "Declined";
+                assignment.ExtraMinutesReviewedBy = CurrentUserName;
+                assignment.ExtraMinutesReviewedAtUtc = nowUtc;
+                assignment.UpdatedUtc = nowUtc;
+            }
+
+            await _db.SaveChangesAsync(ct);
+
+            // Notify the staff member of the overtime review decision
+            if (_notificationDispatcher != null && !string.IsNullOrWhiteSpace(assignment.UserId))
+            {
+                try
+                {
+                    var decisionTitle = request.Approve
+                        ? $"Extra Time Approved (+{assignment.ExtraMinutesApproved} min)"
+                        : "Extra Time Request Declined";
+                    var decisionMsg = request.Approve
+                        ? $"Your extra time request on shift {shift.ShiftCode} has been approved for +{assignment.ExtraMinutesApproved} minutes by {CurrentUserName}."
+                        : $"Your extra time request on shift {shift.ShiftCode} was declined by {CurrentUserName}. Scheduled main shift hours remain unaffected.";
+
+                    await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
+                    {
+                        TargetType = NotificationDispatchTarget.SingleUser,
+                        TargetUserId = assignment.UserId,
+                        TenantKey = CurrentTenantKey,
+                        Title = decisionTitle,
+                        Message = decisionMsg,
+                        Category = BcpMessageCategory.General,
+                        Severity = request.Approve ? NotificationSeverity.Success : NotificationSeverity.Warning,
+                        Channels = NotificationChannels.InApp | NotificationChannels.Push,
+                        Module = "Workforce",
+                        Icon = request.Approve ? "verified" : "cancel",
+                        ActionUrl = "/workforce/workspace/timesheets"
+                    }, ct);
+                }
+                catch
+                {
+                    // Non-blocking notification dispatch
+                }
+            }
+
+            var message = request.Approve
+                ? $"Approved +{assignment.ExtraMinutesApproved} extra minutes for {assignment.StaffFullName ?? "staff member"}."
+                : $"Declined extra time request for {assignment.StaffFullName ?? "staff member"}. Main scheduled hours preserved.";
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                assignmentId = assignment.Id,
+                extraMinutesRequested = assignment.ExtraMinutesRequested,
+                extraMinutesApproved = assignment.ExtraMinutesApproved,
+                extraMinutesStatus = assignment.ExtraMinutesStatus,
+                extraMinutesReviewedBy = assignment.ExtraMinutesReviewedBy,
+                extraMinutesReviewedAtUtc = assignment.ExtraMinutesReviewedAtUtc
+            }, message));
+        }
+
+        /// <summary>
         /// Retrieves duty execution history and aggregated performance metrics for a specific staff member.
         /// </summary>
         [HttpGet("members/{userId}/duty-history")]
@@ -1103,7 +1211,11 @@ namespace Ozikol_BCC.Api.Controllers
                             AssignedAtUtc = a.AssignedAtUtc,
                             IsClaimed = a.IsClaimed,
                             ClaimApproved = a.ClaimApproved,
-                            Notes = a.Notes
+                            Notes = a.Notes,
+                            ExtraMinutesRequested = a.ExtraMinutesRequested,
+                            ExtraMinutesApproved = a.ExtraMinutesApproved,
+                            ExtraMinutesStatus = a.ExtraMinutesStatus,
+                            ExtraMinutesNote = a.ExtraMinutesNote
                         }).ToList(),
                         StartsAtUtc = s.StartsAtUtc,
                         EndsAtUtc = s.EndsAtUtc,
@@ -2054,8 +2166,16 @@ namespace Ozikol_BCC.Api.Controllers
                         AssignedAtUtc = a.AssignedAtUtc,
                         IsClaimed = a.IsClaimed,
                         ClaimApproved = a.ClaimApproved,
-                        Notes = a.Notes
+                        Notes = a.Notes,
+                        ExtraMinutesRequested = a.ExtraMinutesRequested,
+                        ExtraMinutesApproved = a.ExtraMinutesApproved,
+                        ExtraMinutesStatus = a.ExtraMinutesStatus,
+                        ExtraMinutesNote = a.ExtraMinutesNote,
+                        ExtraMinutesRequestedAtUtc = a.ExtraMinutesRequestedAtUtc,
+                        ExtraMinutesReviewedBy = a.ExtraMinutesReviewedBy,
+                        ExtraMinutesReviewedAtUtc = a.ExtraMinutesReviewedAtUtc
                     }).ToList() ?? new List<ShiftAssignmentDto>(),
+                    EmergencyContactPhone = s.ClientSite?.EmergencyContactPhone,
                     StartsAtUtc = s.StartsAtUtc,
                     EndsAtUtc = s.EndsAtUtc,
                     IsOvernight = s.IsOvernight,
@@ -2085,6 +2205,8 @@ namespace Ozikol_BCC.Api.Controllers
                     FineStatus = s.FineStatus,
                     ClockInUtc = s.AttendanceRecord?.ClockInUtc,
                     ClockOutUtc = s.AttendanceRecord?.ClockOutUtc,
+                    ClockInMethod = s.AttendanceRecord?.ClockInMethod,
+                    ClockOutMethod = s.AttendanceRecord?.ClockOutMethod,
                     IsClockInGeofenceVerified = s.AttendanceRecord?.IsClockInGeofenceVerified ?? false,
                     IsClockOutGeofenceVerified = s.AttendanceRecord?.IsClockOutGeofenceVerified ?? false,
                     ClockInDistanceFromSiteMeters = s.AttendanceRecord?.ClockInDistanceFromSiteMeters,
@@ -2226,6 +2348,8 @@ namespace Ozikol_BCC.Api.Controllers
                     FineStatus = s.FineStatus,
                     ClockInUtc = s.AttendanceRecord?.ClockInUtc,
                     ClockOutUtc = s.AttendanceRecord?.ClockOutUtc,
+                    ClockInMethod = s.AttendanceRecord?.ClockInMethod,
+                    ClockOutMethod = s.AttendanceRecord?.ClockOutMethod,
                     IsClockInGeofenceVerified = s.AttendanceRecord?.IsClockInGeofenceVerified ?? false,
                     IsClockOutGeofenceVerified = s.AttendanceRecord?.IsClockOutGeofenceVerified ?? false,
                     ClockInDistanceFromSiteMeters = s.AttendanceRecord?.ClockInDistanceFromSiteMeters,
@@ -5901,7 +6025,66 @@ namespace Ozikol_BCC.Api.Controllers
                 }).ToList()
             };
 
+            var isReadOnlyCaller = IsWorkforceReadOnlyCaller();
+
+            // Redact sensitive tax & banking remittance PII for Read-Only user groups
+            if (isReadOnlyCaller)
+            {
+                dto.BankName = null;
+                dto.AccountHolderName = null;
+                dto.SortCode = null;
+                dto.AccountNumber = null;
+                dto.NationalInsuranceNumber = null;
+            }
+
             return Ok(ApiResponse<StaffMemberDetailDto>.SuccessResponse(dto, "Staff member profile retrieved successfully."));
+        }
+
+        /// <summary>
+        /// Determines whether the current authenticated caller only holds Read-Only authority
+        /// for Workforce staff profiles (no Global Admin, Global Editor, or Workforce Edit scope).
+        /// </summary>
+        /// <returns><c>true</c> if the caller is restricted to Read-Only access; otherwise <c>false</c>.</returns>
+        private bool IsWorkforceReadOnlyCaller()
+        {
+            var roles = User.Claims
+                .Where(c => c.Type == System.Security.Claims.ClaimTypes.Role || string.Equals(c.Type, "role", StringComparison.OrdinalIgnoreCase))
+                .Select(c => (c.Value ?? string.Empty).Trim())
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .ToList();
+
+            if (roles.Count == 0) return false;
+
+            var normalized = roles
+                .Select(r => r.ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", ""))
+                .ToList();
+
+            // Global Admin / Global Editor / UserManager roles always have full edit authority
+            var fullEditRoles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "superadmin", "admin", "administrator", "tenantadmin", "organizationadmin",
+                "systemadmin", "globaladmin", "editor", "globaleditor", "featureeditor", "featureedit"
+            };
+            if (normalized.Any(r => fullEditRoles.Contains(r))) return false;
+
+            // Check for explicit scoped Workforce edit grant (e.g. "bcp-staff-rota:Edit" or "Workforce:Edit")
+            foreach (var r in roles)
+            {
+                var parts = r.Split(':');
+                if (parts.Length >= 2)
+                {
+                    var scope = parts[0].ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "");
+                    var level = parts[1].ToLowerInvariant().Replace(" ", "").Replace("-", "").Replace("_", "");
+                    bool isWorkforceScope = scope.Contains("workforce") || scope.Contains("staffrota") || scope.Contains("bcpstaffrota") || scope.Contains("shift");
+                    if (isWorkforceScope && (level == "edit" || level == "write" || level == "admin" || level == "manage" || level == "full"))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            // Otherwise, if any role is ReadOnly or ends with :readonly/:read/:view, enforce read-only protection
+            return normalized.Any(r => r == "readonly" || r.EndsWith(":readonly") || r.EndsWith(":read") || r.EndsWith(":view"));
         }
 
         /// <summary>
@@ -5914,6 +6097,11 @@ namespace Ozikol_BCC.Api.Controllers
             [FromBody] UpdateStaffMemberDetailRequest request,
             CancellationToken ct)
         {
+            // Enforce Read-Only restriction server-side so Read-Only user groups cannot mutate profiles
+            if (IsWorkforceReadOnlyCaller())
+            {
+                return StatusCode(403, ApiResponse<bool>.FailureResponse("Read-only access: you do not have permission to save or modify staff profile details."));
+            }
             var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
             var profile = await _db.BcpShiftStaffProfiles.FirstOrDefaultAsync(p => p.TenantKey == CurrentTenantKey && p.UserId == userId, ct);
 
@@ -6546,6 +6734,8 @@ namespace Ozikol_BCC.Api.Controllers
             get => _clockOutUtc.HasValue ? (_clockOutUtc.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(_clockOutUtc.Value, DateTimeKind.Utc) : _clockOutUtc.Value.ToUniversalTime()) : null;
             set => _clockOutUtc = value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Utc) : value.Value.ToUniversalTime()) : null;
         }
+        public string? ClockInMethod { get; set; }
+        public string? ClockOutMethod { get; set; }
         public bool IsClockInGeofenceVerified { get; set; }
         public bool IsClockOutGeofenceVerified { get; set; }
         public double? ClockInDistanceFromSiteMeters { get; set; }
@@ -6610,6 +6800,22 @@ namespace Ozikol_BCC.Api.Controllers
         public bool IsClaimed { get; set; }
         public bool ClaimApproved { get; set; }
         public string? Notes { get; set; }
+        public int ExtraMinutesRequested { get; set; }
+        public int? ExtraMinutesApproved { get; set; }
+        public string? ExtraMinutesStatus { get; set; }
+        public string? ExtraMinutesNote { get; set; }
+        public DateTime? ExtraMinutesRequestedAtUtc { get; set; }
+        public string? ExtraMinutesReviewedBy { get; set; }
+        public DateTime? ExtraMinutesReviewedAtUtc { get; set; }
+    }
+
+    /// <summary>
+    /// Request payload for an administrator approving or declining a staff member's extra time extension.
+    /// </summary>
+    public class ReviewOvertimeRequest
+    {
+        public bool Approve { get; set; }
+        public int? ApprovedMinutes { get; set; }
     }
 
     public class CreateShiftRequest

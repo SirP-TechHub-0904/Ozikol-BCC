@@ -5,6 +5,8 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { WorkforceService } from '../../../core/services/workforce.service';
 import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { ShiftHistoryBoardComponent } from '../../../shared/components/shift-history-board/shift-history-board.component';
+import { canEditFeatureScope, isReadOnlyUser } from '../../../core/utils/user-role.utils';
 
 interface StaffMemberDetail {
   userId: string;
@@ -60,7 +62,7 @@ interface StaffMemberDetail {
 @Component({
   selector: 'app-workforce-member-profile',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, ShiftHistoryBoardComponent],
   template: `
     <div class="profile-page">
       <!-- 1. Canonical Dashboard Page Header -->
@@ -88,7 +90,7 @@ interface StaffMemberDetail {
             <span class="material-symbols-outlined">arrow_back</span>
             <span>Back to Staff Manager</span>
           </a>
-          <button type="button" class="btn btn-primary" *ngIf="member" (click)="saveMemberDetail()" [disabled]="isSaving">
+          <button type="button" class="btn btn-primary" *ngIf="member && canEditProfile" (click)="saveMemberDetail()" [disabled]="isSaving">
             <span class="material-symbols-outlined" *ngIf="!isSaving">save</span>
             <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
             <span>{{ isSaving ? 'Saving...' : 'Save Changes' }}</span>
@@ -234,11 +236,11 @@ interface StaffMemberDetail {
                 <div class="form-row-dual">
                   <div class="form-group">
                     <label class="form-label">First Name</label>
-                    <input type="text" class="form-control" [(ngModel)]="member.firstName" placeholder="e.g. First Name" />
+                    <input type="text" class="form-control" [(ngModel)]="member.firstName" [disabled]="!canEditProfile" placeholder="e.g. First Name" />
                   </div>
                   <div class="form-group">
                     <label class="form-label">Last Name</label>
-                    <input type="text" class="form-control" [(ngModel)]="member.lastName" placeholder="e.g. Last Name" />
+                    <input type="text" class="form-control" [(ngModel)]="member.lastName" [disabled]="!canEditProfile" placeholder="e.g. Last Name" />
                   </div>
                 </div>
 
@@ -249,11 +251,11 @@ interface StaffMemberDetail {
                   </div>
                   <div class="form-group">
                     <label class="form-label">Phone Number</label>
-                    <input type="tel" class="form-control" [(ngModel)]="member.phoneNumber" placeholder="e.g. +0 (000) 000-0000" />
+                    <input type="tel" class="form-control" [(ngModel)]="member.phoneNumber" [disabled]="!canEditProfile" placeholder="e.g. +0 (000) 000-0000" />
                   </div>
                 </div>
 
-                <div class="form-group">
+                <div class="form-group" *ngIf="canEditProfile">
                   <label class="form-label">National Insurance / Tax ID</label>
                   <input type="text" class="form-control" [(ngModel)]="member.nationalInsuranceNumber" placeholder="e.g. QQ 12 34 56 A" />
                 </div>
@@ -269,24 +271,24 @@ interface StaffMemberDetail {
               <div class="card-body">
                 <div class="form-group">
                   <label class="form-label">Full Name of Emergency Contact</label>
-                  <input type="text" class="form-control" [(ngModel)]="member.emergencyContactName" placeholder="e.g. First Last" />
+                  <input type="text" class="form-control" [(ngModel)]="member.emergencyContactName" [disabled]="!canEditProfile" placeholder="e.g. First Last" />
                 </div>
 
                 <div class="form-row-dual">
                   <div class="form-group">
                     <label class="form-label">Relationship</label>
-                    <input type="text" class="form-control" [(ngModel)]="member.emergencyContactRelationship" placeholder="e.g. Spouse / Parent / Sibling" />
+                    <input type="text" class="form-control" [(ngModel)]="member.emergencyContactRelationship" [disabled]="!canEditProfile" placeholder="e.g. Spouse / Parent / Sibling" />
                   </div>
                   <div class="form-group">
                     <label class="form-label">24/7 Emergency Phone Number</label>
-                    <input type="tel" class="form-control" [(ngModel)]="member.emergencyContactPhone" placeholder="e.g. +0 (000) 000-0000" />
+                    <input type="tel" class="form-control" [(ngModel)]="member.emergencyContactPhone" [disabled]="!canEditProfile" placeholder="e.g. +0 (000) 000-0000" />
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- Payroll & Remittance Banking -->
-            <div class="profile-card full-width">
+            <!-- Payroll & Remittance Banking (Hidden for Read-Only User Groups) -->
+            <div class="profile-card full-width" *ngIf="canEditProfile">
               <div class="card-header">
                 <span class="material-symbols-outlined text-blue">account_balance</span>
                 <h3>Direct Payroll &amp; Banking Remittance</h3>
@@ -314,7 +316,7 @@ interface StaffMemberDetail {
             </div>
           </div>
 
-          <div class="save-bar">
+          <div class="save-bar" *ngIf="canEditProfile">
             <button type="button" class="btn btn-primary" (click)="saveMemberDetail()" [disabled]="isSaving">
               <span class="material-symbols-outlined" *ngIf="!isSaving">save</span>
               <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
@@ -495,7 +497,7 @@ interface StaffMemberDetail {
             </div>
           </div>
 
-          <div class="save-bar">
+          <div class="save-bar" *ngIf="canEditProfile">
             <button type="button" class="btn btn-primary" (click)="saveMemberDetail()" [disabled]="isSaving">
               <span class="material-symbols-outlined" *ngIf="!isSaving">save</span>
               <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
@@ -517,7 +519,7 @@ interface StaffMemberDetail {
                   <p class="card-sub">Right to work documents, statutory licenses, and training certificates.</p>
                 </div>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" (click)="openUploadModal()">
+              <button type="button" class="btn btn-primary btn-sm" *ngIf="canEditProfile" (click)="openUploadModal()">
                 <span class="material-symbols-outlined">upload_file</span> + Upload Document
               </button>
             </div>
@@ -681,7 +683,7 @@ interface StaffMemberDetail {
             </div>
           </div>
 
-          <div class="save-bar" *ngIf="registrationFields.length > 0">
+          <div class="save-bar" *ngIf="registrationFields.length > 0 && canEditProfile">
             <button type="button" class="btn btn-primary" (click)="saveMemberDetail()" [disabled]="isSaving">
               <span class="material-symbols-outlined" *ngIf="!isSaving">save</span>
               <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
@@ -693,225 +695,17 @@ interface StaffMemberDetail {
         <!-- ========================================================================= -->
         <!-- TAB 5: SHIFT HISTORY & TIMESHEETS -->
         <!-- ========================================================================= -->
-        <!-- TAB 5: Shift History & Timesheets with Summary & List/Card Toggle -->
+        <!-- TAB 5: Shift History & Timesheets with Date Range, Approvals, Exports & Pagination -->
         <div class="tab-pane" *ngIf="activeTab === 'shifts'">
-          <!-- 1. Total Summary KPI Metrics Bar -->
-          <div class="staff-kpi-summary-grid">
-            <div class="staff-kpi-card blue">
-              <div class="kpi-icon-box">
-                <span class="material-symbols-outlined">calendar_month</span>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-value">{{ staffDutyHistory?.totalShiftsCount || member.totalShiftsCompleted || 0 }}</span>
-                <span class="kpi-label">Total Assigned Shifts</span>
-              </div>
-              <div class="kpi-sub">{{ staffDutyHistory?.completedShiftsCount || member.totalShiftsCompleted || 0 }} completed</div>
-            </div>
-
-            <div class="staff-kpi-card emerald">
-              <div class="kpi-icon-box">
-                <span class="material-symbols-outlined">schedule</span>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-value">{{ (staffDutyHistory?.totalHoursWorked || (member.totalShiftsCompleted * 8)) | number:'1.1-1' }}h</span>
-                <span class="kpi-label">Total Logged Duty Hours</span>
-              </div>
-              <div class="kpi-sub">Across all operating venues</div>
-            </div>
-
-            <div class="staff-kpi-card purple">
-              <div class="kpi-icon-box">
-                <span class="material-symbols-outlined">verified</span>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-value">{{ (((staffDutyHistory?.totalCompletedShifts ?? member.totalShiftsCompleted) > 0) && (staffDutyHistory?.punctualityScorePercent ?? member.punctualityScorePercent) != null) ? (((staffDutyHistory?.punctualityScorePercent ?? member.punctualityScorePercent) | number:'1.0-0') + '%') : '—' }}</span>
-                <span class="kpi-label">Punctuality Score</span>
-              </div>
-              <div class="kpi-sub">Geofence and on-time adherence</div>
-            </div>
-
-            <div class="staff-kpi-card amber">
-              <div class="kpi-icon-box">
-                <span class="material-symbols-outlined">gavel</span>
-              </div>
-              <div class="kpi-info">
-                <span class="kpi-value">{{ member.currencySymbol || '' }}{{ (staffDutyHistory?.totalFinesAmount || 0) | number:'1.0-0' }}</span>
-                <span class="kpi-label">Attached Disciplinary Fines</span>
-              </div>
-              <div class="kpi-sub">{{ staffDutyHistory?.totalFinesCount || 0 }} penalty deductions recorded</div>
-            </div>
-          </div>
-
-          <!-- 2. Content Card with List & Card View Switcher -->
-          <div class="content-card">
-            <div class="card-header-bar">
-              <div class="header-bar-left">
-                <span class="material-symbols-outlined text-blue">history</span>
-                <div>
-                  <h3 class="card-heading">Work History &amp; Duty Reports</h3>
-                  <p class="card-sub">Comprehensive record of past and current duty shifts, geofence compliance, and post reports.</p>
-                </div>
-              </div>
-              <div class="view-mode-toggle">
-                <button
-                  type="button"
-                  class="view-btn"
-                  [class.active]="shiftHistoryMode === 'table'"
-                  (click)="shiftHistoryMode = 'table'"
-                  title="List View"
-                >
-                  <span class="material-symbols-outlined">table_rows</span>
-                  <span>List</span>
-                </button>
-                <button
-                  type="button"
-                  class="view-btn"
-                  [class.active]="shiftHistoryMode === 'cards'"
-                  (click)="shiftHistoryMode = 'cards'"
-                  title="Card View"
-                >
-                  <span class="material-symbols-outlined">grid_view</span>
-                  <span>Cards</span>
-                </button>
-              </div>
-            </div>
-
-            <!-- List / Table View -->
-            <div class="table-responsive" *ngIf="shiftHistoryMode === 'table'">
-              <table class="settings-table">
-                <thead>
-                  <tr>
-                    <th style="width: 56px;">S/N</th>
-                    <th class="sortable-th" [class.active-sort]="shiftSortCol === 'siteName'" (click)="toggleShiftSort('siteName')">
-                      <span class="th-sort-wrap">WORK LOCATION / POST <span class="material-symbols-outlined sort-icon">{{ getSortIcon(shiftSortCol, shiftSortDir, 'siteName') }}</span></span>
-                    </th>
-                    <th class="sortable-th" [class.active-sort]="shiftSortCol === 'startsAtUtc'" (click)="toggleShiftSort('startsAtUtc')">
-                      <span class="th-sort-wrap">DUTY DATE &amp; TIMING <span class="material-symbols-outlined sort-icon">{{ getSortIcon(shiftSortCol, shiftSortDir, 'startsAtUtc') }}</span></span>
-                    </th>
-                    <th class="sortable-th" [class.active-sort]="shiftSortCol === 'hours'" (click)="toggleShiftSort('hours')">
-                      <span class="th-sort-wrap">HOURS <span class="material-symbols-outlined sort-icon">{{ getSortIcon(shiftSortCol, shiftSortDir, 'hours') }}</span></span>
-                    </th>
-                    <th class="sortable-th" [class.active-sort]="shiftSortCol === 'status'" (click)="toggleShiftSort('status')">
-                      <span class="th-sort-wrap">STATUS <span class="material-symbols-outlined sort-icon">{{ getSortIcon(shiftSortCol, shiftSortDir, 'status') }}</span></span>
-                    </th>
-                    <th class="sortable-th" [class.active-sort]="shiftSortCol === 'isClockInGeofenceVerified'" (click)="toggleShiftSort('isClockInGeofenceVerified')">
-                      <span class="th-sort-wrap">GPS GEOFENCE <span class="material-symbols-outlined sort-icon">{{ getSortIcon(shiftSortCol, shiftSortDir, 'isClockInGeofenceVerified') }}</span></span>
-                    </th>
-                    <th class="sortable-th" [class.active-sort]="shiftSortCol === 'reportSubmissionUtc'" (click)="toggleShiftSort('reportSubmissionUtc')">
-                      <span class="th-sort-wrap">DUTY REPORT <span class="material-symbols-outlined sort-icon">{{ getSortIcon(shiftSortCol, shiftSortDir, 'reportSubmissionUtc') }}</span></span>
-                    </th>
-                    <th class="sortable-th" [class.active-sort]="shiftSortCol === 'fineAmount'" (click)="toggleShiftSort('fineAmount')">
-                      <span class="th-sort-wrap">FINE <span class="material-symbols-outlined sort-icon">{{ getSortIcon(shiftSortCol, shiftSortDir, 'fineAmount') }}</span></span>
-                    </th>
-                    <th style="text-align: right;">ACTION</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let s of displayedStaffShifts; let i = index">
-                    <td>
-                      <span class="sn-badge">{{ i + 1 }}</span>
-                    </td>
-                    <td>
-                      <strong>{{ s.siteName || s.clientSiteName || 'Operating Post' }}</strong>
-                      <span class="desc-muted" *ngIf="s.postName">{{ s.postName }}</span>
-                    </td>
-                    <td>
-                      <div>{{ s.startsAtUtc || s.startUtc | date:'EEE, d MMM y' }}</div>
-                      <span class="desc-muted">{{ s.startsAtUtc || s.startUtc | date:'shortTime' }} &ndash; {{ s.endsAtUtc || s.endUtc | date:'shortTime' }}</span>
-                    </td>
-                    <td>{{ (s.actualDurationHours || s.plannedDurationHours || s.totalHours || 8) | number:'1.1-1' }} hrs</td>
-                    <td>
-                      <span class="status-pill active" *ngIf="s.status === 'Completed'">Completed</span>
-                      <span class="status-pill inprogress" *ngIf="s.status === 'InProgress'">In Progress</span>
-                      <span class="status-pill pending" *ngIf="s.status === 'Scheduled' || s.status === 'Confirmed'">Scheduled</span>
-                      <span class="status-pill disabled" *ngIf="s.status === 'Cancelled'">Cancelled</span>
-                    </td>
-                    <td>
-                      <span class="gps-chip success" *ngIf="s.isClockInGeofenceVerified">
-                        <span class="material-symbols-outlined">verified</span> Verified GPS
-                      </span>
-                      <span class="gps-chip warning" *ngIf="s.isClockedIn && !s.isClockInGeofenceVerified">
-                        <span class="material-symbols-outlined">warning</span> Out of bounds
-                      </span>
-                      <span class="text-muted" *ngIf="!s.isClockedIn">Pending</span>
-                    </td>
-                    <td>
-                      <span class="report-tag submitted" *ngIf="s.reportSubmissionUtc">Submitted</span>
-                      <span class="report-tag none" *ngIf="!s.reportSubmissionUtc">None</span>
-                    </td>
-                    <td>
-                      <span class="fine-tag attached" *ngIf="s.fineAttached">{{ member.currencySymbol || '' }}{{ (s.fineAmount || 0) | number:'1.0-0' }}</span>
-                      <span class="fine-tag none" *ngIf="!s.fineAttached">None</span>
-                    </td>
-                    <td style="text-align: right;">
-                      <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" class="btn-duty-report">
-                        <span class="material-symbols-outlined">visibility</span>
-                        <span>Duty Report</span>
-                      </a>
-                    </td>
-                  </tr>
-                  <tr *ngIf="displayedStaffShifts.length === 0">
-                    <td colspan="9" class="empty-state">
-                      No duty records found for this staff member yet.
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <!-- Card View Grid -->
-            <div class="staff-duty-cards-grid" *ngIf="shiftHistoryMode === 'cards'">
-              <div class="staff-duty-card" *ngFor="let s of displayedStaffShifts">
-                <div class="duty-card-header-row">
-                  <strong>{{ s.siteName || s.clientSiteName || 'Operating Post' }}</strong>
-                  <span class="status-pill active" *ngIf="s.status === 'Completed'">Completed</span>
-                  <span class="status-pill inprogress" *ngIf="s.status === 'InProgress'">In Progress</span>
-                  <span class="status-pill pending" *ngIf="s.status === 'Scheduled' || s.status === 'Confirmed'">Scheduled</span>
-                  <span class="status-pill disabled" *ngIf="s.status === 'Cancelled'">Cancelled</span>
-                </div>
-
-                <div class="duty-card-post-name">{{ s.postName || 'General Assignment' }}</div>
-
-                <div class="duty-card-info-box">
-                  <div class="info-row">
-                    <span class="material-symbols-outlined">event</span>
-                    <span>{{ s.startsAtUtc || s.startUtc | date:'EEE, d MMM y' }}</span>
-                  </div>
-                  <div class="info-row">
-                    <span class="material-symbols-outlined">schedule</span>
-                    <span>{{ s.startsAtUtc || s.startUtc | date:'shortTime' }} &ndash; {{ s.endsAtUtc || s.endUtc | date:'shortTime' }}</span>
-                  </div>
-                  <div class="info-row">
-                    <span class="material-symbols-outlined">timer</span>
-                    <span>{{ (s.actualDurationHours || s.plannedDurationHours || s.totalHours || 8) | number:'1.1-1' }} hours logged</span>
-                  </div>
-                </div>
-
-                <div class="duty-card-badges-row">
-                  <span class="gps-chip success" *ngIf="s.isClockInGeofenceVerified">
-                    <span class="material-symbols-outlined">verified</span> GPS Verified
-                  </span>
-                  <span class="gps-chip warning" *ngIf="s.isClockedIn && !s.isClockInGeofenceVerified">
-                    <span class="material-symbols-outlined">warning</span> Out of bounds
-                  </span>
-                  <span class="fine-tag attached" *ngIf="s.fineAttached">
-                    <span class="material-symbols-outlined">gavel</span> {{ member.currencySymbol || '' }}{{ (s.fineAmount || 0) | number:'1.0-0' }} Fine
-                  </span>
-                </div>
-
-                <div class="duty-card-action">
-                  <a [routerLink]="['/workforce/console/shifts', s.id, 'report']" class="btn btn-outline full-width">
-                    <span class="material-symbols-outlined">visibility</span>
-                    <span>View Duty Report</span>
-                  </a>
-                </div>
-              </div>
-
-              <div class="empty-state full-grid" *ngIf="displayedStaffShifts.length === 0">
-                No past shift records logged yet for this staff member.
-              </div>
-            </div>
-          </div>
+          <app-shift-history-board
+            mode="admin-member"
+            [fixedUserId]="userId"
+            [readOnly]="!canEditProfile"
+            [currencyOverride]="member.currencySymbol"
+            title="Work History &amp; Duty Reports"
+            subtitle="Comprehensive record of worked shifts, extra minutes, admin approvals, and payroll totals."
+            [showKpis]="true">
+          </app-shift-history-board>
         </div>
       </div>
 
@@ -2284,6 +2078,8 @@ interface StaffMemberDetail {
 })
 export class WorkforceMemberProfileComponent implements OnInit {
   userId = '';
+  /** True only when the current user has edit authority for Workforce profiles (false for Read-Only user groups). */
+  readonly canEditProfile: boolean = canEditFeatureScope('bcp-staff-rota') && !isReadOnlyUser();
   member: StaffMemberDetail | null = null;
   isLoading = true;
   isSaving = false;
@@ -2566,6 +2362,7 @@ export class WorkforceMemberProfileComponent implements OnInit {
       return;
     }
 
+    if (!this.canEditProfile) return;
     this.isSaving = true;
 
     const availMap: { [key: string]: any } = {};
@@ -2625,6 +2422,7 @@ export class WorkforceMemberProfileComponent implements OnInit {
   }
 
   openUploadModal(): void {
+    if (!this.canEditProfile) return;
     const defaultCategory = this.documentCategories.length > 0
       ? this.documentCategories[0].name
       : this.fallbackCategories[0].name;

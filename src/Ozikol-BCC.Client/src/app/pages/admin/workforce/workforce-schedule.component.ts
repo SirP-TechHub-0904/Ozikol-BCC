@@ -49,10 +49,12 @@ interface YearMonthGrid {
  * color-coded Past / Today / Upcoming shift day cells, multi-metric daily activity pills,
  * and an interactive Day Activity Inspector panel (Sections A, B, C, D).
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-schedule',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical Dashboard Page Header -->
@@ -82,7 +84,7 @@ interface YearMonthGrid {
             <span class="material-symbols-outlined">table_rows</span>
             <span>Shift Manager</span>
           </a>
-          <a routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Create New Shift or Recurring Schedule">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Create New Shift or Recurring Schedule">
             <span class="material-symbols-outlined">add</span>
             <span>Create Schedule</span>
           </a>
@@ -560,7 +562,7 @@ interface YearMonthGrid {
               </button>
             </div>
 
-            <a routerLink="/workforce/console/schedule/create" class="btn btn-primary">
+            <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary">
               <span class="material-symbols-outlined">add</span>
               <span>+ Add Shift on This Day</span>
             </a>
@@ -652,6 +654,12 @@ interface YearMonthGrid {
                       <span>{{ getAssignedCount(s) }}/{{ getRequiredCount(s) }} Personnel</span>
                     </span>
                     <span class="status-pill" [ngClass]="getStatusClass(s)">{{ getDisplayStatus(s) }}</span>
+                    <span
+                      *ngIf="getShiftExtraMinutes(s) > 0"
+                      style="display: inline-flex; align-items: center; gap: 3px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700;"
+                    >
+                      +{{ getShiftExtraMinutes(s) }}m Ext
+                    </span>
                   </div>
                 </div>
                 <div class="dsc-venue">{{ s.siteName }}</div>
@@ -659,6 +667,13 @@ interface YearMonthGrid {
                 <div class="dsc-time">
                   <span class="material-symbols-outlined">schedule</span>
                   <span>{{ s.startsAtUtc | date:'HH:mm' }} – {{ s.endsAtUtc | date:'HH:mm' }} ({{ s.plannedDurationHours || 8 }}h)</span>
+                </div>
+                <div
+                  *ngIf="getShiftExtraMinutes(s) > 0"
+                  style="display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; font-size: 11px; font-weight: 700; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; padding: 2px 7px; border-radius: 6px; width: fit-content;"
+                >
+                  <span class="material-symbols-outlined" style="font-size: 13px;">more_time</span>
+                  <span>Extended until {{ getShiftEffectiveEndDate(s) | date:'HH:mm' }} (+{{ getShiftExtraMinutes(s) }}m)</span>
                 </div>
                 <div class="dsc-staff" [class.archived-ev]="s.assignedUserName === 'Archived Staff'">
                   <span class="material-symbols-outlined">{{ getAssignedCount(s) === 0 ? 'person_search' : (s.assignedUserName === 'Archived Staff' ? 'person_off' : (getRequiredCount(s) > 1 ? 'group' : 'person')) }}</span>
@@ -2145,25 +2160,55 @@ export class WorkforceScheduleComponent implements OnInit {
     return st === 'completed' || st === 'done' || st === 'closed';
   }
 
+  /**
+   * Returns the highest requested/approved extra minutes across all staff assignments on a shift.
+   */
+  getShiftExtraMinutes(shift: any): number {
+    if (!shift) return 0;
+    const direct = Number(shift.extraMinutesApproved || shift.extraMinutesRequested || 0);
+    const assignMax = Array.isArray(shift.assignments)
+      ? shift.assignments.reduce((max: number, a: any) => {
+          const val = Number(a?.extraMinutesApproved || a?.extraMinutesRequested || 0);
+          return val > max ? val : max;
+        }, 0)
+      : 0;
+    return Math.max(direct, assignMax);
+  }
+
+  /**
+   * Returns the effective end timestamp (scheduled end + highest staff extra minutes) for a shift.
+   */
+  getShiftEffectiveEndDate(shift: any): Date | null {
+    if (!shift?.endsAtUtc) return null;
+    const extraMins = this.getShiftExtraMinutes(shift);
+    return new Date(new Date(shift.endsAtUtc).getTime() + extraMins * 60 * 1000);
+  }
+
   hasShiftEnded(shift: any): boolean {
     if (this.isShiftDone(shift)) return true;
+    // Never treat an actively clocked-in shift (where staff has not clocked out) as ended
+    if (shift?.isClockedIn && !shift?.isClockedOut) return false;
     if (shift?.endsAtUtc) {
-      const end = new Date(shift.endsAtUtc).getTime();
-      return !isNaN(end) && end < Date.now();
+      const extraMs = this.getShiftExtraMinutes(shift) * 60 * 1000;
+      const effectiveEnd = new Date(shift.endsAtUtc).getTime() + extraMs;
+      return !isNaN(effectiveEnd) && effectiveEnd < Date.now();
     }
     return false;
   }
 
   isShiftActive(shift: any): boolean {
-    // Never display a shift as "Active Now" once its scheduled end time has passed
+    if (this.isShiftDone(shift) || shift?.isClockedOut) return false;
+    // Actively clocked-in staff (including those running on extra time) are always Active Now
+    if (shift?.isClockedIn && !shift?.isClockedOut) return true;
     if (this.hasShiftEnded(shift)) return false;
     const st = (shift?.status || '').toLowerCase();
-    return (shift?.isClockedIn && !shift?.isClockedOut) || st === 'inprogress' || st === 'active';
+    return st === 'inprogress' || st === 'active';
   }
 
   isShiftCompleted(shift: any): boolean {
     if (this.isShiftDone(shift)) return true;
-    if (this.hasShiftEnded(shift) && (!!shift?.reportContent || !!shift?.reportSubmissionUtc || !!shift?.isClockedOut || !!shift?.isClockedIn || !!shift?.clockInUtc)) {
+    if (shift?.isClockedIn && !shift?.isClockedOut) return false;
+    if (this.hasShiftEnded(shift) && (!!shift?.reportContent || !!shift?.reportSubmissionUtc || !!shift?.isClockedOut || !!shift?.clockInUtc)) {
       return true;
     }
     return false;

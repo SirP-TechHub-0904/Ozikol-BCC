@@ -12,12 +12,14 @@ import { AiAssistantContextService } from '../../core/services/ai-assistant-cont
 import { FirstRunSetupModalComponent } from '../../shared/components/first-run-setup-modal/first-run-setup-modal.component';
 import { TranslationService, SupportedLanguage, LanguageOption, SUPPORTED_LANGUAGES } from '../../core/services/translation.service';
 import { TranslatePipe } from '../../core/pipes/translate.pipe';
+import { SettingsService } from '../../core/services/settings.service';
 import { MultiWorkspaceService, EnrolledWorkspaceSession } from '../../core/services/multi-workspace.service';
 import { CommitteesService } from '../../core/services/committees.service';
 import { WorkforceService } from '../../core/services/workforce.service';
 import { MasterHelpService } from '../../core/services/master-help.service';
 import { OneSignalService } from '../../core/services/onesignal.service';
 import { HelpDrawerComponent } from '../../shared/components/help-drawer/help-drawer.component';
+import { GlobalShiftEndModalComponent } from '../../shared/components/global-shift-end-modal/global-shift-end-modal.component';
 import {
   getStoredUserRoles,
   canAccessConsole,
@@ -26,6 +28,7 @@ import {
   isGlobalEditor,
   isReadOnlyUser,
   hasFeatureScope,
+  canEditFeatureScope,
   hasUserRole,
   getUserPrimaryRoleName,
   getReturnUrlForRole,
@@ -59,7 +62,7 @@ export interface SuiteInfoDetail {
 @Component({
   selector: 'app-admin-layout',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, AiAssistantComponent, FirstRunSetupModalComponent, TranslatePipe, HelpDrawerComponent],
+  imports: [CommonModule, FormsModule, RouterModule, AiAssistantComponent, FirstRunSetupModalComponent, TranslatePipe, HelpDrawerComponent, GlobalShiftEndModalComponent],
   template: `
     <!-- Sidebar / Navigation Drawer -->
     <aside id="sidebar" [class.collapsed]="sidebarCollapsed" [attr.data-bcp-sidebar]="isConsoleActive ? 'console' : 'workspace'">
@@ -296,8 +299,8 @@ export interface SuiteInfoDetail {
           <!-- Suite 2: User Management -->
           <ng-container *ngIf="canAccessSuite('user_management')">
           <div class="menu-title suite-header-row">
-            <span class="suite-header-text">{{ 'suite.user_management' | translate }}</span>
-            <button type="button" class="suite-info-trigger" (click)="openSuiteInfo('user_management', $event)" [title]="'adm.user_management_overview' | translate:'User Management Overview'">
+            <span class="suite-header-text">{{ userTermSingular.toUpperCase() }} MANAGEMENT</span>
+            <button type="button" class="suite-info-trigger" (click)="openSuiteInfo('user_management', $event)" [title]="userTermSingular + ' Management Overview'">
               <span class="material-symbols-outlined suite-info-icon">info</span>
             </button>
           </div>
@@ -305,7 +308,7 @@ export interface SuiteInfoDetail {
             <a class="nav-link" href="javascript:void(0)" [class.active]="isParentActive('/users/console') || isParentActive('/admin/users')" (click)="toggleMenu('users')">
               <div class="nav-link-content">
                 <span class="material-symbols-outlined">groups</span>
-                <span>{{ 'nav.user_directory' | translate }}</span>
+                <span>{{ userTermSingular }} Directory</span>
               </div>
               <span class="material-symbols-outlined arrow-icon">chevron_right</span>
             </a>
@@ -315,7 +318,7 @@ export interface SuiteInfoDetail {
                   <a routerLink="/users/console/dashboard" [class.active]="isCurrentRoute('/users/console/dashboard')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">analytics</span>{{ 'adm.dashboard_overview' | translate:'Dashboard Overview' }}</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/dashboard')" (click)="togglePin('User Dashboard', '/users/console/dashboard', 'analytics')" [title]="isPinned('/users/console/dashboard') ? 'Unpin Task' : 'Pin Task'">
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/dashboard')" (click)="togglePin(userTermSingular + ' Dashboard', '/users/console/dashboard', 'analytics')" [title]="isPinned('/users/console/dashboard') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/users/console/dashboard') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
@@ -323,9 +326,9 @@ export interface SuiteInfoDetail {
               <li>
                 <div class="sub-nav-wrapper">
                   <a routerLink="/users/console/list" [class.active]="isUserListActive()" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">groups</span>{{ 'nav.all_members' | translate }}</span>
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">groups</span>All {{ userTermPlural }}</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/list')" (click)="togglePin('All Members', '/users/console/list', 'groups')" [title]="isPinned('/users/console/list') ? 'Unpin Task' : 'Pin Task'">
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/list')" (click)="togglePin('All ' + userTermPlural, '/users/console/list', 'groups')" [title]="isPinned('/users/console/list') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/users/console/list') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
@@ -333,9 +336,9 @@ export interface SuiteInfoDetail {
               <li>
                 <div class="sub-nav-wrapper">
                   <a routerLink="/users/console/categories" [class.active]="isUserCategoriesActive()" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">category</span>{{ 'nav.user_categories' | translate:'User Categories' }}</span>
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">category</span>{{ userTermSingular }} Categories</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/categories')" (click)="togglePin('User Categories', '/users/console/categories', 'category')" [title]="isPinned('/users/console/categories') ? 'Unpin Task' : 'Pin Task'">
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/categories')" (click)="togglePin(userTermSingular + ' Categories', '/users/console/categories', 'category')" [title]="isPinned('/users/console/categories') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/users/console/categories') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
@@ -373,9 +376,9 @@ export interface SuiteInfoDetail {
               <li>
                 <div class="sub-nav-wrapper">
                   <a routerLink="/users/console/settings" [class.active]="isCurrentRoute('/users/console/settings')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">tune</span>{{ 'adm.user_settings' | translate:'User Settings' }}</span>
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">tune</span>{{ userTermSingular }} Settings</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/settings')" (click)="togglePin('User Settings', '/users/console/settings', 'tune')" [title]="isPinned('/users/console/settings') ? 'Unpin Task' : 'Pin Task'">
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/settings')" (click)="togglePin(userTermSingular + ' Settings', '/users/console/settings', 'tune')" [title]="isPinned('/users/console/settings') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/users/console/settings') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
@@ -416,9 +419,9 @@ export interface SuiteInfoDetail {
               <li>
                 <div class="sub-nav-wrapper">
                   <a routerLink="/identity/console/invitations" [class.active]="isCurrentRoute('/identity/console/invitations')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">mail</span>{{ 'nav.user_invitations' | translate }}</span>
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">mail</span>{{ userTermSingular }} Invitations</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/identity/console/invitations')" (click)="togglePin('User Invitations', '/identity/console/invitations', 'mail')" [title]="isPinned('/identity/console/invitations') ? 'Unpin Task' : 'Pin Task'">
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/identity/console/invitations')" (click)="togglePin(userTermSingular + ' Invitations', '/identity/console/invitations', 'mail')" [title]="isPinned('/identity/console/invitations') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/identity/console/invitations') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
@@ -664,9 +667,9 @@ export interface SuiteInfoDetail {
               <li>
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/staff" [class.active]="isCurrentRoute('/workforce/console/staff')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">badge</span>Staff Manager</span>
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">badge</span>{{ userTermSingular }} Manager</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/workforce/console/staff')" (click)="togglePin('Staff Manager', '/workforce/console/staff', 'badge')" [title]="isPinned('/workforce/console/staff') ? 'Unpin Task' : 'Pin Task'">
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/workforce/console/staff')" (click)="togglePin(userTermSingular + ' Manager', '/workforce/console/staff', 'badge')" [title]="isPinned('/workforce/console/staff') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/workforce/console/staff') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
@@ -703,14 +706,24 @@ export interface SuiteInfoDetail {
               </li>
               <li>
                 <div class="sub-nav-wrapper">
+                  <a routerLink="/workforce/console/shift-history" [class.active]="isCurrentRoute('/workforce/console/shift-history')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">history</span>Shift History</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/workforce/console/shift-history')" (click)="togglePin('Shift History', '/workforce/console/shift-history', 'history')" [title]="isPinned('/workforce/console/shift-history') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/workforce/console/shift-history') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/messages" [class.active]="isCurrentRoute('/workforce/console/messages')" class="sub-nav-item">
                     <span class="sub-nav-content">
                       <span class="material-symbols-outlined sub-icon">forum</span>
-                      Staff Message Pool
+                      {{ userTermSingular }} Message Pool
                       <span class="sub-bracket-count" *ngIf="staffMessagesCount > 0">({{ staffMessagesCount }})</span>
                     </span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/workforce/console/messages')" (click)="togglePin('Staff Message Pool', '/workforce/console/messages', 'forum')" [title]="isPinned('/workforce/console/messages') ? 'Unpin Task' : 'Pin Task'">
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/workforce/console/messages')" (click)="togglePin(userTermSingular + ' Message Pool', '/workforce/console/messages', 'forum')" [title]="isPinned('/workforce/console/messages') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/workforce/console/messages') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
@@ -1312,10 +1325,10 @@ export interface SuiteInfoDetail {
         </ng-container>
 
         <!-- ============================================== -->
-        <!-- MEMBER WORKSPACE SIDEBAR (when !isConsoleActive)-->
+        <!-- PERSONAL WORKSPACE SIDEBAR (when !isConsoleActive)-->
         <!-- ============================================== -->
         <ng-container *ngIf="!isConsoleActive">
-          <div class="menu-title">{{ 'suite.member_workspace' | translate }}</div>
+          <div class="menu-title">{{ userTermSingular }} Workspace</div>
 
           <!-- 1. Workspace Dashboard -->
           <div class="nav-item">
@@ -1836,7 +1849,7 @@ export interface SuiteInfoDetail {
           </div>
         </div>
         <div class="banner-actions" style="display: flex; align-items: center; gap: 8px; flex-shrink: 0;">
-          <a routerLink="/billing/subscriptions" class="banner-btn">{{ 'billing.review_entitlements' | translate:'Review & Pay Now' }}</a>
+          <a *ngIf="!isReadOnly" routerLink="/billing/subscriptions" class="banner-btn">{{ 'billing.review_entitlements' | translate:'Review & Pay Now' }}</a>
           <button type="button"
                   (click)="dismissExpirationBanner()"
                   title="Close notice (will remind you again in 24 hours and remains in Notifications)"
@@ -1860,59 +1873,42 @@ export interface SuiteInfoDetail {
     <!-- Central Master Page Help Drawer (Slide-Out) -->
     <app-help-drawer></app-help-drawer>
 
-    <!-- User Privileges & Access Modal -->
+    <!-- User Privileges & Access Modal (Simple: User Group Title + Accessible Features) -->
     <div class="modal-backdrop" *ngIf="showPrivilegesModal" (click)="closePrivilegesModal()">
       <div class="modal-card privileges-modal-card" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div class="modal-title-group">
             <span class="material-symbols-outlined text-blue">verified_user</span>
             <div>
-              <h3>{{ 'rbac.privileges_modal_title' | translate }}</h3>
-              <p class="modal-subtitle">{{ userFullName }} &bull; <span class="role-highlight-badge">{{ userRoleBadge }}</span></p>
+              <h3>{{ userRoleBadge }}</h3>
+              <p class="modal-subtitle">
+                {{ userFullName }}
+                <span *ngIf="privilegeAccessSummary"> &bull; <span class="role-highlight-badge">{{ privilegeAccessSummary }}</span></span>
+              </p>
             </div>
           </div>
-          <button (click)="closePrivilegesModal()" class="btn-close">&times;</button>
+          <button type="button" (click)="closePrivilegesModal()" class="btn-close">&times;</button>
         </div>
         <div class="modal-body privileges-modal-body">
           <div class="privilege-section">
             <div class="privilege-section-title">
-              <span class="material-symbols-outlined">badge</span>
-              <span>{{ 'rbac.assigned_roles' | translate }}</span>
-            </div>
-            <div class="role-chips">
-              <span class="role-chip" *ngFor="let role of userRoles">
-                {{ role }}
-              </span>
-              <span class="role-chip" *ngIf="!userRoles?.length">
-                {{ userRoleBadge }}
-              </span>
-            </div>
-          </div>
-
-          <div class="privilege-section">
-            <div class="privilege-section-title">
-              <span class="material-symbols-outlined">lock_open</span>
-              <span>{{ 'rbac.unlocked_capabilities' | translate }}</span>
-            </div>
-            <ul class="capability-list">
-              <li *ngFor="let cap of userCapabilities">
-                <span class="material-symbols-outlined check-icon-cap">check_circle</span>
-                <span>{{ cap }}</span>
-              </li>
-            </ul>
-          </div>
-
-          <div class="privilege-section">
-            <div class="privilege-section-title">
               <span class="material-symbols-outlined">grid_view</span>
-              <span>{{ 'rbac.accessible_pages' | translate }}</span>
+              <span>Accessible Features</span>
             </div>
-            <div class="suite-pills">
-              <span class="suite-pill" *ngFor="let suite of accessibleSuites">
-                <span class="material-symbols-outlined">{{ suite.icon }}</span>
-                <span>{{ suite.name }}</span>
-              </span>
+            <div class="priv-feature-list" *ngIf="privilegeFeatureList.length > 0">
+              <div class="priv-feature-row" *ngFor="let feat of privilegeFeatureList">
+                <div class="priv-feature-left">
+                  <span class="material-symbols-outlined priv-feature-icon">{{ feat.icon }}</span>
+                  <span class="priv-feature-name">{{ feat.name }}</span>
+                </div>
+                <span class="priv-access-pill" [class.readonly]="feat.access === 'Read-Only'" [class.full]="feat.access !== 'Read-Only'">
+                  {{ feat.access }}
+                </span>
+              </div>
             </div>
+            <p class="modal-subtitle" *ngIf="privilegeFeatureList.length === 0" style="margin: 8px 0 0;">
+              Personal Workspace access only.
+            </p>
           </div>
         </div>
         <div class="modal-footer privileges-footer">
@@ -1985,6 +1981,11 @@ export interface SuiteInfoDetail {
       [brandName]="brandName"
       (completed)="onFirstRunCompleted($event)">
     </app-first-run-setup-modal>
+
+    <!-- Global End-of-Shift Clock-Out & Extension Monitor (works from any route, zero-freeze outside NgZone) -->
+    <app-global-shift-end-modal
+      [enabled]="isFeatureActive('bcp-staff-rota') || isFeatureActive('bcp-attendance-tracking')">
+    </app-global-shift-end-modal>
 
     <!-- Workspace Email Service Notification Popup Modal (noreply@tenant.ozikol.cloud) -->
     <div class="modal-backdrop oz-lang-modal-backdrop" *ngIf="showEmailSetupModal && !showFirstRunModal">
@@ -3181,6 +3182,53 @@ export interface SuiteInfoDetail {
       background: #0050e5;
       color: #ffffff;
     }
+    .priv-feature-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .priv-feature-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+    }
+    .priv-feature-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .priv-feature-icon {
+      font-size: 18px;
+      color: #0050e5;
+      flex-shrink: 0;
+    }
+    .priv-feature-name {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #0f172a;
+    }
+    .priv-access-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .priv-access-pill.full {
+      background: #eff6ff;
+      color: #0050e5;
+    }
+    .priv-access-pill.readonly {
+      background: #fffbeb;
+      color: #b45309;
+    }
     .privileges-modal-body {
       max-height: 65vh;
       overflow-y: auto;
@@ -4161,9 +4209,23 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   subCategoryAlias = localStorage.getItem('alias_subcategory') || 'Sub-Categories';
   groupAlias = localStorage.getItem('alias_group') || 'Groups & Communities';
   alumniAlias = localStorage.getItem('alias_alumni') || 'Alumni';
-  userFullName = localStorage.getItem('user_name') || 'Member';
+  userFullName = localStorage.getItem('user_name') || 'User';
   userEmail = localStorage.getItem('user_email') || '';
-  userInitials = 'MB';
+  userInitials = 'US';
+
+  /**
+   * Centrally governed singular internal user terminology label (neutral fallback: "User").
+   */
+  get userTermSingular(): string {
+    return this.settingsService.userTermSingular;
+  }
+
+  /**
+   * Centrally governed plural internal user terminology label (neutral fallback: "Users").
+   */
+  get userTermPlural(): string {
+    return this.settingsService.userTermPlural;
+  }
   get isAdmin(): boolean {
     return canAccessConsole(this.userRoles);
   }
@@ -4187,14 +4249,86 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     return isSuperAdmin(this.userRoles);
   }
 
+  /** Returns true when the current user only holds Read-Only access without admin/editor privileges. */
+  get isReadOnly(): boolean {
+    return isReadOnlyUser(this.userRoles);
+  }
+
   showPrivilegesModal = false;
+  privilegeFeatureList: { name: string; icon: string; access: 'Full Access' | 'Edit' | 'Read-Only' }[] = [];
+  privilegeAccessSummary = '';
 
   openPrivilegesModal(): void {
+    this.buildPrivilegeFeatureList();
     this.showPrivilegesModal = true;
   }
 
   closePrivilegesModal(): void {
     this.showPrivilegesModal = false;
+  }
+
+  /**
+   * Builds a clean, human-readable list of features the current user's group has access to
+   * (without exposing raw internal role tokens or inactive tenant modules).
+   */
+  private buildPrivilegeFeatureList(): void {
+    const roles = this.userRoles;
+    const isAdminUser = isGlobalAdmin(roles);
+    const isEditorUser = isGlobalEditor(roles);
+    const isReadOnly = isReadOnlyUser(roles);
+
+    if (isAdminUser) {
+      this.privilegeAccessSummary = 'Full Access';
+    } else if (isEditorUser) {
+      this.privilegeAccessSummary = 'Editor Access';
+    } else if (isReadOnly) {
+      this.privilegeAccessSummary = 'Read-Only Access';
+    } else {
+      this.privilegeAccessSummary = canAccessConsole(roles) ? 'Scoped Access' : 'Workspace Access';
+    }
+
+    const resolveAccess = (scopeKey: string): 'Full Access' | 'Edit' | 'Read-Only' => {
+      if (isAdminUser) return 'Full Access';
+      return (canEditFeatureScope(scopeKey, roles) && !isReadOnly) ? 'Edit' : 'Read-Only';
+    };
+
+    const items: { name: string; icon: string; access: 'Full Access' | 'Edit' | 'Read-Only' }[] = [];
+
+    if (this.canAccessSuite('dashboard')) {
+      items.push({ name: 'Console Dashboard', icon: 'dashboard', access: resolveAccess('dashboard') });
+    }
+    if ((this.isFeatureActive('bcp-staff-rota') || this.isFeatureActive('bcp-attendance-tracking')) && this.canAccessSuite('workforceshifts')) {
+      items.push({ name: 'Workforce, Shifts & Rotas', icon: 'calendar_month', access: resolveAccess('bcp-staff-rota') });
+    }
+    if (this.canAccessSuite('usermanagement')) {
+      items.push({ name: `${this.userTermSingular} Directory & Management`, icon: 'groups', access: resolveAccess('usermanager') });
+    }
+    if (this.canAccessSuite('cms')) {
+      items.push({ name: 'Website & CMS Studio', icon: 'web', access: resolveAccess('contentmanager') });
+    }
+    if (this.canAccessSuite('broadcast')) {
+      items.push({ name: 'Broadcast & Communications', icon: 'campaign', access: resolveAccess('broadcast') });
+    }
+    if (this.canAccessSuite('identity')) {
+      items.push({ name: 'Roles, Security & Governance', icon: 'shield', access: resolveAccess('identitymanager') });
+    }
+    if (this.canAccessSuite('billing')) {
+      items.push({ name: 'Billing & Subscriptions', icon: 'credit_card', access: resolveAccess('billingmanager') });
+    }
+    if (this.canAccessSuite('settings')) {
+      items.push({ name: 'Workspace Settings', icon: 'settings', access: resolveAccess('settingsmanager') });
+    }
+    if (this.isFeatureActive('bcp-events-ticketing') && this.canAccessSuite('eventsticketing')) {
+      items.push({ name: 'Events & Ticketing', icon: 'confirmation_number', access: resolveAccess('eventsmanager') });
+    }
+    if (this.isFeatureActive('bcp-finance-accounting') && this.canAccessSuite('financebanking')) {
+      items.push({ name: 'Finance & Accounting', icon: 'account_balance', access: resolveAccess('financemanager') });
+    }
+
+    // Always include Personal Workspace at the end
+    items.push({ name: 'Personal Workspace & Account', icon: 'person', access: 'Full Access' });
+
+    this.privilegeFeatureList = items;
   }
 
   get userRoles(): string[] {
@@ -4338,7 +4472,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
         { name: 'Suite 07: Communication & AI', icon: 'campaign' },
         { name: 'Suite 08: Governance & Compliance', icon: 'folder_zip' },
         { name: 'Suite 09: Demographics & Census', icon: 'map' },
-        { name: 'Member Workspace Hub', icon: 'person' }
+        { name: `${this.userTermSingular} Workspace Hub`, icon: 'person' }
       ];
     }
     if (badge === 'Administrator') {
@@ -4348,11 +4482,11 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
         { name: 'Suite 01: People & Community', icon: 'groups' },
         { name: 'Suite 06: Operations & Logistics', icon: 'storefront' },
         { name: 'Suite 07: Communication & AI', icon: 'campaign' },
-        { name: 'Member Workspace Hub', icon: 'person' }
+        { name: `${this.userTermSingular} Workspace Hub`, icon: 'person' }
       ];
     }
     return [
-      { name: 'Member Workspace Hub', icon: 'person' },
+      { name: `${this.userTermSingular} Workspace Hub`, icon: 'person' },
       { name: 'Community Channels & Groups', icon: 'groups' },
       { name: 'Chat Messenger', icon: 'chat' },
       { name: 'Alumni Network', icon: 'school' },
@@ -4600,6 +4734,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     private workforceService: WorkforceService,
     private masterHelpService: MasterHelpService,
     private oneSignal: OneSignalService,
+    public settingsService: SettingsService,
     private cdr: ChangeDetectorRef
   ) { }
 
@@ -4759,16 +4894,12 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       this.openShiftsCount = count;
       this.cdr.markForCheck();
     });
-    this.workforceService.refreshOpenShiftsCount();
 
     // 0b. Live staff messages pool indicator for admin sidebar
     this.staffMessagesSub = this.workforceService.staffMessagesCount$.subscribe(count => {
       this.staffMessagesCount = count;
       this.cdr.markForCheck();
     });
-    if (this.isAdmin) {
-      this.workforceService.refreshStaffMessagesCount();
-    }
 
     // Schedule non-intrusive soft push prompt reminder
     this.schedulePushNotificationSoftPrompt();
@@ -4789,15 +4920,8 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       }
     });
 
-    // Also load fresh settings from backend if committees module is accessible
-    this.committeesService.getSettings().subscribe({
-      next: (res) => {
-        if (res?.isSuccess && res.data) {
-          this.committeesService.applyAliases(res.data);
-        }
-      },
-      error: () => { }
-    });
+    // Load feature-gated sidebar counters & aliases ONLY for actively subscribed modules (prevents 403 noise)
+    this.loadFeatureScopedSidebarData();
 
     // Ensure member accounts always default cleanly to workspace mode
     if (!this.isAdmin) {
@@ -5478,6 +5602,39 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       this.checkExpirationBannerDismissal();
     }
     this.translation.registerDynamicCatalogStrings(dynamicTexts);
+    this.loadFeatureScopedSidebarData();
+  }
+
+  private hasLoadedOpenShiftsCount = false;
+  private hasLoadedStaffMessagesCount = false;
+  private hasLoadedCommitteeSettings = false;
+
+  /**
+   * Loads feature-scoped sidebar counters and module aliases strictly when the tenant holds an active
+   * subscription for each modular capability, avoiding unauthorized 403 calls in API logs.
+   */
+  private loadFeatureScopedSidebarData(): void {
+    if (!this.hasLoadedOpenShiftsCount && (this.isFeatureActive('bcp-staff-rota') || this.isFeatureActive('bcp-attendance-tracking'))) {
+      this.hasLoadedOpenShiftsCount = true;
+      this.workforceService.refreshOpenShiftsCount();
+    }
+
+    if (!this.hasLoadedStaffMessagesCount && this.isAdmin && this.isFeatureActive('bcp-staff-rota')) {
+      this.hasLoadedStaffMessagesCount = true;
+      this.workforceService.refreshStaffMessagesCount();
+    }
+
+    if (!this.hasLoadedCommitteeSettings && this.isFeatureActive('bcp-committees')) {
+      this.hasLoadedCommitteeSettings = true;
+      this.committeesService.getSettings().subscribe({
+        next: (res) => {
+          if (res?.isSuccess && res.data) {
+            this.committeesService.applyAliases(res.data);
+          }
+        },
+        error: () => { }
+      });
+    }
   }
 
   /**
@@ -5644,6 +5801,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   }
 
   loadSidebarForms(): void {
+    if (!this.isAdmin) return;
     this.api.get<any>('PageFormsApi').subscribe({
       next: (res) => {
         if (res && res.isSuccess && Array.isArray(res.data) && res.data.length > 0) {
@@ -5897,18 +6055,20 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
 
     this.loadTerminologyAliases();
 
-    this.api.get<any>('UsersApi/profile').subscribe({
-      next: (res) => {
-        if (res?.data) {
-          const first = res.data.firstName || 'Admin';
-          const last = res.data.lastName || 'User';
-          this.userFullName = `${first} ${last}`.trim();
-          this.userEmail = res.data.email || 'cola@admin.com';
-          this.userInitials = `${first[0]}${last[0]}`.toUpperCase();
-        }
-      },
-      error: () => { }
-    });
+    if (this.isAdmin) {
+      this.api.get<any>('UsersApi/profile').subscribe({
+        next: (res) => {
+          if (res?.data) {
+            const first = res.data.firstName || 'Admin';
+            const last = res.data.lastName || 'User';
+            this.userFullName = `${first} ${last}`.trim();
+            this.userEmail = res.data.email || 'cola@admin.com';
+            this.userInitials = `${first[0]}${last[0]}`.toUpperCase();
+          }
+        },
+        error: () => { }
+      });
+    }
 
     this.api.get<any>('SettingsApi/ecommerce').subscribe({
       next: (res) => {
@@ -5920,32 +6080,34 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       error: () => { }
     });
 
-    this.api.get<any>('DashboardApi/metrics').subscribe({
-      next: (res) => {
-        if (res?.data?.masterTenantInfo) {
-          const info = res.data.masterTenantInfo;
-          this.customDomain = info.customDomain || '';
-          this.primaryDomain = info.primaryDomain || '';
-          this.websiteUrl = info.websiteUrl || '';
-          this.tenantKey = info.tenantKey || '';
-          if (this.customDomain) {
-            localStorage.setItem('tenant_custom_domain', this.customDomain);
-          } else {
-            localStorage.removeItem('tenant_custom_domain');
+    if (this.isAdmin) {
+      this.api.get<any>('DashboardApi/metrics').subscribe({
+        next: (res) => {
+          if (res?.data?.masterTenantInfo) {
+            const info = res.data.masterTenantInfo;
+            this.customDomain = info.customDomain || '';
+            this.primaryDomain = info.primaryDomain || '';
+            this.websiteUrl = info.websiteUrl || '';
+            this.tenantKey = info.tenantKey || '';
+            if (this.customDomain) {
+              localStorage.setItem('tenant_custom_domain', this.customDomain);
+            } else {
+              localStorage.removeItem('tenant_custom_domain');
+            }
+            if (this.primaryDomain) {
+              localStorage.setItem('tenant_primary_domain', this.primaryDomain);
+            }
+            if (this.websiteUrl) {
+              localStorage.setItem('tenant_website_url', this.websiteUrl);
+            }
+            if (this.tenantKey) {
+              localStorage.setItem('tenant_key', this.tenantKey);
+            }
           }
-          if (this.primaryDomain) {
-            localStorage.setItem('tenant_primary_domain', this.primaryDomain);
-          }
-          if (this.websiteUrl) {
-            localStorage.setItem('tenant_website_url', this.websiteUrl);
-          }
-          if (this.tenantKey) {
-            localStorage.setItem('tenant_key', this.tenantKey);
-          }
-        }
-      },
-      error: () => { }
-    });
+        },
+        error: () => { }
+      });
+    }
   }
 
   /**
@@ -5965,6 +6127,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       return;
     }
 
+    this.settingsService.loadSettings();
     this.api.get<any>('SettingsApi/aliases').subscribe({
       next: (res) => {
         if (res?.data) {
@@ -6132,9 +6295,11 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     else if (url.includes('/content/console/marketplace') || url.includes('/admin/marketplace')) { tabTitle = 'UI Marketplace'; tabIcon = 'widgets'; }
     else if (url.includes('/content/console/templates') || url.includes('/admin/templates')) { tabTitle = 'My Templates'; tabIcon = 'layers'; }
     else if (url.includes('/content/console') || url.includes('/admin/content')) { tabTitle = 'CMS Studio'; tabIcon = 'dynamic_feed'; }
-    else if (url.includes('/users/console') || url.includes('/admin/users')) { tabTitle = 'User Directory'; tabIcon = 'groups'; }
+    else if (url.includes('/workforce/console/staff')) { tabTitle = `${this.userTermSingular} Manager`; tabIcon = 'badge'; }
+    else if (url.includes('/workforce/console/messages')) { tabTitle = `${this.userTermSingular} Message Pool`; tabIcon = 'forum'; }
+    else if (url.includes('/users/console') || url.includes('/admin/users')) { tabTitle = `${this.userTermSingular} Directory`; tabIcon = 'groups'; }
     else if (url.includes('/identity/console/roles')) { tabTitle = 'Roles & Permissions'; tabIcon = 'verified_user'; }
-    else if (url.includes('/identity/console/invitations')) { tabTitle = 'Member Invitations'; tabIcon = 'mail'; }
+    else if (url.includes('/identity/console/invitations')) { tabTitle = `${this.userTermSingular} Invitations`; tabIcon = 'mail'; }
     else if (url.includes('/identity/console/policies')) { tabTitle = 'Global Policies'; tabIcon = 'password'; }
     else if (url.includes('/identity/console/account') || url.includes('/users/workspace/account')) { tabTitle = 'Manage Account'; tabIcon = 'manage_accounts'; }
     else if (url.includes('/identity/console') || url.includes('/admin/identity')) { tabTitle = 'Identity Dashboard'; tabIcon = 'space_dashboard'; }
@@ -6359,11 +6524,13 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
 
   /**
    * Checks whether the tenant's notification email service (noreply@tenant.ozikol.cloud) is configured.
-   * If not configured, displays the activation confirmation modal on the dashboard.
+   * Only runs for Global Admins (never Read-Only groups) and respects persistent per-tenant acknowledgment.
    */
   checkEmailServiceSetupStatus(): void {
-    if (!this.isAdmin) return;
+    if (!isGlobalAdmin(this.userRoles)) return;
+    const ackKey = `bcp_email_setup_modal_acknowledged_${this.tenantKey || 'default'}`;
     if (localStorage.getItem('bcp_email_setup_modal_acknowledged') === 'true' ||
+      localStorage.getItem(ackKey) === 'true' ||
       sessionStorage.getItem('bcp_email_setup_modal_dismissed') === 'true') {
       return;
     }
@@ -6373,7 +6540,10 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
         if (res?.isSuccess && res.data) {
           const tKey = res.data.tenantKey || this.tenantKey || 'workspace';
           this.emailSetupAddress = res.data.senderEmail || `noreply@${tKey}.ozikol.cloud`;
-          if (!res.data.isConfigured) {
+          if (res.data.isConfigured) {
+            localStorage.setItem('bcp_email_setup_modal_acknowledged', 'true');
+            localStorage.setItem(ackKey, 'true');
+          } else {
             this.showEmailSetupModal = true;
           }
         }
@@ -6384,10 +6554,12 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
 
   /**
    * Activates the tenant's notification email service (noreply@tenant.ozikol.cloud) when the user clicks OK.
+   * Persists acknowledgment in localStorage so the popup never reappears in future sessions.
    */
   activateTenantMailcow(): void {
     if (this.isProvisioningEmail) return;
     this.isProvisioningEmail = true;
+    const ackKey = `bcp_email_setup_modal_acknowledged_${this.tenantKey || 'default'}`;
 
     this.api.post<any>('SettingsApi/provision-mailcow', {
       customSenderEmail: this.emailSetupAddress?.trim() || undefined,
@@ -6397,24 +6569,30 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
         this.isProvisioningEmail = false;
         this.showEmailSetupModal = false;
         sessionStorage.setItem('bcp_email_setup_modal_dismissed', 'true');
+        localStorage.setItem('bcp_email_setup_modal_acknowledged', 'true');
+        localStorage.setItem(ackKey, 'true');
         this.toast.success(res?.message || 'Your email service for notifications has been activated.');
       },
       error: (err) => {
         this.isProvisioningEmail = false;
         this.showEmailSetupModal = false;
         sessionStorage.setItem('bcp_email_setup_modal_dismissed', 'true');
+        localStorage.setItem('bcp_email_setup_modal_acknowledged', 'true');
+        localStorage.setItem(ackKey, 'true');
         this.toast.error(err?.error?.message || 'Unable to activate email service for notifications.');
       }
     });
   }
 
   /**
-   * Dismisses the email setup popup for the current session.
+   * Dismisses the email setup popup permanently for this browser and tenant.
    */
   dismissEmailSetupModal(): void {
     this.showEmailSetupModal = false;
+    const ackKey = `bcp_email_setup_modal_acknowledged_${this.tenantKey || 'default'}`;
     sessionStorage.setItem('bcp_email_setup_modal_dismissed', 'true');
     localStorage.setItem('bcp_email_setup_modal_acknowledged', 'true');
+    localStorage.setItem(ackKey, 'true');
   }
 
   ngOnDestroy(): void {

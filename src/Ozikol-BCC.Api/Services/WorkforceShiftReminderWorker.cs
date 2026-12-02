@@ -156,8 +156,30 @@ namespace Ozikol_BCC.Api.Services
                 .AsNoTracking()
                 .ToListAsync(ct);
 
-            if (upcomingShifts.Count == 0) return;
+            if (upcomingShifts.Count > 0)
+            {
+                await DispatchUpcomingShiftStartRemindersAsync(db, dispatcher, upcomingShifts, now, ct);
+            }
 
+            // Always evaluate active clocked-in shifts for pre-end, shift-ended, and final grace-window alerts
+            await ProcessActiveShiftEndAlertsAsync(db, dispatcher, tenantKey, now, ct);
+        }
+
+        /// <summary>
+        /// Dispatches upcoming pre-start reminders for scheduled shifts within the lookahead window.
+        /// </summary>
+        /// <param name="db">Tenant database context.</param>
+        /// <param name="dispatcher">Central notification dispatcher.</param>
+        /// <param name="upcomingShifts">Upcoming shifts to evaluate.</param>
+        /// <param name="now">Current UTC timestamp.</param>
+        /// <param name="ct">Cancellation token.</param>
+        private async Task DispatchUpcomingShiftStartRemindersAsync(
+            DashboardDbContext db,
+            ICentralNotificationDispatcher dispatcher,
+            List<BcpShift> upcomingShifts,
+            DateTime now,
+            CancellationToken ct)
+        {
             // Collect all assigned user IDs across these shifts
             var allUserIds = upcomingShifts
                 .SelectMany(s => s.Assignments.Select(a => a.UserId))
@@ -286,6 +308,236 @@ namespace Ozikol_BCC.Api.Services
                             _logger.LogInformation(
                                 "Dispatched shift reminder to user {UserId} for shift {ShiftCode} ({SlotMinutes}m slot, channels: {Channels})",
                                 userId, shift.ShiftCode, slotMinutes, channels);
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Scans currently clocked-in shifts that are approaching or past their scheduled (or extended) close time
+        /// and dispatches de-duplicated In-App, Push, and Email alerts so staff who are on another page or offline
+        /// are prompted to Clock Out or Extend before the auto-close grace window expires.
+        /// </summary>
+        /// <param name="db">Tenant database context.</param>
+        /// <param name="dispatcher">Central notification dispatcher.</param>
+        /// <param name="tenantKey">Resolved tenant key.</param>
+        /// <param name="now">Current UTC timestamp.</param>
+        /// <param name="ct">Cancellation token.</param>
+        private async Task ProcessActiveShiftEndAlertsAsync(
+            DashboardDbContext db,
+            ICentralNotificationDispatcher dispatcher,
+            string tenantKey,
+            DateTime now,
+            CancellationToken ct)
+        {
+            // Resolve tenant grace period safely (defensive fallback to 30m if migration is pending)
+            int graceMinutes = 30;
+            try
+            {
+                var configured = await db.BcpWorkforcePolicySettings
+                    .AsNoTracking()
+                    .Where(p => p.TenantKey == tenantKey)
+                    .Select(p => p.ReportSubmissionGraceMinutes)
+                    .FirstOrDefaultAsync(ct);
+
+                if (configured > 0)
+                {
+                    graceMinutes = Math.Clamp(configured, 5, 240);
+                }
+            }
+            catch
+            {
+                // Fallback to default 30m grace window
+            }
+
+            var openStatuses = new[] { "Scheduled", "Assigned", "PartiallyFilled", "Confirmed", "InProgress" };
+            var preEndCutoff = now.AddMinutes(6);
+
+            // Fetch only active clocked-in shifts that have not yet clocked out and are within 6m of or past EndsAtUtc
+            List<BcpShift> activeShifts;
+            try
+            {
+                activeShifts = await db.BcpShifts
+                    .Include(s => s.ClientSite)
+                    .Include(s => s.AttendanceRecord)
+                    .Include(s => s.Assignments)
+                    .Where(s => openStatuses.Contains(s.Status) &&
+                                s.AttendanceRecord != null &&
+                                s.AttendanceRecord.ClockInUtc.HasValue &&
+                                !s.AttendanceRecord.ClockOutUtc.HasValue &&
+                                s.EndsAtUtc <= preEndCutoff)
+                    .AsNoTracking()
+                    .ToListAsync(ct);
+            }
+            catch
+            {
+                // Defensive fallback if per-staff extra minutes columns are pending migration
+                activeShifts = await db.BcpShifts
+                    .Include(s => s.ClientSite)
+                    .Include(s => s.AttendanceRecord)
+                    .Where(s => openStatuses.Contains(s.Status) &&
+                                s.AttendanceRecord != null &&
+                                s.AttendanceRecord.ClockInUtc.HasValue &&
+                                !s.AttendanceRecord.ClockOutUtc.HasValue &&
+                                s.EndsAtUtc <= preEndCutoff)
+                    .AsNoTracking()
+                    .ToListAsync(ct);
+            }
+
+            if (activeShifts.Count == 0) return;
+
+            var staffUserIds = activeShifts
+                .SelectMany(s =>
+                {
+                    var ids = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(s.AttendanceRecord?.UserId)) ids.Add(s.AttendanceRecord.UserId);
+                    if (s.Assignments != null)
+                    {
+                        ids.AddRange(s.Assignments.Select(a => a.UserId).Where(u => !string.IsNullOrWhiteSpace(u)));
+                    }
+                    return ids;
+                })
+                .Distinct()
+                .ToList();
+
+            if (staffUserIds.Count == 0) return;
+
+            var profiles = await db.Users
+                .IgnoreQueryFilters()
+                .AsNoTracking()
+                .Where(u => staffUserIds.Contains(u.Id))
+                .ToListAsync(ct);
+            var profileLookup = profiles.ToDictionary(u => u.Id);
+
+            foreach (var shift in activeShifts)
+            {
+                // Determine the active officer(s) on duty for this shift
+                var targetUserIds = new List<string>();
+                if (!string.IsNullOrWhiteSpace(shift.AttendanceRecord?.UserId))
+                {
+                    targetUserIds.Add(shift.AttendanceRecord.UserId);
+                }
+                else if (shift.Assignments != null)
+                {
+                    targetUserIds.AddRange(shift.Assignments.Select(a => a.UserId).Where(u => !string.IsNullOrWhiteSpace(u)).Distinct());
+                }
+
+                var siteName = shift.ClientSite?.SiteName ?? "Assigned Site";
+                var roleTitle = !string.IsNullOrWhiteSpace(shift.JobRoleTitle) ? shift.JobRoleTitle : "Duty Shift";
+                var shiftDurationMins = (shift.EndsAtUtc - shift.StartsAtUtc).TotalMinutes;
+
+                foreach (var userId in targetUserIds.Distinct())
+                {
+                    // Account for any non-declined per-staff extra time extension so extended shifts alert at the NEW close time
+                    var assignment = shift.Assignments?.FirstOrDefault(a => a.UserId == userId);
+                    int extraMins = assignment != null &&
+                                    assignment.ExtraMinutesRequested > 0 &&
+                                    !string.Equals(assignment.ExtraMinutesStatus, "Declined", StringComparison.OrdinalIgnoreCase)
+                        ? assignment.ExtraMinutesRequested
+                        : 0;
+
+                    var effectiveEndUtc = shift.EndsAtUtc.AddMinutes(extraMins);
+                    var autoCloseUtc = effectiveEndUtc.AddMinutes(graceMinutes);
+                    var minutesToEnd = (effectiveEndUtc - now).TotalMinutes;
+                    var minutesToAutoClose = (autoCloseUtc - now).TotalMinutes;
+
+                    // Stamp effectiveEndUtc into the de-duplication key so extending a shift re-arms alerts for the new end time
+                    var endStamp = effectiveEndUtc.ToString("yyyyMMddHHmm");
+                    var deepLink = $"/workforce/workspace/analytics?action=clockout&shiftId={shift.Id}";
+                    profileLookup.TryGetValue(userId, out var userProfile);
+
+                    // 1. Pre-End Heads-Up (5 mins before close, only for shifts >= 10 mins)
+                    if (minutesToEnd > 0 && minutesToEnd <= 5 && shiftDurationMins >= 10)
+                    {
+                        var key = $"ShiftEndAlert:{shift.Id}:{endStamp}:PreEnd5m";
+                        if (!await db.BcpNotifications.AnyAsync(n => n.UserId == userId && n.Module == "WorkforceShiftEndAlert" && n.MetadataJson == key, ct))
+                        {
+                            var minsLeft = Math.Max(1, (int)Math.Ceiling(minutesToEnd));
+                            await dispatcher.DispatchAsync(new NotificationDispatchPayload
+                            {
+                                TargetType = NotificationDispatchTarget.SingleUser,
+                                TargetUserId = userId,
+                                RecipientEmail = userProfile?.Email,
+                                RecipientName = userProfile?.FullName ?? userProfile?.Email ?? "Staff Member",
+                                TenantKey = shift.TenantKey,
+                                Title = $"Shift Ending in {minsLeft}m — {siteName}",
+                                Message = $"Your active shift (**{shift.ShiftCode}** — {roleTitle}) at **{siteName}** ends in ~{minsLeft} minute(s) at **{effectiveEndUtc:HH:mm} UTC**. Prepare to clock out or request an extension.",
+                                PushTitle = $"Shift Ending in {minsLeft}m — {siteName}",
+                                PushBody = $"{shift.ShiftCode} ends at {effectiveEndUtc:HH:mm} UTC. Tap to clock out or extend.",
+                                Channels = NotificationChannels.InApp | NotificationChannels.Push,
+                                Severity = NotificationSeverity.Update,
+                                Category = BcpMessageCategory.System,
+                                Module = "WorkforceShiftEndAlert",
+                                ActionUrl = deepLink,
+                                Icon = "schedule",
+                                MetadataJson = key
+                            }, ct);
+                        }
+                    }
+
+                    // 2. Shift Ended — Action Required (In-App + Push + Email)
+                    if (now >= effectiveEndUtc && now < autoCloseUtc)
+                    {
+                        var key = $"ShiftEndAlert:{shift.Id}:{endStamp}:Ended";
+                        if (!await db.BcpNotifications.AnyAsync(n => n.UserId == userId && n.Module == "WorkforceShiftEndAlert" && n.MetadataJson == key, ct))
+                        {
+                            var remainingGrace = Math.Max(1, (int)Math.Ceiling(minutesToAutoClose));
+                            var title = $"Action Required: Shift {shift.ShiftCode} Ended — Clock Out or Extend";
+                            await dispatcher.DispatchAsync(new NotificationDispatchPayload
+                            {
+                                TargetType = NotificationDispatchTarget.SingleUser,
+                                TargetUserId = userId,
+                                RecipientEmail = userProfile?.Email,
+                                RecipientName = userProfile?.FullName ?? userProfile?.Email ?? "Staff Member",
+                                TenantKey = shift.TenantKey,
+                                Title = title,
+                                Message = $"Your shift (**{shift.ShiftCode}** — {roleTitle}) at **{siteName}** reached its closing time (**{effectiveEndUtc:HH:mm} UTC**).\n\n" +
+                                          $"You have **{remainingGrace} minute(s)** remaining in the grace window to **Clock Out** or **Extend Shift** before it auto-closes as a Missed Clock-Out.",
+                                EmailSubject = title,
+                                PushTitle = $"Shift Ended: Clock Out or Extend ({shift.ShiftCode})",
+                                PushBody = $"Your shift at {siteName} has ended. You have {remainingGrace}m left to clock out or extend before auto-close.",
+                                Channels = NotificationChannels.InApp | NotificationChannels.Push | NotificationChannels.Email,
+                                Severity = NotificationSeverity.Warning,
+                                Category = BcpMessageCategory.System,
+                                Module = "WorkforceShiftEndAlert",
+                                ActionUrl = deepLink,
+                                Icon = "alarm",
+                                MetadataJson = key
+                            }, ct);
+
+                            _logger.LogInformation(
+                                "Dispatched Shift-Ended (InApp+Push+Email) alert to user {UserId} for shift {ShiftCode}.",
+                                userId, shift.ShiftCode);
+                        }
+
+                        // 3. Final Grace Warning (5 mins before auto-close, when grace window >= 10m)
+                        if (graceMinutes >= 10 && minutesToAutoClose > 0 && minutesToAutoClose <= 5)
+                        {
+                            var finalKey = $"ShiftEndAlert:{shift.Id}:{endStamp}:GraceFinal5m";
+                            if (!await db.BcpNotifications.AnyAsync(n => n.UserId == userId && n.Module == "WorkforceShiftEndAlert" && n.MetadataJson == finalKey, ct))
+                            {
+                                var minsLeft = Math.Max(1, (int)Math.Ceiling(minutesToAutoClose));
+                                await dispatcher.DispatchAsync(new NotificationDispatchPayload
+                                {
+                                    TargetType = NotificationDispatchTarget.SingleUser,
+                                    TargetUserId = userId,
+                                    RecipientEmail = userProfile?.Email,
+                                    RecipientName = userProfile?.FullName ?? userProfile?.Email ?? "Staff Member",
+                                    TenantKey = shift.TenantKey,
+                                    Title = $"Final Warning: {minsLeft}m Before Auto-Close ({shift.ShiftCode})",
+                                    Message = $"Only **{minsLeft} minute(s)** remain before shift **{shift.ShiftCode}** at **{siteName}** is automatically closed as a **Missed Clock-Out**. Tap now to Clock Out or Extend.",
+                                    PushTitle = $"Final Warning: {minsLeft}m Left to Clock Out",
+                                    PushBody = $"Shift {shift.ShiftCode} at {siteName} will auto-close in {minsLeft}m if you don't clock out or extend.",
+                                    Channels = NotificationChannels.InApp | NotificationChannels.Push,
+                                    Severity = NotificationSeverity.Error,
+                                    Category = BcpMessageCategory.System,
+                                    Module = "WorkforceShiftEndAlert",
+                                    ActionUrl = deepLink,
+                                    Icon = "warning",
+                                    MetadataJson = finalKey
+                                }, ct);
+                            }
                         }
                     }
                 }

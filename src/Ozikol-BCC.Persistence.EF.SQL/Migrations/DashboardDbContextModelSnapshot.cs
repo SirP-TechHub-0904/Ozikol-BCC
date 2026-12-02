@@ -4660,6 +4660,30 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<int?>("ExtraMinutesApproved")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ExtraMinutesNote")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("ExtraMinutesRequested")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ExtraMinutesRequestedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("ExtraMinutesReviewedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ExtraMinutesReviewedBy")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<string>("ExtraMinutesStatus")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<decimal?>("HourlyPayRateOverride")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -4727,6 +4751,15 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                     b.Property<decimal?>("ActualDurationHours")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(6,2)");
+
+                    b.Property<string>("ApprovalStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<decimal?>("ApprovedHours")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(8,2)");
 
                     b.Property<decimal?>("BillableHours")
                         .HasPrecision(18, 2)

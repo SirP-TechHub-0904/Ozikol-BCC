@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, AfterViewInit, ViewChild, ElementRef, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, AfterViewInit, ViewChild, ElementRef, HostListener, NgZone, ChangeDetectorRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
@@ -7,6 +7,7 @@ import { Chart, registerables } from 'chart.js';
 import { WorkforceService, Shift } from '../../../core/services/workforce.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { ConfirmDialogService } from '../../../core/services/confirm-dialog.service';
+import { ShiftHistoryBoardComponent } from '../../../shared/components/shift-history-board/shift-history-board.component';
 
 Chart.register(...registerables);
 
@@ -52,7 +53,7 @@ interface YearMonthGrid {
 @Component({
   selector: 'app-workforce-my-shifts',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, ShiftHistoryBoardComponent],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical BCC Page Header -->
@@ -103,18 +104,26 @@ interface YearMonthGrid {
         </div>
       </div>
 
-      <!-- Next Shift Overview Banner Card(s) — displays all upcoming/active shifts for today or within 1 hour -->
-      <ng-container *ngIf="getUpcomingBannerShifts() as bannerShifts">
+      <!-- Next Shift Overview Banner Card(s) — displays all active and upcoming shifts for today or within 1 hour -->
+      <ng-container *ngIf="upcomingBannerShifts as bannerShifts">
         <div class="next-shifts-stack" *ngIf="bannerShifts.length > 0; else noNextShiftTpl">
-          <div class="next-shift-banner" *ngFor="let nextShift of bannerShifts; let idx = index" (click)="openShiftStartCountdownModal(nextShift)" style="cursor: pointer;" title="Click to view shift start countdown and duty options">
+          <div class="next-shift-banner" *ngFor="let nextShift of bannerShifts; let idx = index; trackBy: trackByShiftId" (click)="onBannerShiftClick(nextShift)" style="cursor: pointer;" [title]="isShiftActive(nextShift) ? 'Click to clock out or extend your active shift' : 'Click to view shift start countdown and duty options'">
             <div class="nsb-left">
               <div class="nsb-tag-row">
-                <span class="nsb-tag">
-                  <span class="material-symbols-outlined">schedule</span>
-                  <span>{{ bannerShifts.length > 1 ? (idx === 0 ? 'Next Assigned Shift' : 'Upcoming Shift #' + (idx + 1)) : 'Next Assigned Shift' }}</span>
+                <span class="nsb-tag" [style.background]="isShiftActive(nextShift) ? '#dcfce7' : ''" [style.color]="isShiftActive(nextShift) ? '#15803d' : ''">
+                  <span class="material-symbols-outlined">{{ isShiftActive(nextShift) ? 'play_circle' : 'schedule' }}</span>
+                  <span>{{ getBannerShiftLabel(nextShift, idx, bannerShifts) }}</span>
                 </span>
                 <span class="nsb-pill pill-active" *ngIf="isShiftActive(nextShift)">
                   <span class="live-dot pulse"></span> Active on Duty
+                </span>
+                <span
+                  class="nsb-pill"
+                  *ngIf="getShiftExtraMinutes(nextShift) > 0"
+                  style="background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; font-weight: 700;"
+                >
+                  <span class="material-symbols-outlined" style="font-size: 13px;">more_time</span>
+                  Extended +{{ getShiftExtraMinutes(nextShift) }}m (until {{ getShiftEffectiveEndDate(nextShift) | date:'HH:mm' }})
                 </span>
                 <span class="nsb-pill pill-today" *ngIf="!isShiftActive(nextShift) && isShiftToday(nextShift)">
                   Today
@@ -138,6 +147,13 @@ interface YearMonthGrid {
                   <span class="material-symbols-outlined time-icon">alarm</span>
                   <strong>{{ nextShift.startsAtUtc | date:'HH:mm' }} &ndash; {{ nextShift.endsAtUtc | date:'HH:mm' }}</strong>
                   <span class="nsb-overnight-badge" *ngIf="nextShift.isOvernight">Overnight</span>
+                </div>
+                <div
+                  *ngIf="getShiftExtraMinutes(nextShift) > 0"
+                  style="display: inline-flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 12px; font-weight: 700; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; padding: 2px 8px; border-radius: 6px;"
+                >
+                  <span class="material-symbols-outlined" style="font-size: 14px;">more_time</span>
+                  <span>Extended until {{ getShiftEffectiveEndDate(nextShift) | date:'HH:mm' }} (+{{ getShiftExtraMinutes(nextShift) }} min)</span>
                 </div>
                 <div class="nsb-role" *ngIf="nextShift.postName || nextShift.requiredWorkspaceStationName || nextShift.jobRoleTitle">
                   <span class="material-symbols-outlined">badge</span>
@@ -639,7 +655,7 @@ interface YearMonthGrid {
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let s of displayedStatementShifts" (click)="openDayDetailForShift(s)" class="clickable-statement-row" title="Click to view full shift details, instructions, and apply excuse">
+                <tr *ngFor="let s of displayedStatementShifts; trackBy: trackByShiftId" (click)="openDayDetailForShift(s)" class="clickable-statement-row" title="Click to view full shift details, instructions, and apply excuse">
                   <td>
                     <span class="shift-code-tag">{{ s.shiftCode }}</span>
                     <div class="venue-cell-sub"><strong>{{ s.postName || 'Security Operative' }}</strong></div>
@@ -1883,149 +1899,13 @@ interface YearMonthGrid {
 
       <!-- TAB 3: TIMESHEETS (DUTY HOURS & PAY SUMMARY) -->
       <div *ngIf="activeTab === 'timesheets' && !isLoading">
-        <!-- 4 KPI Summary Cards Matching Canonical Design -->
-        <div class="metrics-grid mb-4">
-          <div class="metric-card">
-            <div class="card-top">
-              <div class="card-icon bg-blue">
-                <span class="material-symbols-outlined">task_alt</span>
-              </div>
-              <span class="card-chip chip-blue">Completed</span>
-            </div>
-            <div class="card-value">{{ timesheetList.length }}</div>
-            <div class="card-label">Completed Duties</div>
-            <div class="card-sub-info">
-              <span>Recorded shifts</span>
-            </div>
-          </div>
-
-          <div class="metric-card">
-            <div class="card-top">
-              <div class="card-icon bg-teal">
-                <span class="material-symbols-outlined">schedule</span>
-              </div>
-              <span class="card-chip chip-teal">Logged Time</span>
-            </div>
-            <div class="card-value">{{ getTotalTimesheetHours() }} hrs</div>
-            <div class="card-label">Total Worked Hours</div>
-            <div class="card-sub-info">
-              <span>Hours after break deduction</span>
-            </div>
-          </div>
-
-          <div class="metric-card">
-            <div class="card-top">
-              <div class="card-icon bg-amber">
-                <span class="material-symbols-outlined">payments</span>
-              </div>
-              <span class="card-chip chip-amber">Pre-Deductions</span>
-            </div>
-            <div class="card-value">{{ currencySymbol }}{{ getTotalGrossPay() | number:'1.2-2' }}</div>
-            <div class="card-label">Gross Earnings</div>
-            <div class="card-sub-info">
-              <span>Standard + overtime wages</span>
-            </div>
-          </div>
-
-          <div class="metric-card">
-            <div class="card-top">
-              <div class="card-icon bg-green">
-                <span class="material-symbols-outlined">account_balance_wallet</span>
-              </div>
-              <span class="card-chip chip-teal">Net Pay</span>
-            </div>
-            <div class="card-value">{{ currencySymbol }}{{ getTotalNetPay() | number:'1.2-2' }}</div>
-            <div class="card-label">Net Remuneration</div>
-            <div class="card-sub-info">
-              <span>After fine deductions</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Timesheet History Table -->
-        <div class="cms-card">
-          <div class="table-toolbar">
-            <div class="toolbar-left">
-              <h3>Duty History &amp; Attendance Logs</h3>
-              <span class="count-badge" *ngIf="timesheetList.length > 0">{{ timesheetList.length }} Records</span>
-            </div>
-            <div class="toolbar-right">
-              <button type="button" class="btn btn-outline" (click)="loadTimesheets()">
-                <span class="material-symbols-outlined" [class.spin]="isLoading">refresh</span>
-                <span>Refresh</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="empty-state-card" *ngIf="timesheetList.length === 0">
-            <div class="empty-icon-circle">
-              <span class="material-symbols-outlined">receipt_long</span>
-            </div>
-            <h3>No Timesheet Records Found</h3>
-            <p>Completed shifts with attendance logs will appear here for payroll calculation.</p>
-          </div>
-
-          <div class="table-responsive" *ngIf="timesheetList.length > 0">
-            <table class="cms-table">
-              <thead>
-                <tr>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'siteName'" (click)="toggleTsSort('siteName')">
-                    <span class="th-sort-wrap">Shift / Site <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'siteName') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'startsAtUtc'" (click)="toggleTsSort('startsAtUtc')">
-                    <span class="th-sort-wrap">Date <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'startsAtUtc') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'startsAtUtc'" (click)="toggleTsSort('startsAtUtc')">
-                    <span class="th-sort-wrap">Scheduled Window <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'startsAtUtc') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'clockInUtc'" (click)="toggleTsSort('clockInUtc')">
-                    <span class="th-sort-wrap">Clock-In / Out <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'clockInUtc') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'duration'" (click)="toggleTsSort('duration')">
-                    <span class="th-sort-wrap">Duration <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'duration') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'hourlyPayRate'" (click)="toggleTsSort('hourlyPayRate')">
-                    <span class="th-sort-wrap">Rate <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'hourlyPayRate') }}</span></span>
-                  </th>
-                  <th class="sortable-th" [class.active-sort]="tsSortCol === 'fineAmount'" (click)="toggleTsSort('fineAmount')">
-                    <span class="th-sort-wrap">Deductions / Fines <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'fineAmount') }}</span></span>
-                  </th>
-                  <th class="sortable-th text-end" [class.active-sort]="tsSortCol === 'netPay'" (click)="toggleTsSort('netPay')">
-                    <span class="th-sort-wrap">Net Pay <span class="material-symbols-outlined sort-icon">{{ getSortIcon(tsSortCol, tsSortDir, 'netPay') }}</span></span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let t of sortedTimesheetList">
-                  <td>
-                    <div class="venue-cell-title">{{ t.siteName }}</div>
-                    <div class="venue-cell-sub">{{ t.shiftCode }} &bull; {{ t.postName }}</div>
-                  </td>
-                  <td>{{ t.startsAtUtc | date:'dd MMM yyyy' }}</td>
-                  <td>{{ t.startsAtUtc | date:'HH:mm' }} - {{ t.endsAtUtc | date:'HH:mm' }}</td>
-                  <td>
-                    <span *ngIf="t.clockInUtc" class="text-success fw-bold">{{ t.clockInUtc | date:'HH:mm' }}</span>
-                    <span *ngIf="!t.clockInUtc" class="text-muted">—</span>
-                    to
-                    <span *ngIf="t.clockOutUtc" class="text-success fw-bold">{{ t.clockOutUtc | date:'HH:mm' }}</span>
-                    <span *ngIf="!t.clockOutUtc" class="text-muted">—</span>
-                  </td>
-                  <td>{{ t.actualDurationHours || t.plannedDurationHours }} hrs</td>
-                  <td>{{ currencySymbol }}{{ t.hourlyPayRate || 10 }}/hr</td>
-                  <td>
-                    <span *ngIf="t.fineAttached" class="badge-fine-negative">
-                      -{{ currencySymbol }}{{ t.fineAmount || 0 }} ({{ t.fineReason || 'Fine' }})
-                    </span>
-                    <span *ngIf="!t.fineAttached" class="badge-fine-zero">None</span>
-                  </td>
-                  <td class="text-end fw-bold text-success">
-                    {{ currencySymbol }}{{ getShiftNetPay(t) | number:'1.2-2' }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <app-shift-history-board
+          mode="staff-self"
+          [currencyOverride]="currencySymbol"
+          title="Duty History &amp; Attendance Logs"
+          subtitle="Your worked shifts, extra minutes, admin approval status, and net remuneration."
+          [showKpis]="true">
+        </app-shift-history-board>
       </div>
 
       <!-- TAB 4: TIME OFF & LEAVE -->
@@ -2843,7 +2723,7 @@ interface YearMonthGrid {
                 <span *ngIf="isShiftStartingNow && !isCountdownShiftLate">DUTY WINDOW ACTIVE &bull; STARTED AT {{ activeCountdownShift.startsAtUtc | date:'HH:mm' }}</span>
                 <span *ngIf="isCountdownShiftLate">LATE ARRIVAL &bull; STARTED AT {{ activeCountdownShift.startsAtUtc | date:'HH:mm' }}</span>
               </div>
-              <div class="ticker-digits">{{ shiftCountdownText }}</div>
+              <div class="ticker-digits" #startTickerDigitsEl>{{ shiftCountdownText }}</div>
               <div class="ticker-status-msg">
                 <span *ngIf="!isShiftStartingNow">Get ready for post briefing and clock in when you arrive on site.</span>
                 <span *ngIf="isShiftStartingNow && !isCountdownShiftLate">Started {{ shiftElapsedHumanText }} ago &mdash; clock in now to record an on-time arrival.</span>
@@ -2920,6 +2800,197 @@ interface YearMonthGrid {
                 type="button"
                 class="btn btn-secondary btn-sm btn-secondary-action"
                 (click)="dismissShiftCountdownModal()"
+              >
+                <span>Dismiss / Later</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 10. Automatic End-of-Shift Clock-Out & Extend Shift Popup Modal -->
+      <div class="modal-backdrop-custom shift-countdown-backdrop" *ngIf="showClockOutPopupModal && activeClockOutShift">
+        <div class="modal-card-custom shift-countdown-modal">
+          <div class="modal-header-custom" [class.header-live]="!isShiftPastScheduledEnd" [class.header-late]="isShiftPastScheduledEnd">
+            <div class="header-title-box">
+              <div class="pulse-beacon" [class.beacon-live]="!isShiftPastScheduledEnd" [class.beacon-late]="isShiftPastScheduledEnd">
+                <span class="material-symbols-outlined">{{ clockOutPopupMode === 'extend' ? 'more_time' : (isShiftPastScheduledEnd ? 'alarm_on' : 'logout') }}</span>
+              </div>
+              <div>
+                <h3 class="modal-title">
+                  {{ clockOutPopupMode === 'extend' ? 'Extend Shift — Request Extra Minutes' : (isShiftPastScheduledEnd ? 'Shift Ended — Clock Out or Extend' : 'Shift Closing Soon') }}
+                </h3>
+                <p class="modal-subtitle">
+                  <span class="shift-code-tag">{{ activeClockOutShift.shiftCode || 'Duty Shift' }}</span>
+                  <span class="dot-sep">&bull;</span>
+                  <span>{{ activeClockOutShift.facilityName || activeClockOutShift.siteName || 'Assigned Venue Post' }}</span>
+                </p>
+              </div>
+            </div>
+            <button type="button" class="btn-close-custom" (click)="dismissClockOutPopupModal()" title="Close / Dismiss">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <div class="modal-body-custom">
+            <!-- Live Close / Grace Window Ticker Box -->
+            <div class="countdown-ticker-box" [class.ticker-active]="!isShiftPastScheduledEnd" [class.ticker-late]="isShiftPastScheduledEnd">
+              <div class="ticker-label">
+                <span class="material-symbols-outlined">{{ isShiftPastScheduledEnd ? 'hourglass_bottom' : 'timer' }}</span>
+                <span *ngIf="!isShiftPastScheduledEnd">SHIFT CLOSING IN &bull; ENDS AT {{ activeClockOutShift.endsAtUtc | date:'HH:mm' }}</span>
+                <span *ngIf="isShiftPastScheduledEnd">GRACE WINDOW REMAINING &bull; ENDED AT {{ activeClockOutShift.endsAtUtc | date:'HH:mm' }}</span>
+              </div>
+              <div class="ticker-digits" #clockOutTickerDigitsEl>{{ clockOutCountdownText }}</div>
+              <div class="ticker-status-msg">
+                <span *ngIf="!isShiftPastScheduledEnd">Your scheduled shift ends shortly. Clock out on time or request extra minutes if staying longer.</span>
+                <span *ngIf="isShiftPastScheduledEnd">Scheduled close time passed. Clock out now or request extra minutes before the shift auto-closes.</span>
+              </div>
+            </div>
+
+            <!-- Shift Summary Strip -->
+            <div class="shift-info-strip">
+              <div class="info-cell">
+                <span class="cell-label">Scheduled Window</span>
+                <span class="cell-val">
+                  <span class="material-symbols-outlined icon-inline">schedule</span>
+                  {{ activeClockOutShift.startsAtUtc | date:'HH:mm' }} &ndash; {{ activeClockOutShift.endsAtUtc | date:'HH:mm' }}
+                </span>
+              </div>
+              <div class="info-cell" *ngIf="activeClockOutShift.postName || activeClockOutShift.jobRoleTitle">
+                <span class="cell-label">Assigned Post</span>
+                <span class="cell-val">
+                  <span class="material-symbols-outlined icon-inline">badge</span>
+                  {{ activeClockOutShift.postName || activeClockOutShift.jobRoleTitle }}
+                </span>
+              </div>
+              <div class="info-cell">
+                <span class="cell-label">Grace Period</span>
+                <span class="cell-val">
+                  <span class="material-symbols-outlined icon-inline">verified_user</span>
+                  {{ reportSubmissionGraceMinutes }} mins
+                </span>
+              </div>
+            </div>
+
+            <!-- Mode 1: Clock-Out Form -->
+            <div *ngIf="clockOutPopupMode === 'clockout'" class="form-group-custom">
+              <label for="shiftClockOutNote" class="form-label">
+                <span>Closing &amp; Handover Note</span>
+                <span class="optional-tag">Optional</span>
+              </label>
+              <textarea
+                id="shiftClockOutNote"
+                rows="3"
+                class="form-textarea-custom"
+                [(ngModel)]="clockOutDutyNote"
+                placeholder="e.g. Post handed over cleanly, keys returned, or end-of-shift remarks..."
+              ></textarea>
+              <div class="form-hint">
+                Need to stay past closing time? Click <strong>Extend Shift</strong> below to request extra minutes instead of clocking out.
+              </div>
+            </div>
+
+            <!-- Mode 2: Inline Extend Shift (Extra Minutes) Form -->
+            <div *ngIf="clockOutPopupMode === 'extend'" class="form-group-custom">
+              <label class="form-label">
+                <span>Extra Minutes Needed (1&ndash;240 mins)</span>
+                <span class="optional-tag" style="background: #fef3c7; color: #92400e;">Admin Approval</span>
+              </label>
+              <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px;">
+                <button
+                  type="button"
+                  *ngFor="let preset of [15, 30, 45, 60, 90, 120]"
+                  (click)="extendPopupMinutes = preset"
+                  [style.background]="extendPopupMinutes === preset ? '#0050e5' : '#f1f5f9'"
+                  [style.color]="extendPopupMinutes === preset ? '#ffffff' : '#334155'"
+                  style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 5px 11px; font-size: 12px; font-weight: 700; cursor: pointer;"
+                >
+                  +{{ preset }}m
+                </button>
+              </div>
+              <input
+                type="number"
+                min="1"
+                max="240"
+                class="form-textarea-custom"
+                style="min-height: 38px; padding: 8px 12px; margin-bottom: 10px;"
+                [(ngModel)]="extendPopupMinutes"
+                placeholder="e.g. 30"
+              />
+              <label for="shiftExtendNote" class="form-label">
+                <span>Reason for Extra Minutes</span>
+                <span class="optional-tag" style="background: #fee2e2; color: #991b1b;">Required</span>
+              </label>
+              <textarea
+                id="shiftExtendNote"
+                rows="3"
+                class="form-textarea-custom"
+                [(ngModel)]="extendPopupNote"
+                placeholder="e.g. Client requested extended coverage, awaiting relief officer, or incident handover..."
+              ></textarea>
+              <div class="form-hint">
+                Your original scheduled shift time stays untouched. Extra minutes are logged separately and sent to your administrator for approval.
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer-custom countdown-footer-stack" *ngIf="clockOutPopupMode === 'clockout'">
+            <button
+              type="button"
+              class="btn btn-primary btn-clock-in-full"
+              (click)="submitModalClockOut()"
+              [disabled]="isClockingOutFromModal"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isClockingOutFromModal">logout</span>
+              <span class="material-symbols-outlined spin" *ngIf="isClockingOutFromModal">sync</span>
+              <span>{{ isClockingOutFromModal ? 'Clocking Out...' : 'Clock Out Now' }}</span>
+            </button>
+            <div class="countdown-secondary-actions">
+              <button
+                type="button"
+                class="btn btn-outline btn-sm btn-secondary-action"
+                style="border-color: #d97706; color: #b45309; background: #fffbeb;"
+                (click)="clockOutPopupMode = 'extend'"
+                [disabled]="isClockingOutFromModal"
+              >
+                <span class="material-symbols-outlined">more_time</span>
+                <span>Extend Shift (+ Min)</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm btn-secondary-action"
+                (click)="dismissClockOutPopupModal()"
+              >
+                <span>Dismiss / Later</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="modal-footer-custom countdown-footer-stack" *ngIf="clockOutPopupMode === 'extend'">
+            <button
+              type="button"
+              class="btn btn-primary btn-clock-in-full"
+              (click)="submitModalExtendShift()"
+              [disabled]="isExtendingFromModal || !extendPopupNote.trim() || !extendPopupMinutes || extendPopupMinutes < 1 || extendPopupMinutes > 240"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isExtendingFromModal">more_time</span>
+              <span class="material-symbols-outlined spin" *ngIf="isExtendingFromModal">sync</span>
+              <span>{{ isExtendingFromModal ? 'Submitting Extension...' : ('Extend Shift (+' + (extendPopupMinutes || 0) + ' min)') }}</span>
+            </button>
+            <div class="countdown-secondary-actions">
+              <button
+                type="button"
+                class="btn btn-outline btn-sm btn-secondary-action"
+                (click)="clockOutPopupMode = 'clockout'"
+                [disabled]="isExtendingFromModal"
+              >
+                <span class="material-symbols-outlined">arrow_back</span>
+                <span>Back to Clock Out</span>
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm btn-secondary-action"
+                (click)="dismissClockOutPopupModal()"
               >
                 <span>Dismiss / Later</span>
               </button>
@@ -7973,10 +8044,26 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   isClockingInFromModal = false;
   hasDismissedCountdownModal = false;
   dismissedCountdownShiftIds = new Set<string>();
+  enforceGeofenceClockInOut = true;
   requireBiometricClockIn = false;
   requireFacialSnapshotClockIn = false;
   reportSubmissionGraceMinutes = 30;
+  private cachedGpsPosition: { lat: number; lng: number; accuracy?: number; acquiredAt: number } | null = null;
   private shiftCountdownTimer: any = null;
+
+  // End-of-Shift Automatic Clock-Out & Extend Shift Popup State
+  showClockOutPopupModal = false;
+  activeClockOutShift: Shift | null = null;
+  clockOutPopupMode: 'clockout' | 'extend' = 'clockout';
+  clockOutCountdownText = '00:00';
+  isShiftPastScheduledEnd = false;
+  clockOutDutyNote = '';
+  isClockingOutFromModal = false;
+  extendPopupMinutes = 30;
+  extendPopupNote = '';
+  isExtendingFromModal = false;
+  dismissedClockOutShiftIds = new Set<string>();
+  extendedShiftExtraMinutesMap = new Map<string, number>();
 
   shifts: Shift[] = [];
   openShifts: Shift[] = [];
@@ -8076,19 +8163,36 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     preferredContactPhone: ''
   };
 
+  @ViewChild('startTickerDigitsEl') startTickerDigitsEl?: ElementRef<HTMLElement>;
+  @ViewChild('clockOutTickerDigitsEl') clockOutTickerDigitsEl?: ElementRef<HTMLElement>;
+
   private routeSub?: Subscription;
+  private queryParamsSub?: Subscription;
+  /** Tracks a shift ID deep-linked from a Push/In-App/Email shift-end alert (?action=clockout&shiftId=...). */
+  private pendingDeepLinkClockOutShiftId: string | null = null;
+  private resizeDebounceTimer: any = null;
+  upcomingBannerShifts: Shift[] = [];
 
   constructor(
     private readonly workforceService: WorkforceService,
     private readonly toast: ToastService,
     private readonly route: ActivatedRoute,
     private readonly router: Router,
-    private readonly confirmDialog: ConfirmDialogService
+    private readonly confirmDialog: ConfirmDialogService,
+    private readonly ngZone: NgZone,
+    private readonly cdr: ChangeDetectorRef
   ) {
     const curYear = new Date().getFullYear();
     for (let y = curYear - 2; y <= curYear + 3; y++) {
       this.availableYears.push(y);
     }
+  }
+
+  /**
+   * Stable Angular trackBy function for shift lists to prevent unnecessary DOM re-creation.
+   */
+  trackByShiftId(index: number, item: Shift): string {
+    return item?.id || String(index);
   }
 
   ngOnInit(): void {
@@ -8110,14 +8214,45 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     });
 
     this.loadWorkforcePolicies();
+    this.warmUpGpsLocation();
     if (!this.shifts || this.shifts.length === 0) {
       this.loadMyShifts();
     }
 
-    // Start 1-second interval ticker for shift countdown & automatic start popup
-    this.shiftCountdownTimer = setInterval(() => {
-      this.tickUpcomingShiftCountdown();
-    }, 1000);
+    // Run 1-second shift countdown & clock-out watcher completely OUTSIDE Angular's NgZone.
+    // Ticker digits are updated directly on the DOM node (0 Angular CD cycles/sec); we ONLY
+    // re-enter NgZone when a modal opens, closes, or transitions stage (e.g. Closing -> Grace Window).
+    this.ngZone.runOutsideAngular(() => {
+      this.shiftCountdownTimer = setInterval(() => {
+        const prevShowStart = this.showShiftCountdownModal;
+        const prevStartingNow = this.isShiftStartingNow;
+        const prevLate = this.isCountdownShiftLate;
+        const prevShowEnd = this.showClockOutPopupModal;
+        const prevPastEnd = this.isShiftPastScheduledEnd;
+
+        this.tickUpcomingShiftCountdown();
+
+        // Direct DOM text update for active countdown digits (zero Angular change detection overhead)
+        if (this.showShiftCountdownModal && this.startTickerDigitsEl?.nativeElement) {
+          this.startTickerDigitsEl.nativeElement.textContent = this.shiftCountdownText;
+        }
+        if (this.showClockOutPopupModal && this.clockOutTickerDigitsEl?.nativeElement) {
+          this.clockOutTickerDigitsEl.nativeElement.textContent = this.clockOutCountdownText;
+        }
+
+        const structuralChange =
+          prevShowStart !== this.showShiftCountdownModal ||
+          prevShowEnd !== this.showClockOutPopupModal ||
+          (this.showShiftCountdownModal && (prevStartingNow !== this.isShiftStartingNow || prevLate !== this.isCountdownShiftLate)) ||
+          (this.showClockOutPopupModal && prevPastEnd !== this.isShiftPastScheduledEnd);
+
+        if (structuralChange) {
+          this.ngZone.run(() => {
+            this.cdr.detectChanges();
+          });
+        }
+      }, 1000);
+    });
 
     this.routeSub = this.route.data.subscribe((data) => {
       const tab = data['tab'] || this.route.snapshot.queryParams['tab'];
@@ -8134,7 +8269,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       }, 100);
     });
 
-    this.route.queryParams.subscribe(params => {
+    this.queryParamsSub = this.route.queryParams.subscribe(params => {
       const tab = params['tab'];
       if (tab && tab !== this.activeTab) {
         this.activeTab = tab;
@@ -8145,6 +8280,12 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       } else if (!dateParam && this.selectedDay) {
         this.selectedDay = null;
         this.showDayExcuseForm = false;
+      }
+
+      // Support deep-links from Shift-End Push/In-App/Email notifications (?action=clockout&shiftId=...)
+      if (params['action'] === 'clockout' && params['shiftId']) {
+        this.pendingDeepLinkClockOutShiftId = params['shiftId'];
+        this.tryOpenDeepLinkedClockOutModal();
       }
     });
   }
@@ -8163,7 +8304,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   onWindowResize(): void {
     this.checkScrollArrows();
     if (this.activeTab === 'analytics') {
-      this.renderCharts();
+      if (this.resizeDebounceTimer) clearTimeout(this.resizeDebounceTimer);
+      this.resizeDebounceTimer = setTimeout(() => {
+        this.renderCharts();
+      }, 250);
     }
   }
 
@@ -8214,10 +8358,15 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
 
   ngOnDestroy(): void {
     this.routeSub?.unsubscribe();
+    this.queryParamsSub?.unsubscribe();
     this.openShiftsSub?.unsubscribe();
     if (this.shiftCountdownTimer) {
       clearInterval(this.shiftCountdownTimer);
       this.shiftCountdownTimer = null;
+    }
+    if (this.resizeDebounceTimer) {
+      clearTimeout(this.resizeDebounceTimer);
+      this.resizeDebounceTimer = null;
     }
     if (this.hoursBarChart) {
       this.hoursBarChart.destroy();
@@ -8748,15 +8897,191 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   /**
+   * Returns total requested/approved extra minutes for a shift (combining server assignment state
+   * and immediate in-memory state after submitting an extension).
+   */
+  getShiftExtraMinutes(s: Shift | null | undefined): number {
+    if (!s) return 0;
+    const localExtra = this.extendedShiftExtraMinutesMap.get(s.id) || 0;
+    const directExtra = Number((s as any).extraMinutesRequested || (s as any).extraMinutesApproved || 0);
+    const assignExtra = Array.isArray((s as any).assignments)
+      ? (s as any).assignments.reduce((max: number, a: any) => {
+          const val = Number(a?.extraMinutesApproved || a?.extraMinutesRequested || 0);
+          return val > max ? val : max;
+        }, 0)
+      : 0;
+    return Math.max(localExtra, directExtra, assignExtra);
+  }
+
+  /**
+   * Returns the effective end timestamp (scheduled end + extra minutes) for a shift.
+   */
+  getShiftEffectiveEndDate(s: Shift | null | undefined): Date | null {
+    if (!s?.endsAtUtc) return null;
+    const extraMins = this.getShiftExtraMinutes(s);
+    return new Date(new Date(s.endsAtUtc).getTime() + extraMins * 60 * 1000);
+  }
+
+  /**
+   * Computes the banner badge label: actively clocked-in shifts always show 'Active Shift',
+   * while subsequent non-active shifts show 'Next Assigned Shift' or 'Upcoming Shift #N'.
+   */
+  getBannerShiftLabel(shift: Shift, idx: number, list: Shift[]): string {
+    if (this.isShiftActive(shift)) {
+      return 'Active Shift';
+    }
+    const upcomingOnly = (list || []).filter(s => !this.isShiftActive(s));
+    const upIdx = upcomingOnly.findIndex(s => s.id === shift.id);
+    if (upIdx <= 0) return 'Next Assigned Shift';
+    return `Upcoming Shift #${upIdx + 1}`;
+  }
+
+  /**
+   * Handles clicking a shift card in the top banner: active shifts open the Clock-Out / Extend popup,
+   * while upcoming shifts open the Shift Start Countdown modal.
+   */
+  onBannerShiftClick(shift: Shift): void {
+    if (this.isShiftActive(shift)) {
+      this.activeClockOutShift = shift;
+      this.clockOutPopupMode = 'clockout';
+      this.showClockOutPopupModal = true;
+      this.warmUpGpsLocation();
+      this.tickActiveShiftClockOutPopup();
+      return;
+    }
+    this.openShiftStartCountdownModal(shift);
+  }
+
+  /**
+   * Silently pre-warms browser geolocation outside Angular's NgZone so fast Wi-Fi/network coordinates
+   * are ready before the officer clicks Clock In, Clock Out, or Extend Shift.
+   */
+  warmUpGpsLocation(): void {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+    this.ngZone.runOutsideAngular(() => {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          this.cachedGpsPosition = {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+            acquiredAt: Date.now()
+          };
+        },
+        () => {
+          // Silent warm-up failure; will retry on user action
+        },
+        { timeout: 12000, enableHighAccuracy: false, maximumAge: 300000 }
+      );
+    });
+  }
+
+  /**
+   * Acquires device coordinates using fresh fast network/GPS acquisition with fallback to
+   * a recently cached fix (< 10 mins). Prevents sending empty coordinates when geofencing is enforced.
+   */
+  private acquireLocationForAction(
+    onResolved: (lat?: number, lng?: number, accuracy?: number) => void,
+    onBlockedNoGps: () => void
+  ): void {
+    const cacheFresh = this.cachedGpsPosition && (Date.now() - this.cachedGpsPosition.acquiredAt) < 10 * 60 * 1000;
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      if (cacheFresh && this.cachedGpsPosition) {
+        onResolved(this.cachedGpsPosition.lat, this.cachedGpsPosition.lng, this.cachedGpsPosition.accuracy);
+      } else if (this.enforceGeofenceClockInOut) {
+        onBlockedNoGps();
+      } else {
+        onResolved();
+      }
+      return;
+    }
+
+    // Only short-circuit with cached GPS if it is recent (< 2m) AND accurate (<= 100m)
+    if (this.cachedGpsPosition && (this.cachedGpsPosition.accuracy ?? 9999) <= 100 && (Date.now() - this.cachedGpsPosition.acquiredAt) < 2 * 60 * 1000) {
+      onResolved(this.cachedGpsPosition.lat, this.cachedGpsPosition.lng, this.cachedGpsPosition.accuracy);
+      return;
+    }
+
+    let settled = false;
+    let bestFix: { lat: number; lng: number; accuracy: number } | null = null;
+    let watchId: number | null = null;
+    let refineTimer: any = null;
+
+    const finish = (lat?: number, lng?: number, accuracy?: number) => {
+      if (settled) return;
+      settled = true;
+      if (watchId !== null) {
+        try { navigator.geolocation.clearWatch(watchId); } catch { /* ignore */ }
+        watchId = null;
+      }
+      if (refineTimer) {
+        clearTimeout(refineTimer);
+        refineTimer = null;
+      }
+
+      if (lat !== undefined && lng !== undefined) {
+        this.cachedGpsPosition = { lat, lng, accuracy, acquiredAt: Date.now() };
+        this.ngZone.run(() => onResolved(lat, lng, accuracy));
+      } else if (cacheFresh && this.cachedGpsPosition) {
+        this.ngZone.run(() => onResolved(this.cachedGpsPosition!.lat, this.cachedGpsPosition!.lng, this.cachedGpsPosition!.accuracy));
+      } else if (this.enforceGeofenceClockInOut) {
+        this.ngZone.run(() => onBlockedNoGps());
+      } else {
+        this.ngZone.run(() => onResolved());
+      }
+    };
+
+    // Watch high-accuracy position briefly (up to 3.5s) to avoid submitting a coarse IP-level first reading (> 100m)
+    this.ngZone.runOutsideAngular(() => {
+      refineTimer = setTimeout(() => {
+        if (bestFix) {
+          finish(bestFix.lat, bestFix.lng, bestFix.accuracy);
+        } else {
+          finish();
+        }
+      }, 3500);
+
+      watchId = navigator.geolocation.watchPosition(
+        (pos) => {
+          const acc = pos.coords.accuracy || 9999;
+          const candidate = { lat: pos.coords.latitude, lng: pos.coords.longitude, accuracy: acc };
+          if (!bestFix || candidate.accuracy < bestFix.accuracy) {
+            bestFix = candidate;
+          }
+          if (candidate.accuracy <= 100) {
+            finish(candidate.lat, candidate.lng, candidate.accuracy);
+          }
+        },
+        () => {
+          if (bestFix) {
+            finish(bestFix.lat, bestFix.lng, bestFix.accuracy);
+          } else {
+            finish();
+          }
+        },
+        { timeout: 8000, enableHighAccuracy: true, maximumAge: 0 }
+      );
+    });
+  }
+
+  /**
    * 1-second interval ticker that evaluates all upcoming/active non-clocked-in shifts.
    * Automatically displays the countdown modal within 1 minute of start time or while the shift window is open,
    * keeping it open until the shift ends unless dismissed for that shift.
    */
   tickUpcomingShiftCountdown(): void {
+    // Also evaluate any clocked-in shift nearing close time or inside post-shift grace window
+    this.tickActiveShiftClockOutPopup();
+
     const now = Date.now();
 
-    // If modal is already open for a specific shift, keep ticking that shift; otherwise scan all upcoming shifts
+    // If modal is already open for a specific shift, refresh its reference from latest shifts
     let target: Shift | null = this.showShiftCountdownModal ? this.activeCountdownShift : null;
+    if (target) {
+      target = this.shifts.find(s => s.id === target!.id) || target;
+      this.activeCountdownShift = target;
+    }
 
     if (!target) {
       const candidates = this.getUpcomingBannerShifts().filter(s =>
@@ -8778,10 +9103,11 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       return;
     }
 
-    // If shift is already completed or clocked out, close modal
-    if (this.isShiftCompleted(target) || target.isClockedOut) {
+    // If shift is already clocked in, completed, or clocked out, close start-of-shift modal immediately
+    if (this.isShiftActive(target) || this.isShiftCompleted(target) || target.isClockedOut) {
       if (this.showShiftCountdownModal && !this.isClockingInFromModal) {
         this.showShiftCountdownModal = false;
+        this.activeCountdownShift = null;
       }
       return;
     }
@@ -8845,11 +9171,12 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   /**
-   * Submits fast duty clock-in from the countdown modal with GPS coordinates,
-   * dress code compliance, and custom handover remarks/notes.
+   * Submits fast duty clock-in from the countdown modal with 2-tier GPS acquisition,
+   * single-flight concurrency lock, and optional handover remarks/notes.
    */
   submitModalClockIn(): void {
-    if (!this.activeCountdownShift) return;
+    // Prevent duplicate concurrent clock-in requests from double-clicks or rapid taps
+    if (!this.activeCountdownShift || this.isClockingInFromModal) return;
 
     // Respect organization security policy: route to full biometric/camera verification when required
     if (this.requireBiometricClockIn || this.requireFacialSnapshotClockIn) {
@@ -8865,53 +9192,261 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     const shiftId = this.activeCountdownShift.id;
     const note = this.clockInDutyNote?.trim();
 
-    const proceedClockIn = (lat?: number, lng?: number, accuracy?: number) => {
-      this.workforceService.clockIn({
-        shiftId,
-        latitude: lat,
-        longitude: lng,
-        accuracyMeters: accuracy,
-        method: 'DirectModalClockIn',
-        note: note || undefined
-      }).subscribe({
-        next: (res: any) => {
-          this.isClockingInFromModal = false;
-          this.showShiftCountdownModal = false;
-          this.clockInDutyNote = '';
-          const msg = res?.message || 'Duty Clock-In confirmed! Active duty begun.';
-          this.toast.success(msg);
-          this.loadMyShifts();
-        },
-        error: (err: any) => {
-          this.isClockingInFromModal = false;
-          const errMsg = err?.error?.message || err?.message || 'Failed to record clock-in. Please try again.';
-          this.toast.error(errMsg);
-        }
-      });
+    this.acquireLocationForAction(
+      (lat, lng, accuracy) => {
+        this.workforceService.clockIn({
+          shiftId,
+          latitude: lat,
+          longitude: lng,
+          accuracyMeters: accuracy,
+          method: 'DirectModalClockIn',
+          note: note || undefined
+        }).subscribe({
+          next: (res: any) => {
+            this.isClockingInFromModal = false;
+            // Mark locally as clocked in immediately so the 1-second ticker never re-opens this modal
+            this.dismissedCountdownShiftIds.add(shiftId);
+            const matched = this.shifts.find(s => s.id === shiftId);
+            if (matched) {
+              matched.isClockedIn = true;
+              matched.status = 'InProgress';
+            }
+            this.showShiftCountdownModal = false;
+            this.activeCountdownShift = null;
+            this.clockInDutyNote = '';
+            this.upcomingBannerShifts = this.getUpcomingBannerShifts();
+            const msg = res?.message || 'Duty Clock-In confirmed! Active duty begun.';
+            this.toast.success(msg);
+            this.loadMyShifts();
+          },
+          error: (err: any) => {
+            this.isClockingInFromModal = false;
+            const errMsg = err?.error?.message || err?.message || 'Failed to record clock-in. Please try again.';
+            this.toast.error(errMsg);
+          }
+        });
+      },
+      () => {
+        this.isClockingInFromModal = false;
+        this.toast.error('Still acquiring your device location — please allow location access in your browser and click again.');
+      }
+    );
+  }
+
+  /**
+   * Dismisses the End-of-Shift Clock-Out / Extend Shift popup for the currently displayed shift.
+   */
+  dismissClockOutPopupModal(): void {
+    if (this.activeClockOutShift?.id) {
+      this.dismissedClockOutShiftIds.add(this.activeClockOutShift.id);
+    }
+    this.showClockOutPopupModal = false;
+    this.clockOutPopupMode = 'clockout';
+  }
+
+  /**
+   * Evaluates all currently clocked-in shifts every second. Automatically displays the
+   * Clock-Out / Extend Shift popup starting 1 minute before the effective close time
+   * and throughout the post-shift grace window until the officer clocks out, extends, or dismisses it.
+   */
+  tickActiveShiftClockOutPopup(): void {
+    // Do not overlap with the Start-of-Shift countdown modal
+    if (this.showShiftCountdownModal) return;
+
+    const now = Date.now();
+    const graceMs = Math.max(5, this.reportSubmissionGraceMinutes || 30) * 60 * 1000;
+
+    // Resolve effective end time (scheduled end + any requested/approved extra minutes)
+    const getEffectiveEndMs = (s: Shift): number => {
+      const baseEnd = s.endsAtUtc ? new Date(s.endsAtUtc).getTime() : new Date(s.startsAtUtc).getTime() + 3600000;
+      return baseEnd + this.getShiftExtraMinutes(s) * 60 * 1000;
     };
 
-    if (typeof navigator !== 'undefined' && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          proceedClockIn(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
-        },
-        () => {
-          // 2-tier fallback to network/Wi-Fi location (prevents missing GPS on desktop PCs)
-          navigator.geolocation.getCurrentPosition(
-            (pos) => {
-              proceedClockIn(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
-            },
-            () => {
-              proceedClockIn();
-            },
-            { timeout: 10000, enableHighAccuracy: false, maximumAge: 300000 }
-          );
-        },
-        { timeout: 5000, enableHighAccuracy: true, maximumAge: 30000 }
-      );
-    } else {
-      proceedClockIn();
+    let target: Shift | null = this.showClockOutPopupModal ? this.activeClockOutShift : null;
+
+    // Refresh target reference from latest loaded shifts
+    if (target) {
+      target = this.shifts.find(s => s.id === target!.id) || target;
+      this.activeClockOutShift = target;
     }
+
+    if (!target) {
+      const clockedInCandidates = (this.shifts || []).filter(s =>
+        (s.isClockedIn || this.isShiftActive(s)) &&
+        !s.isClockedOut &&
+        !this.isShiftCompleted(s) &&
+        !this.dismissedClockOutShiftIds.has(s.id)
+      );
+
+      // Find any clocked-in shift within 1 minute of effective close time OR inside its grace window
+      target = clockedInCandidates.find(s => {
+        const effEnd = getEffectiveEndMs(s);
+        return (effEnd - now <= 60000) && now < (effEnd + graceMs);
+      }) || null;
+    }
+
+    if (!target || !target.endsAtUtc) return;
+
+    // If shift has been clocked out or completed, close the popup
+    if (target.isClockedOut || this.isShiftCompleted(target)) {
+      if (this.showClockOutPopupModal && !this.isClockingOutFromModal && !this.isExtendingFromModal) {
+        this.showClockOutPopupModal = false;
+        this.activeClockOutShift = null;
+      }
+      return;
+    }
+
+    const effectiveEnd = getEffectiveEndMs(target);
+    const graceDeadline = effectiveEnd + graceMs;
+
+    // If shift was extended so effective close is now > 1 min away, close the popup until the new close time
+    if (effectiveEnd - now > 60000) {
+      if (this.showClockOutPopupModal && !this.isClockingOutFromModal && !this.isExtendingFromModal) {
+        this.showClockOutPopupModal = false;
+        this.activeClockOutShift = null;
+      }
+      return;
+    }
+
+    // If grace period has completely elapsed, close popup and refresh shifts
+    if (now >= graceDeadline) {
+      if (this.showClockOutPopupModal && !this.isClockingOutFromModal && !this.isExtendingFromModal) {
+        this.showClockOutPopupModal = false;
+        this.activeClockOutShift = null;
+        this.loadMyShifts();
+      }
+      return;
+    }
+
+    // Format countdown digits: before close = time until close; after close = remaining grace window
+    const remainingMs = now < effectiveEnd ? (effectiveEnd - now) : (graceDeadline - now);
+    this.isShiftPastScheduledEnd = now >= effectiveEnd;
+
+    const totalSec = Math.max(0, Math.floor(remainingMs / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+
+    if (hrs > 0) {
+      this.clockOutCountdownText = `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    } else {
+      this.clockOutCountdownText = `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+
+    // Auto-open the popup when inside the closing/grace window
+    if (!this.showClockOutPopupModal && !this.dismissedClockOutShiftIds.has(target.id)) {
+      this.activeClockOutShift = target;
+      this.clockOutPopupMode = 'clockout';
+      this.showClockOutPopupModal = true;
+      this.warmUpGpsLocation();
+    }
+  }
+
+  /**
+   * Submits fast duty clock-out directly from the End-of-Shift popup modal using
+   * pre-warmed GPS acquisition and a single-flight lock to prevent duplicate requests.
+   */
+  submitModalClockOut(): void {
+    if (!this.activeClockOutShift || this.isClockingOutFromModal) return;
+
+    this.isClockingOutFromModal = true;
+    const shiftId = this.activeClockOutShift.id;
+    const note = this.clockOutDutyNote?.trim();
+
+    this.acquireLocationForAction(
+      (lat, lng, accuracy) => {
+        this.workforceService.clockOut({
+          shiftId,
+          latitude: lat,
+          longitude: lng,
+          accuracyMeters: accuracy,
+          method: 'DirectModalClockOut',
+          note: note || undefined
+        }).subscribe({
+          next: (res: any) => {
+            this.isClockingOutFromModal = false;
+            const matched = this.shifts.find(s => s.id === shiftId);
+            if (matched) {
+              matched.isClockedOut = true;
+              matched.isClockedIn = false;
+              matched.status = 'Completed';
+            }
+            this.showClockOutPopupModal = false;
+            this.activeClockOutShift = null;
+            this.clockOutDutyNote = '';
+            this.upcomingBannerShifts = this.getUpcomingBannerShifts();
+            this.toast.success(res?.message || 'Duty Clock-Out recorded successfully.');
+            this.loadMyShifts();
+          },
+          error: (err: any) => {
+            this.isClockingOutFromModal = false;
+            this.toast.error(err?.error?.message || err?.message || 'Failed to record clock-out. Please try again.');
+          }
+        });
+      },
+      () => {
+        this.isClockingOutFromModal = false;
+        this.toast.error('Still acquiring your device location — please allow location access in your browser and click again.');
+      }
+    );
+  }
+
+  /**
+   * Submits a per-staff extra minutes extension request directly from the End-of-Shift popup modal,
+   * immediately closing the modal so it will automatically re-open 1 minute before the new extended close time.
+   */
+  submitModalExtendShift(): void {
+    if (!this.activeClockOutShift || this.isExtendingFromModal) return;
+
+    const mins = Math.floor(Number(this.extendPopupMinutes || 0));
+    const note = this.extendPopupNote?.trim();
+    if (mins < 1 || mins > 240) {
+      this.toast.error('Please enter extra minutes between 1 and 240.');
+      return;
+    }
+    if (!note) {
+      this.toast.error('Please enter a brief note explaining why extra minutes are needed.');
+      return;
+    }
+
+    this.isExtendingFromModal = true;
+    const shiftId = this.activeClockOutShift.id;
+
+    this.acquireLocationForAction(
+      (lat, lng) => {
+        this.workforceService.extendShift({
+          shiftId,
+          extraMinutes: mins,
+          note,
+          latitude: lat,
+          longitude: lng
+        }).subscribe({
+          next: (res: any) => {
+            this.isExtendingFromModal = false;
+            const prevExtra = this.getShiftExtraMinutes(this.activeClockOutShift);
+            this.extendedShiftExtraMinutesMap.set(shiftId, prevExtra + mins);
+            // Do NOT add to dismissedClockOutShiftIds so the popup automatically returns at the new extended close time
+            this.dismissedClockOutShiftIds.delete(shiftId);
+            this.showClockOutPopupModal = false;
+            this.activeClockOutShift = null;
+            this.clockOutPopupMode = 'clockout';
+            this.extendPopupNote = '';
+            this.extendPopupMinutes = 30;
+            this.upcomingBannerShifts = this.getUpcomingBannerShifts();
+            this.toast.success(res?.message || `Shift extended by +${mins} minutes and submitted for administrator review.`);
+            this.loadMyShifts();
+          },
+          error: (err: any) => {
+            this.isExtendingFromModal = false;
+            this.toast.error(err?.error?.message || err?.message || 'Failed to extend shift. Please try again.');
+          }
+        });
+      },
+      () => {
+        this.isExtendingFromModal = false;
+        this.toast.error('Still acquiring your device location — please allow location access in your browser and click again.');
+      }
+    );
   }
 
   /**
@@ -9259,21 +9794,40 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     this.recalculateAnalytics();
   }
 
+  private _analyticsCacheVersion = 0;
+  private _filteredShiftsKey = '';
+  private _filteredShiftsCache: Shift[] = [];
+  private _recentBeadsKey = '';
+  private _recentBeadsCache: any[] = [];
+  private _venueDistKey = '';
+  private _venueDistCache: { name: string; hours: number; gross: number; percentage: number; shiftCount: number; effectiveRate: number; isPrimary: boolean }[] = [];
+  private _displayedStmtKey = '';
+  private _displayedStmtCache: Shift[] = [];
+
   recalculateAnalytics(): void {
+    this._analyticsCacheVersion++;
     if (this.activeTab === 'analytics') {
       setTimeout(() => this.renderCharts(), 50);
     }
   }
 
   get filteredAnalyticsShifts(): Shift[] {
-    if (!this.analyticsStartDate || !this.analyticsEndDate) return this.shifts;
+    const key = `${this._analyticsCacheVersion}|${this.shifts.length}|${this.analyticsStartDate}|${this.analyticsEndDate}`;
+    if (key === this._filteredShiftsKey) return this._filteredShiftsCache;
+    this._filteredShiftsKey = key;
+
+    if (!this.analyticsStartDate || !this.analyticsEndDate) {
+      this._filteredShiftsCache = this.shifts;
+      return this._filteredShiftsCache;
+    }
     const start = new Date(this.analyticsStartDate).getTime();
     const end = new Date(this.analyticsEndDate + 'T23:59:59').getTime();
-    return this.shifts.filter(s => {
+    this._filteredShiftsCache = this.shifts.filter(s => {
       if (!s.startsAtUtc) return false;
       const t = new Date(s.startsAtUtc).getTime();
       return t >= start && t <= end;
     });
+    return this._filteredShiftsCache;
   }
 
   get analyticsTotalShifts(): number {
@@ -9395,13 +9949,17 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   get recentClockInBeads(): any[] {
+    const key = `${this._analyticsCacheVersion}|${this.shifts.length}|${this.timesheetList.length}|${this.analyticsStartDate}|${this.analyticsEndDate}`;
+    if (key === this._recentBeadsKey) return this._recentBeadsCache;
+    this._recentBeadsKey = key;
+
     const now = new Date();
     const pastShifts = this.filteredAnalyticsShifts
       .filter(s => s.status === 'Completed' || (s.endsAtUtc && new Date(s.endsAtUtc) < now))
       .sort((a, b) => new Date(b.startsAtUtc).getTime() - new Date(a.startsAtUtc).getTime())
       .slice(0, 10);
 
-    return pastShifts.map(s => {
+    this._recentBeadsCache = pastShifts.map(s => {
       const ts = this.timesheetList.find(t => t.id === s.id || t.shiftCode === s.shiftCode);
       const isLate = this.isShiftLate(s);
       let diffMinutes = 0;
@@ -9442,9 +10000,14 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         tooltip
       };
     });
+    return this._recentBeadsCache;
   }
 
   get venueDistribution(): { name: string; hours: number; gross: number; percentage: number; shiftCount: number; effectiveRate: number; isPrimary: boolean }[] {
+    const key = `${this._analyticsCacheVersion}|${this.shifts.length}|${this.analyticsStartDate}|${this.analyticsEndDate}`;
+    if (key === this._venueDistKey) return this._venueDistCache;
+    this._venueDistKey = key;
+
     const map = new Map<string, { hours: number; gross: number; count: number }>();
     const totalHours = this.analyticsPlannedHours || 1;
 
@@ -9476,7 +10039,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     if (list.length > 0) {
       list[0].isPrimary = true;
     }
-    return list;
+    this._venueDistCache = list;
+    return this._venueDistCache;
   }
 
   isPastDate(d: string | Date | undefined): boolean {
@@ -9643,6 +10207,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   }
 
   get displayedStatementShifts(): Shift[] {
+    const key = `${this._analyticsCacheVersion}|${this.shifts.length}|${this.timesheetList.length}|${this.analyticsStartDate}|${this.analyticsEndDate}|${this.statementFilter}|${this.statementSearch}|${this.stmtSortCol}|${this.stmtSortDir}`;
+    if (key === this._displayedStmtKey) return this._displayedStmtCache;
+    this._displayedStmtKey = key;
+
     const now = new Date();
     let list = this.filteredAnalyticsShifts;
 
@@ -9669,7 +10237,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     }
 
     const mult = this.stmtSortDir === 'asc' ? 1 : -1;
-    return [...list].sort((a: any, b: any) => {
+    this._displayedStmtCache = [...list].sort((a: any, b: any) => {
       if (this.stmtSortCol === 'startsAtUtc') {
         const tA = a.startsAtUtc ? new Date(a.startsAtUtc).getTime() : 0;
         const tB = b.startsAtUtc ? new Date(b.startsAtUtc).getTime() : 0;
@@ -9695,6 +10263,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       const sB = String(b[this.stmtSortCol] || '').toLowerCase();
       return sA.localeCompare(sB, undefined, { numeric: true }) * mult;
     });
+    return this._displayedStmtCache;
   }
 
   get statementTotalClockedHours(): number {
@@ -10237,6 +10806,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.estimatedTaxWithholdingPercent = res.data.estimatedTaxWithholdingPercent ?? 0.0;
           this.paydayFrequency = res.data.paydayFrequency || 'Weekly';
           this.paydaySpecificDay = res.data.paydaySpecificDay || 'Friday';
+          this.enforceGeofenceClockInOut = res.data.enforceGeofenceClockInOut ?? true;
           this.requireBiometricClockIn = !!res.data.requireBiometricClockIn;
           this.requireFacialSnapshotClockIn = !!res.data.requireFacialSnapshotClockIn;
           this.reportSubmissionGraceMinutes = res.data.reportSubmissionGraceMinutes ?? 30;
@@ -10254,7 +10824,11 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         this.isLoading = false;
         if (res.isSuccess && res.data) {
           this.shifts = res.data;
+          this._analyticsCacheVersion++;
+          this.upcomingBannerShifts = this.getUpcomingBannerShifts();
           this.generateCalendar();
+          this.tickUpcomingShiftCountdown();
+          this.tryOpenDeepLinkedClockOutModal();
         }
       },
       error: () => {
@@ -10263,6 +10837,24 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       }
     });
     this.loadLeaveRequests();
+  }
+
+  /**
+   * Opens the End-of-Shift Clock-Out / Extend popup immediately when navigated via a deep-linked
+   * Push, In-App, or Email notification (?action=clockout&shiftId=...).
+   */
+  private tryOpenDeepLinkedClockOutModal(): void {
+    if (!this.pendingDeepLinkClockOutShiftId || !this.shifts || this.shifts.length === 0) return;
+
+    const target = this.shifts.find(s => s.id === this.pendingDeepLinkClockOutShiftId);
+    this.pendingDeepLinkClockOutShiftId = null;
+
+    if (target && target.isClockedIn && !target.isClockedOut) {
+      this.dismissedClockOutShiftIds.delete(target.id);
+      this.activeClockOutShift = target;
+      this.showClockOutPopupModal = true;
+      this.tickUpcomingShiftCountdown();
+    }
   }
 
   getCountdown(s: Shift): string {
@@ -10393,6 +10985,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         this.isLoading = false;
         if (res.isSuccess && res.data) {
           this.timesheetList = res.data;
+          this._analyticsCacheVersion++;
         }
       },
       error: () => {

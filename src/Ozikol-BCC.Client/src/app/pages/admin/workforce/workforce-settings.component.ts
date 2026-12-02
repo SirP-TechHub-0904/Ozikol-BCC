@@ -98,12 +98,15 @@ interface WorkforcePolicies {
  */
 export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance' | 'forms' | 'staff-types' | 'documents' | 'emergency' | 'payroll';
 
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+import { canEditFeatureScope, isReadOnlyUser } from '../../../core/utils/user-role.utils';
+
 @Component({
   selector: 'app-workforce-settings',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
-    <div class="settings-page">
+    <div class="settings-page" [class.readonly-settings]="!canEditSettings">
       <!-- Canonical Dashboard Page Header -->
       <div class="page-header">
         <div class="header-left">
@@ -130,6 +133,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
           <button type="button" class="btn btn-outline" (click)="loadAllData()">
             <span class="material-symbols-outlined" [class.spin]="isLoading">refresh</span> Refresh
           </button>
+          <ng-container *ozCanEdit="'bcp-staff-rota'">
           <button
             type="button"
             class="btn btn-primary"
@@ -165,6 +169,7 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
             <span class="material-symbols-outlined spin" *ngIf="isSavingPolicies">sync</span>
             {{ isSavingPolicies ? 'Saving...' : 'Save Policies' }}
           </button>
+          </ng-container>
         </div>
       </div>
 
@@ -1075,12 +1080,12 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
             </div>
             <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
               <span style="font-size: 11.5px; font-weight: 600; color: #64748b;">Quick Presets:</span>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 10" (click)="policies.reportSubmissionGraceMinutes = 10">10 min</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 15" (click)="policies.reportSubmissionGraceMinutes = 15">15 min</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 30" (click)="policies.reportSubmissionGraceMinutes = 30">30 min (Default)</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 45" (click)="policies.reportSubmissionGraceMinutes = 45">45 min</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 60" (click)="policies.reportSubmissionGraceMinutes = 60">1 hour</button>
-              <button type="button" class="btn btn-sm btn-outline" [class.btn-primary]="policies.reportSubmissionGraceMinutes === 120" (click)="policies.reportSubmissionGraceMinutes = 120">2 hours</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 10 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 10">10 min</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 15 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 15">15 min</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 30 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 30">30 min (Default)</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 45 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 45">45 min</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 60 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 60">1 hour</button>
+              <button type="button" class="btn btn-sm" [ngClass]="policies.reportSubmissionGraceMinutes === 120 ? 'btn-primary' : 'btn-outline'" (click)="policies.reportSubmissionGraceMinutes = 120">2 hours</button>
             </div>
           </div>
 
@@ -1780,6 +1785,25 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
     </div>
   `,
   styles: [`
+    /* Enforce Read-Only lock across all 7 Rota Settings tabs without blocking tab navigation or refresh */
+    .readonly-settings .btn-primary,
+    .readonly-settings .action-btn,
+    .readonly-settings .btn-danger,
+    .readonly-settings .btn-reset,
+    .readonly-settings .save-footer,
+    .readonly-settings .policy-footer {
+      display: none !important;
+    }
+    .readonly-settings input,
+    .readonly-settings select,
+    .readonly-settings textarea,
+    .readonly-settings .earnings-mode-card,
+    .readonly-settings .grace-preset-btn,
+    .readonly-settings .toggle-switch,
+    .readonly-settings .switch {
+      pointer-events: none !important;
+      opacity: 0.78;
+    }
     .settings-page {
       padding: 1.5rem 2rem;
       background-color: #f8fafc;
@@ -3834,6 +3858,8 @@ export type WorkforceSettingsTab = 'roles' | 'shift-id' | 'breaks' | 'attendance
   `]
 })
 export class WorkforceSettingsComponent implements OnInit {
+  /** True only when caller has write authority for Workforce settings (false for Read-Only groups). */
+  readonly canEditSettings: boolean = canEditFeatureScope('bcp-staff-rota') && !isReadOnlyUser();
   /** Active settings tab including payroll, policy configurator, and operational definitions */
   activeTab: WorkforceSettingsTab = 'roles';
   isLoading = false;

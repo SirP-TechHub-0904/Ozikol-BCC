@@ -10,10 +10,12 @@ import { ToastService } from '../../../core/services/toast.service';
  * High-fidelity executive cockpit displaying KPI metrics, venue labor spend breakdowns,
  * attendance compliance distribution, and interactive staff directory with rating scorecards.
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-analytics',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Canonical Page Header -->
@@ -45,11 +47,11 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined">event_note</span>
             <span>Shift Manager</span>
           </a>
-          <a routerLink="/workforce/console/enroll" class="btn btn-outline" title="Send One-Time Registration Invitation">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/enroll" class="btn btn-outline" title="Send One-Time Registration Invitation">
             <span class="material-symbols-outlined">mail</span>
             <span>Invite to Register</span>
           </a>
-          <a routerLink="/workforce/console/staff/create" class="btn btn-primary" title="Register Staff In-House">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/staff/create" class="btn btn-primary" title="Register Staff In-House">
             <span class="material-symbols-outlined">person_add</span>
             <span>Full Staff Registration</span>
           </a>
@@ -200,19 +202,19 @@ import { ToastService } from '../../../core/services/toast.service';
                 <span class="material-symbols-outlined text-blue">event_upcoming</span>
               </div>
               <div>
-                <h3>Upcoming Scheduled Shifts</h3>
-                <p class="card-sub">Next 5 operational shift deployments, venue assignments, and allocated personnel.</p>
+                <h3>Active &amp; Upcoming Shifts</h3>
+                <p class="card-sub">Live on-duty, extended, and next upcoming operational shift deployments.</p>
               </div>
             </div>
             <div class="header-bar-right">
               <span class="counter-pill" *ngIf="upcomingShifts.length > 0">
-                {{ upcomingShifts.length }} Next Shift{{ upcomingShifts.length > 1 ? 's' : '' }}
+                {{ upcomingShifts.length }} Active / Upcoming
               </span>
               <a routerLink="/workforce/console/schedule" class="btn btn-outline" title="Open Master Rota Calendar">
                 <span class="material-symbols-outlined">calendar_month</span>
                 <span>Rota Calendar</span>
               </a>
-              <a routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Schedule New Work Assignment">
+              <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary" title="Schedule New Work Assignment">
                 <span class="material-symbols-outlined">add</span>
                 <span>Schedule Shift</span>
               </a>
@@ -230,7 +232,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined empty-icon">event_available</span>
             <h4>No Upcoming Shifts in Queue</h4>
             <p>All planned shifts are completed or no future duties have been scheduled yet.</p>
-            <a routerLink="/workforce/console/schedule/create" class="btn btn-primary btn-sm">
+            <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary btn-sm">
               <span class="material-symbols-outlined">add</span>
               <span>Schedule New Shift</span>
             </a>
@@ -258,6 +260,12 @@ import { ToastService } from '../../../core/services/toast.service';
                       <span class="shift-status-tag" [ngClass]="getShiftStatusTagClass(shift)">
                         {{ getDisplayStatus(shift) }}
                       </span>
+                      <span
+                        *ngIf="getShiftExtraMinutes(shift) > 0"
+                        style="display: inline-flex; align-items: center; gap: 3px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: 2px 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; white-space: nowrap;"
+                      >
+                        +{{ getShiftExtraMinutes(shift) }}m Extended
+                      </span>
                     </div>
                   </td>
                   <td>
@@ -280,6 +288,13 @@ import { ToastService } from '../../../core/services/toast.service';
                         <span>{{ shift.startsAtUtc | date:'HH:mm' }} &ndash; {{ shift.endsAtUtc | date:'HH:mm' }}</span>
                         <span class="duration-pill" *ngIf="getShiftDurationHours(shift)">({{ getShiftDurationHours(shift) }})</span>
                         <span class="overnight-pill" *ngIf="shift.isOvernight">Overnight</span>
+                      </div>
+                      <div
+                        *ngIf="getShiftExtraMinutes(shift) > 0"
+                        style="display: inline-flex; align-items: center; gap: 4px; margin-top: 3px; font-size: 11px; font-weight: 700; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; padding: 2px 7px; border-radius: 6px; width: fit-content;"
+                      >
+                        <span class="material-symbols-outlined" style="font-size: 13px;">more_time</span>
+                        <span>Extended until {{ getShiftEffectiveEndDate(shift) | date:'HH:mm' }} (+{{ getShiftExtraMinutes(shift) }}m max)</span>
                       </div>
                     </div>
                   </td>
@@ -390,7 +405,7 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="material-symbols-outlined">check_circle</span>
                   <span class="compliance-title">On-Time Check-In</span>
                 </div>
-                <div class="compliance-count">{{ analytics?.attendanceDistribution?.OnTime ?? 0 }}</div>
+                <div class="compliance-count">{{ analytics?.attendanceDistribution?.onTime ?? analytics?.attendanceDistribution?.OnTime ?? 0 }}</div>
               </div>
 
               <!-- Late Arrivals (Clickable) -->
@@ -403,7 +418,7 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="material-symbols-outlined">schedule</span>
                   <span class="compliance-title">Late Arrivals (&gt;5m)</span>
                 </div>
-                <div class="compliance-count">{{ analytics?.attendanceDistribution?.LateArrivals ?? 0 }}</div>
+                <div class="compliance-count">{{ analytics?.attendanceDistribution?.lateArrivals ?? analytics?.attendanceDistribution?.LateArrivals ?? 0 }}</div>
               </div>
 
               <!-- Geofence Violations (Clickable) -->
@@ -416,7 +431,7 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="material-symbols-outlined">wrong_location</span>
                   <span class="compliance-title">Geofence Violations</span>
                 </div>
-                <div class="compliance-count">{{ analytics?.attendanceDistribution?.GeofenceViolations ?? 0 }}</div>
+                <div class="compliance-count">{{ analytics?.attendanceDistribution?.geofenceViolations ?? analytics?.attendanceDistribution?.GeofenceViolations ?? 0 }}</div>
               </div>
 
               <!-- No-Shows (Clickable) -->
@@ -429,7 +444,7 @@ import { ToastService } from '../../../core/services/toast.service';
                   <span class="material-symbols-outlined">person_off</span>
                   <span class="compliance-title">Unexcused No-Shows</span>
                 </div>
-                <div class="compliance-count">{{ analytics?.attendanceDistribution?.NoShows ?? 0 }}</div>
+                <div class="compliance-count">{{ analytics?.attendanceDistribution?.noShows ?? analytics?.attendanceDistribution?.NoShows ?? 0 }}</div>
               </div>
             </div>
           </div>
@@ -504,7 +519,14 @@ import { ToastService } from '../../../core/services/toast.service';
                     <span class="staff-type-pill" *ngIf="item.postName">{{ item.postName }}</span>
                   </td>
                   <td>
-                    <span class="rate-text">{{ item.startsAtUtc | date:'d MMM, HH:mm' }} – {{ item.endsAtUtc | date:'HH:mm' }}</span>
+                    <span class="rate-text">{{ item.startsAtUtc | date:'d MMM, HH:mm' }} &ndash; {{ item.endsAtUtc | date:'HH:mm' }}</span>
+                    <div
+                      *ngIf="item.extraMinutesRequested > 0"
+                      style="display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;"
+                    >
+                      <span class="material-symbols-outlined" style="font-size: 13px;">more_time</span>
+                      <span>Extended +{{ item.extraMinutesRequested }}m (until {{ (item.effectiveEndsAtUtc || item.endsAtUtc) | date:'HH:mm' }})</span>
+                    </div>
                   </td>
                   <td>
                     <span
@@ -554,7 +576,7 @@ import { ToastService } from '../../../core/services/toast.service';
                           <span class="material-symbols-outlined">event_note</span>
                           <span>View Shift Manager</span>
                         </a>
-                        <a routerLink="/workforce/console/schedule/create" class="btn btn-primary">
+                        <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary">
                           <span class="material-symbols-outlined">add</span>
                           <span>Schedule Shift</span>
                         </a>
@@ -2035,6 +2057,44 @@ export class WorkforceAnalyticsComponent implements OnInit {
     });
   }
 
+  /**
+   * Returns the highest requested/approved extra minutes across all staff assignments on a shift
+   * (e.g., if 4 staff are assigned and their extensions are +0m, +30m, +60m, +120m, returns 120).
+   */
+  getShiftExtraMinutes(shift: any): number {
+    if (!shift) return 0;
+    const direct = Number(shift.extraMinutesApproved || shift.extraMinutesRequested || 0);
+    const assignMax = Array.isArray(shift.assignments)
+      ? shift.assignments.reduce((max: number, a: any) => {
+          const val = Number(a?.extraMinutesApproved || a?.extraMinutesRequested || 0);
+          return val > max ? val : max;
+        }, 0)
+      : 0;
+    return Math.max(direct, assignMax);
+  }
+
+  /**
+   * Returns the effective end timestamp (scheduled end + highest staff extra minutes) for a shift.
+   */
+  getShiftEffectiveEndDate(shift: any): Date | null {
+    if (!shift?.endsAtUtc) return null;
+    const extraMins = this.getShiftExtraMinutes(shift);
+    return new Date(new Date(shift.endsAtUtc).getTime() + extraMins * 60 * 1000);
+  }
+
+  /**
+   * Determines whether a shift is actively on duty (clocked in / InProgress and not clocked out).
+   */
+  isShiftActivelyOnDuty(shift: any): boolean {
+    const st = (shift?.status || '').toLowerCase();
+    return !this.isShiftDone(shift) && !this.isShiftCancelled(shift) && !shift?.isClockedOut &&
+      (st === 'inprogress' || st === 'active' || !!shift?.isClockedIn || (!!shift?.clockInUtc && !shift?.clockOutUtc));
+  }
+
+  /**
+   * Loads active (including extended) and upcoming operational shifts, excluding completed,
+   * cancelled, missed, and non-active past shifts. Active shifts appear first.
+   */
   loadUpcomingShifts(): void {
     this.isLoadingUpcomingShifts = true;
     this.workforceService.getShifts().subscribe({
@@ -2042,8 +2102,21 @@ export class WorkforceAnalyticsComponent implements OnInit {
         this.isLoadingUpcomingShifts = false;
         const list = Array.isArray(res?.data) ? res.data : (Array.isArray(res) ? res : []);
         this.upcomingShifts = list
-          .filter((s: any) => !this.isShiftDone(s))
-          .sort((a: any, b: any) => new Date(b.startsAtUtc).getTime() - new Date(a.startsAtUtc).getTime())
+          .filter((s: any) => {
+            if (this.isShiftDone(s) || this.isShiftCancelled(s) || this.isShiftMissed(s)) return false;
+            // Always keep currently active / clocked-in shifts (including extended shifts past original end time)
+            if (this.isShiftActivelyOnDuty(s)) return true;
+            // Keep upcoming shifts whose effective end time (including extra minutes) is still in the future
+            const extraMs = this.getShiftExtraMinutes(s) * 60 * 1000;
+            const effEnd = s.endsAtUtc ? new Date(s.endsAtUtc).getTime() + extraMs : 0;
+            return effEnd > Date.now();
+          })
+          .sort((a: any, b: any) => {
+            const aAct = this.isShiftActivelyOnDuty(a) ? 1 : 0;
+            const bAct = this.isShiftActivelyOnDuty(b) ? 1 : 0;
+            if (aAct !== bAct) return bAct - aAct;
+            return new Date(a.startsAtUtc).getTime() - new Date(b.startsAtUtc).getTime();
+          })
           .slice(0, 5);
       },
       error: () => {
@@ -2095,14 +2168,15 @@ export class WorkforceAnalyticsComponent implements OnInit {
   }
 
   /**
-   * Determines whether a shift's scheduled end time has already passed.
+   * Determines whether a shift's effective end time (scheduled end + extra minutes) has already passed.
    *
    * @param shift Target shift record.
-   * @returns True if the shift end time is in the past.
+   * @returns True if the shift effective end time is in the past.
    */
   isShiftPast(shift: any): boolean {
     if (!shift?.endsAtUtc) return false;
-    return new Date(shift.endsAtUtc).getTime() < Date.now();
+    const extraMs = this.getShiftExtraMinutes(shift) * 60 * 1000;
+    return (new Date(shift.endsAtUtc).getTime() + extraMs) < Date.now();
   }
 
   /**
@@ -2138,6 +2212,7 @@ export class WorkforceAnalyticsComponent implements OnInit {
   getShiftRowClass(shift: any): string {
     if (this.isShiftCancelled(shift)) return 'shift-row-cancelled';
     if (this.isShiftDone(shift)) return 'shift-row-completed';
+    if (this.isShiftActivelyOnDuty(shift)) return 'shift-row-active';
     if (this.isShiftPast(shift)) {
       const hasClockInOrReport = !!(shift?.clockInUtc || shift?.isClockedIn || shift?.reportContent || shift?.reportSubmissionUtc || shift?.reportSubmittedAtUtc);
       return hasClockInOrReport ? 'shift-row-completed' : 'shift-row-missed';
@@ -2152,6 +2227,7 @@ export class WorkforceAnalyticsComponent implements OnInit {
   getDisplayStatus(shift: any): string {
     if (this.isShiftCancelled(shift)) return 'Cancelled';
     if (this.isShiftDone(shift)) return 'Completed';
+    if (this.isShiftActivelyOnDuty(shift)) return 'On Duty';
     if (this.isShiftPast(shift)) {
       const hasClockInOrReport = !!(shift?.clockInUtc || shift?.isClockedIn || shift?.reportContent || shift?.reportSubmissionUtc || shift?.reportSubmittedAtUtc);
       return hasClockInOrReport ? 'Completed' : 'Missed';
@@ -2215,8 +2291,24 @@ export class WorkforceAnalyticsComponent implements OnInit {
     });
   }
 
+  /**
+   * Returns active on-duty staff members (excluding already clocked-out or completed shifts),
+   * sorted so actively clocked-in personnel appear first.
+   */
   get filteredActiveDuty(): any[] {
-    const active = this.liveDutyFeed.filter(i => i.guardId && (i.clockInUtc || i.shiftStatus === 'InProgress' || i.shiftStatus === 'Scheduled' || i.shiftStatus === 'Confirmed'));
+    const active = this.liveDutyFeed
+      .filter(i =>
+        !i.clockOutUtc &&
+        i.shiftStatus !== 'Completed' &&
+        i.shiftStatus !== 'Cancelled' &&
+        (i.guardId || i.clockInUtc) &&
+        (i.clockInUtc || i.shiftStatus === 'InProgress' || i.shiftStatus === 'Scheduled' || i.shiftStatus === 'Confirmed')
+      )
+      .sort((a, b) => {
+        const aIn = a.clockInUtc ? 1 : 0;
+        const bIn = b.clockInUtc ? 1 : 0;
+        return bIn - aIn;
+      });
     if (!this.searchQuery || !this.searchQuery.trim()) return active;
     const q = this.searchQuery.toLowerCase().trim();
     return active.filter(i =>
