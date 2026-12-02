@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.EntityFrameworkCore;
 using Ozikol.Central.Services;
 using Ozikol.MasterDomain.Models;
 using Ozikol.MasterPersistence.EF.MasterSQL;
@@ -167,6 +168,38 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants.Databases
                 _logger.LogError(ex, "Failed to load database suite status.");
                 TempData["Error"] = "Unable to inspect database fleet health.";
             }
+        }
+
+        /// <summary>
+        /// Handles HTTP POST requests to apply all pending EF Core migrations to the Central Master Catalog Database.
+        /// </summary>
+        /// <returns>Redirects back to the Database Suite page with a status notification.</returns>
+        public async Task<IActionResult> OnPostMigrateMasterAsync()
+        {
+            try
+            {
+                var pending = (await _dbContext.Database.GetPendingMigrationsAsync()).ToList();
+                if (pending.Count == 0)
+                {
+                    TempData["Success"] = "Master Catalog Database is already up to date.";
+                    return RedirectToPage();
+                }
+
+                await _dbContext.Database.MigrateAsync();
+                _logger.LogInformation(
+                    "SuperAdmin applied {Count} pending migration(s) to Master Catalog Database: {Migrations}",
+                    pending.Count,
+                    string.Join(", ", pending));
+
+                TempData["Success"] = $"Applied {pending.Count} pending migration(s) to Master Catalog Database successfully.";
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to apply pending migrations to Master Catalog Database.");
+                TempData["Error"] = $"Master Catalog migration failed: {ex.Message}";
+            }
+
+            return RedirectToPage();
         }
 
         /// <summary>
