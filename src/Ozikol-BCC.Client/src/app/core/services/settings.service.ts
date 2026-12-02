@@ -158,20 +158,34 @@ export class SettingsService {
       error: (err) => console.warn('Using default terminology aliases.', err)
     });
 
-    // 3. Load Database Feature Flags & Central Entitlements
+    // 3. Load Database Feature Flags & Central Entitlements (with fail-safe localStorage cache)
+    const cachedFeatures = this.readCachedFeatureFlags();
+    if (cachedFeatures && (this.featuresSubject.value.activeFeatures?.length ?? 0) === 0) {
+      this.featuresSubject.next(cachedFeatures);
+    }
+
     this.api.get<any>('SettingsApi/features').subscribe({
       next: (res) => {
         if (res && res.isSuccess && res.data) {
-          this.featuresSubject.next({
+          const fresh: FeatureFlags = {
             enableChat: res.data.enableChat ?? true,
             enableEVoting: res.data.enableEVoting ?? true,
             enableGrants: res.data.enableGrants ?? true,
             enableAts: res.data.enableAts ?? true,
             activeFeatures: res.data.activeFeatures || []
-          });
+          };
+          this.writeCachedFeatureFlags(fresh);
+          this.featuresSubject.next(fresh);
         }
       },
-      error: (err) => console.warn('Using default feature flags.', err)
+      error: (err) => {
+        // Fail-safe: on 500 or network error (e.g. pending DB migration), preserve last-known active features
+        console.warn('Feature entitlements fetch failed; preserving last-known cached entitlements.', err);
+        const fallback = this.readCachedFeatureFlags();
+        if (fallback) {
+          this.featuresSubject.next(fallback);
+        }
+      }
     });
 
     // 4. Load Database Currency & Operating Country Defaults
@@ -272,5 +286,41 @@ export class SettingsService {
    */
   public get customerTermPlural(): string {
     return this.clientConfigSubject.value.customerTermPlural || 'Customers';
+  }
+
+  private get featureCacheStorageKey(): string {
+    const host = typeof window !== 'undefined' ? (window.location.host || 'default').toLowerCase() : 'default';
+    return `ozikol_cached_features_${host}`;
+  }
+
+  /**
+   * Reads the last-known valid tenant feature entitlements from localStorage for fail-safe resilience.
+   */
+  private readCachedFeatureFlags(): FeatureFlags | null {
+    try {
+      const raw = localStorage.getItem(this.featureCacheStorageKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && Array.isArray(parsed.activeFeatures)) {
+        return {
+          enableChat: parsed.enableChat ?? true,
+          enableEVoting: parsed.enableEVoting ?? true,
+          enableGrants: parsed.enableGrants ?? true,
+          enableAts: parsed.enableAts ?? true,
+          activeFeatures: parsed.activeFeatures
+        };
+      }
+    } catch { /* ignore malformed storage */ }
+    return null;
+  }
+
+  /**
+   * Persists confirmed 200 OK tenant feature entitlements to localStorage so transient 500s
+   * or pending DB migrations never falsely lock out paying tenants.
+   */
+  private writeCachedFeatureFlags(flags: FeatureFlags): void {
+    try {
+      localStorage.setItem(this.featureCacheStorageKey, JSON.stringify(flags));
+    } catch { /* ignore storage quota errors */ }
   }
 }

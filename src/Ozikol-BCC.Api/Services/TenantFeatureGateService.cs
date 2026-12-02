@@ -58,11 +58,32 @@ namespace Ozikol_BCC.Api.Services
                 return cached;
             }
 
+            // Explicit minimal projection: selects ONLY core entitlement columns so adding unrelated
+            // columns to MasterTenantCatalog (pending a manual DB migration) can never break Flat Rate
+            // or feature entitlement resolution with SQL Error 207 (Invalid column name).
             var tenant = await _masterCatalogDbContext.MasterTenantCatalogs
                 .AsNoTracking()
-                .Include(t => t.FeatureSubscriptions)
-                    .ThenInclude(s => s.MasterFeatureCatalog)
-                .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == cleanKey, cancellationToken);
+                .Where(t => t.TenantKey.ToLower() == cleanKey)
+                .Select(t => new
+                {
+                    t.Id,
+                    t.HasFlatRatePlan,
+                    t.FlatRateExpiresAtUtc,
+                    t.FlatRatePlanName,
+                    t.FlatRatePrice,
+                    t.FlatRateCadence,
+                    t.DefaultCurrencyCode,
+                    t.UseCustomPricing
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            var tenantSubscriptions = tenant != null
+                ? await _masterCatalogDbContext.MasterTenantFeatureSubscriptions
+                    .AsNoTracking()
+                    .Include(s => s.MasterFeatureCatalog)
+                    .Where(s => s.MasterTenantCatalogId == tenant.Id)
+                    .ToListAsync(cancellationToken)
+                : new List<MasterTenantFeatureSubscription>();
 
             var allActiveFeatures = await _masterCatalogDbContext.MasterFeatureCatalogs
                 .AsNoTracking()
@@ -79,11 +100,10 @@ namespace Ozikol_BCC.Api.Services
             int? flatRateDaysRemaining = (isFlatRateActive && tenant?.FlatRateExpiresAtUtc.HasValue == true)
                 ? (int)Math.Ceiling((tenant.FlatRateExpiresAtUtc.Value - now).TotalDays)
                 : null;
-            var subscriptionsByFeatureCode = tenant?.FeatureSubscriptions?
+            var subscriptionsByFeatureCode = tenantSubscriptions
                 .Where(s => s.MasterFeatureCatalog != null)
                 .GroupBy(s => s.MasterFeatureCatalog.FeatureCode, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.ExpiresAtUtc).First(), StringComparer.OrdinalIgnoreCase)
-                ?? new Dictionary<string, MasterTenantFeatureSubscription>(StringComparer.OrdinalIgnoreCase);
+                .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.ExpiresAtUtc).First(), StringComparer.OrdinalIgnoreCase);
 
             string currCode = !string.IsNullOrWhiteSpace(tenant?.DefaultCurrencyCode)
                 ? tenant!.DefaultCurrencyCode.Trim().ToUpperInvariant()
