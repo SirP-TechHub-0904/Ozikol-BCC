@@ -6,12 +6,13 @@ import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { PageHeaderComponent, PageHeaderButton } from '../../../shared/components/page-header/page-header.component';
 import { TranslatePipe } from '../../../core/pipes/translate.pipe';
+import { TermPipe } from '../../../core/pipes/term.pipe';
 import { TranslationService } from '../../../core/services/translation.service';
 
 @Component({
   selector: 'app-user-details',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent, TranslatePipe],
+  imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent, TranslatePipe, TermPipe],
   template: `
     <div class="user-details-page" *ngIf="user">
       <!-- Standardized Page Header -->
@@ -19,7 +20,7 @@ import { TranslationService } from '../../../core/services/translation.service';
         [eyebrow]="'user_details.header_eyebrow' | translate:'360° MEMBER COMMAND CENTER'"
         icon="account_circle"
         [title]="user.fullName || ('user_details.header_title' | translate:'Member Details')"
-        [subtitle]="'Member ID: ' + sanitizeId(user.memberId || 'N/A') + ' • ' + (user.designation || 'Member') + ' • ' + (user.categoryName || ('user_details.spec_category' | translate:'Unassigned Category'))"
+        [subtitle]="('user' | term) + ' ID: ' + sanitizeId(user.memberId || 'N/A') + ' • ' + (user.designation || ('user' | term)) + ' • ' + (user.categoryName || ('user_details.spec_category' | translate:'Unassigned Category'))"
         [buttons]="headerButtons"
         [loading]="isLoading"
       ></app-page-header>
@@ -1679,7 +1680,9 @@ export class UserDetailsComponent implements OnInit {
     const isCurrentlySuspended = this.user.userStatus === 'Suspended';
     const shouldSuspend = targetAction ? (targetAction === 'suspend') : !isCurrentlySuspended;
 
-    const title = shouldSuspend ? 'Suspend Member Account' : 'Reactivate Member Account';
+    const title = shouldSuspend
+      ? this.translationService.applyCentralTerminology('Suspend Member Account')
+      : this.translationService.applyCentralTerminology('Reactivate Member Account');
     const message = shouldSuspend
       ? `Are you sure you want to temporarily suspend access for '${this.user.fullName}'?`
       : `Are you sure you want to restore full workspace access for '${this.user.fullName}'?`;
@@ -1730,7 +1733,7 @@ export class UserDetailsComponent implements OnInit {
 
   async confirmDeleteUser(): Promise<void> {
     const confirmed = await this.toast.confirm(
-      'Delete Member Account',
+      this.translationService.applyCentralTerminology('Delete Member Account'),
       `You are about to permanently destroy the member account for '${this.user.fullName}' (${this.user.email}).`,
       'Permanently Delete User',
       'Cancel',
@@ -1746,7 +1749,7 @@ export class UserDetailsComponent implements OnInit {
 
     this.api.delete<any>(`UsersApi/${this.userId}`).subscribe({
       next: () => {
-        this.toast.success('Member account deleted permanently.');
+        this.toast.success(this.translationService.applyCentralTerminology('Member account deleted permanently.'));
         this.router.navigate(['/users/console/list']);
       },
       error: (err) => {

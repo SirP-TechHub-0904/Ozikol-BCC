@@ -4,6 +4,7 @@ import { RouterModule } from '@angular/router';
 import { Chart, registerables } from 'chart.js';
 import { ApiService } from '../../../core/services/api.service';
 import { TranslatePipe } from '../../../core/pipes/translate.pipe';
+import { TermPipe } from '../../../core/pipes/term.pipe';
 import { TranslationService } from '../../../core/services/translation.service';
 
 Chart.register(...registerables);
@@ -11,7 +12,7 @@ Chart.register(...registerables);
 @Component({
   selector: 'app-user-dashboard',
   standalone: true,
-  imports: [CommonModule, RouterModule, TranslatePipe],
+  imports: [CommonModule, RouterModule, TranslatePipe, TermPipe],
   template: `
     <div class="user-dashboard-page">
       <!-- Canonical Page Header Card -->
@@ -22,7 +23,7 @@ Chart.register(...registerables);
             <span class="sep">/</span>
             <span>Identity &amp; Users</span>
             <span class="sep">/</span>
-            <span class="current">Member Directory</span>
+            <span class="current">{{ 'user' | term }} Directory</span>
           </div>
           <div class="title-row">
             <span class="material-symbols-outlined header-icon text-blue">groups</span>

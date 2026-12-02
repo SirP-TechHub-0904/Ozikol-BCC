@@ -3,7 +3,7 @@
 This document serves as the permanent memory bank and behavioral guidelines for all AI coding agents working in this repository. These rules apply to every prompt and session.
 
 > [!IMPORTANT]
-> **Active Rule Set**: This master memory bank is also modularized into `.agents/rules/` (`01-architecture-database-ai.md`, `02-translation-localization.md`, `03-ui-ux-design-standards.md`, `04-git-workflow-code-quality.md`, `05-notifications-communications.md`, `06-error-codes-handling.md`, `07-sidebar-navigation-hierarchy.md`, `08-currency-isolation-standards.md`) to guarantee 100% prompt injection with zero byte truncation across all AI agent sessions. Always adhere strictly to all rules in this document and in `.agents/rules/`.
+> **Active Rule Set**: This master memory bank is also modularized into `.agents/rules/` (`01-architecture-database-ai.md`, `02-translation-localization.md`, `03-ui-ux-design-standards.md`, `04-git-workflow-code-quality.md`, `05-notifications-communications.md`, `06-error-codes-handling.md`, `07-sidebar-navigation-hierarchy.md`, `08-currency-isolation-standards.md`, `09-central-user-terminology-standards.md`, `10-readonly-access-pii-redaction.md`) to guarantee 100% prompt injection with zero byte truncation across all AI agent sessions. Always adhere strictly to all rules in this document and in `.agents/rules/`.
 
 ---
 
@@ -462,3 +462,19 @@ This document serves as the permanent memory bank and behavioral guidelines for 
      * Dedicated strictly to individual staff, employees, or users accessing their own personal schedule, assignments, timesheets, documents, time-off requests, and clock-in/out attendance.
      * Decorated with `[Authorize]` and `[RequireFeature("<feature-slug>", allowReadOnly: true, allowMemberAccess: true)]`.
      * Scoped 100% to the authenticated user's data (`UserId == CurrentUserId`), preventing any privilege escalation or administrative leak.
+
+
+---
+
+## 28. Central Dual-Terminology Standard (Internal Users vs. Store Customers — Mandatory)
+* **Central Source of Truth (`MasterTenantCatalog`)**:
+  * Every tenant organization defines two singular/plural terminology pairs managed in **Ozikol Central**:
+    * **Internal People** (`InternalUserTermSingular` / `InternalUserTermPlural`, neutral fallback `"User"` / `"Users"`): e.g., `Staff / Staff` for Workforce/Shift and Café staff teams, `Member / Members` for Associations/Churches, `Employee / Employees`. NEVER fall back to `"Member"` / `"Members"` — the ONLY permitted fallback is `"User"` / `"Users"`.
+    * **Store Buyers** (`CustomerTermSingular` / `CustomerTermPlural`, default `"Customer"` / `"Customers"`): used exclusively by the Store feature (`bcp-store-ecommerce`) for storefront buyers (`BcpUserType.Customer = 2`).
+  * **Always Store Both Singular & Plural**: Never auto-append `"s"` in code (e.g., `"Staff"` plural is `"Staff"`, never `"Staffs"`).
+* **Zero URL Renaming & Zero Regression**:
+  * Keep all existing routes (`/users/console`, `/users/workspace`, `/dashboard/workspace`, `/workforce/*`) and internal role constants (`SystemRoles.Member`) untouched — only UI labels dynamically bind to Central terminology.
+  * Distribute via `SetupApi/client-config` (`GetClientAppConfigQuery`) with mandatory defensive `try-catch` schema fallback (Rule 5) so unmigrated databases never crash.
+* **Zero Hardcoded `"Member"` / `"Members"` in Core UI & Sidebars**:
+  * Core Angular & Flutter sidebars, User Directory screens, Workspace headers, and invitation labels MUST bind dynamically to Central `internalUserTermSingular` / `internalUserTermPlural` (`SettingsService` / `term` pipe in Angular; tenant config state in Flutter).
+* **Full Specification Reference**: See `.agents/rules/09-central-user-terminology-standards.md`.

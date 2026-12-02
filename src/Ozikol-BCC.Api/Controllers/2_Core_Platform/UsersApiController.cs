@@ -70,8 +70,8 @@ namespace Ozikol_BCC.Api.Controllers
                 ? await _dbContext.UserRoles.Where(ur => ur.RoleId == superAdminRole.Id).Select(ur => ur.UserId).ToListAsync() 
                 : new List<string>();
 
-            // Organizational members query (hiding root SuperAdmin)
-            var memberQuery = _dbContext.Users.Where(u => !superAdminUserIds.Contains(u.Id));
+            // Organizational internal users query (hiding root SuperAdmin and external Store customers)
+            var memberQuery = _dbContext.Users.Where(u => !superAdminUserIds.Contains(u.Id) && u.UserType != BcpUserType.Customer);
 
             var totalMembers = await memberQuery.CountAsync();
             var activeMembers = await memberQuery.CountAsync(u => u.UserStatus == UserStatus.Active);

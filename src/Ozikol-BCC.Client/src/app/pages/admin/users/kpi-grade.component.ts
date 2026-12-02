@@ -5,11 +5,12 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { PageHeaderComponent, PageHeaderButton } from '../../../shared/components/page-header/page-header.component';
+import { TermPipe } from '../../../core/pipes/term.pipe';
 
 @Component({
   selector: 'app-kpi-grade',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent],
+  imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent, TermPipe],
   template: `
     <div class="grade-page" *ngIf="user">
       <!-- Standardized Page Header -->
@@ -17,7 +18,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
         eyebrow="PERFORMANCE EVALUATION"
         icon="assignment_turned_in"
         [title]="'Grade Scorecard: ' + user.fullName"
-        [subtitle]="'Member ID: ' + (user.memberId || 'N/A') + ' • ' + (user.categoryName || 'General')"
+        [subtitle]="('user' | term) + ' ID: ' + (user.memberId || 'N/A') + ' • ' + (user.categoryName || 'General')"
         [buttons]="headerButtons"
         [loading]="isLoading || isSaving"
       ></app-page-header>

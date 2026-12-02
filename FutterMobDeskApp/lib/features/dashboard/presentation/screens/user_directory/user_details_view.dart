@@ -1051,7 +1051,7 @@ class _UserDetailsViewState extends ConsumerState<UserDetailsView> {
               final actionButton = ElevatedButton.icon(
                 onPressed: _openGradeMemberDialog,
                 icon: const Icon(Icons.assignment_turned_in_rounded, size: 14, color: Colors.white),
-                label: const Text('Grade Member', style: TextStyle(color: Colors.white, fontSize: 12)),
+                label: Text('Grade ${ref.userTermSingular}', style: const TextStyle(color: Colors.white, fontSize: 12)),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),

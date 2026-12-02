@@ -67,6 +67,38 @@
                     <span asp-validation-for="Input.ReferredBy" class="field-validation-error"></span>
                     <span class="form-help">Partner referral promo code if introduced via an affiliate partner.</span>
                 </div>
+
+                @* Central Users Terminology *@
+                <div class="form-group" style="margin-top: 14px; padding: 14px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-bg-surface-elevated);">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; margin-bottom: 8px;">
+                        <label class="form-label" style="margin: 0; font-weight: 700; font-size: 13px;">Users Terminology</label>
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11px;" onclick="document.getElementById('createIntSing').value='User';document.getElementById('createIntPlur').value='Users';">User / Users</button>
+                            <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11px;" onclick="document.getElementById('createIntSing').value='Staff';document.getElementById('createIntPlur').value='Staff';">Staff / Staff</button>
+                            <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11px;" onclick="document.getElementById('createIntSing').value='Member';document.getElementById('createIntPlur').value='Members';">Member / Members</button>
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+                        <div>
+                            <label asp-for="Input.InternalUserTermSingular" class="form-label" style="font-size: 11.5px;">Internal User (Singular)</label>
+                            <input asp-for="Input.InternalUserTermSingular" id="createIntSing" class="form-control" placeholder="e.g. Staff" />
+                        </div>
+                        <div>
+                            <label asp-for="Input.InternalUserTermPlural" class="form-label" style="font-size: 11.5px;">Internal Users (Plural)</label>
+                            <input asp-for="Input.InternalUserTermPlural" id="createIntPlur" class="form-control" placeholder="e.g. Staff" />
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                        <div>
+                            <label asp-for="Input.CustomerTermSingular" class="form-label" style="font-size: 11.5px;">Store Buyer (Singular)</label>
+                            <input asp-for="Input.CustomerTermSingular" class="form-control" placeholder="e.g. Customer" />
+                        </div>
+                        <div>
+                            <label asp-for="Input.CustomerTermPlural" class="form-label" style="font-size: 11.5px;">Store Buyers (Plural)</label>
+                            <input asp-for="Input.CustomerTermPlural" class="form-control" placeholder="e.g. Customers" />
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 

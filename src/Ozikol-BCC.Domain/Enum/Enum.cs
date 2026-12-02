@@ -1452,7 +1452,7 @@ namespace Ozikol_BCC.Domain.Enum
         }
 
         /// <summary>
-        /// Distinguishes internal platform users from external guest users.
+        /// Distinguishes internal platform users, invited external guests, and storefront customers.
         /// </summary>
         public enum BcpUserType
         {
@@ -1460,7 +1460,10 @@ namespace Ozikol_BCC.Domain.Enum
             Internal = 0,
 
             [Description("Guest")]
-            Guest = 1
+            Guest = 1,
+
+            [Description("Customer")]
+            Customer = 2
         }
 
         public enum ProductType

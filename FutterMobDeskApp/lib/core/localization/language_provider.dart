@@ -6,6 +6,7 @@
 library;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../services/client_config_service.dart';
 import '../storage/secure_storage_service.dart';
 import 'app_translations.dart';
 
@@ -54,19 +55,73 @@ final languageProvider = StateNotifierProvider<LanguageNotifier, String>((ref) {
   return LanguageNotifier(storageService);
 });
 
+/// Applies centrally governed internal user terminology (Rule 28) to English UI text
+/// using exact word-boundary matching. Neutral fallback is strictly "User" / "Users".
+String applyCentralUserTerminology(
+  String text, {
+  String singular = 'User',
+  String plural = 'Users',
+  String lang = 'en',
+}) {
+  if (lang != 'en' || text.isEmpty) return text;
+  final s = singular.trim().isNotEmpty ? singular.trim() : 'User';
+  final p = plural.trim().isNotEmpty ? plural.trim() : 'Users';
+  if (s == 'Member' && p == 'Members') return text;
+
+  return text
+      .replaceAll(RegExp(r'\bMEMBERS\b'), p.toUpperCase())
+      .replaceAll(RegExp(r'\bMEMBER\b'), s.toUpperCase())
+      .replaceAll(RegExp(r'\bMembers\b'), p)
+      .replaceAll(RegExp(r'\bMember\b'), s)
+      .replaceAll(RegExp(r'\bmembers\b'), p.toLowerCase())
+      .replaceAll(RegExp(r'\bmember\b'), s.toLowerCase());
+}
+
+/// Convenience getters on [WidgetRef] for centrally governed Dual-Terminology (Rule 28).
+/// Neutral fallback is strictly "User" / "Users".
+extension CentralTerminologyRefExtension on WidgetRef {
+  String get userTermSingular {
+    final val = watch(clientConfigProvider).valueOrNull?.internalUserTermSingular.trim();
+    return (val != null && val.isNotEmpty) ? val : 'User';
+  }
+
+  String get userTermPlural {
+    final val = watch(clientConfigProvider).valueOrNull?.internalUserTermPlural.trim();
+    return (val != null && val.isNotEmpty) ? val : 'Users';
+  }
+
+  String get userTermSingularRead {
+    final val = read(clientConfigProvider).valueOrNull?.internalUserTermSingular.trim();
+    return (val != null && val.isNotEmpty) ? val : 'User';
+  }
+
+  String get userTermPluralRead {
+    final val = read(clientConfigProvider).valueOrNull?.internalUserTermPlural.trim();
+    return (val != null && val.isNotEmpty) ? val : 'Users';
+  }
+}
+
 /// <summary>
 /// Convenience extension on [String] for clean, declarative translation resolution.
 /// </summary>
 extension TranslationStringExtension on String {
   /// <summary>
-  /// Translates the token using the active language from Riverpod [WidgetRef].
+  /// Translates the token using the active language from Riverpod [WidgetRef]
+  /// and applies Central Dual-Terminology for English UI labels.
   /// </summary>
   /// <param name="ref">The active Riverpod WidgetRef.</param>
   /// <param name="fallback">Optional fallback text if token is not found.</param>
   /// <returns>Localized string.</returns>
   String tr(WidgetRef ref, {String? fallback}) {
     final lang = ref.watch(languageProvider);
-    return AppTranslations.get(this, lang, fallback: fallback ?? this);
+    final cfg = ref.watch(clientConfigProvider).valueOrNull;
+    final raw = AppTranslations.get(this, lang, fallback: fallback ?? this);
+    return applyCentralUserTerminology(
+      raw,
+      singular: cfg?.internalUserTermSingular ?? 'User',
+      plural: cfg?.internalUserTermPlural ?? 'Users',
+      lang: lang,
+    );
   }
 
   /// <summary>
@@ -77,7 +132,14 @@ extension TranslationStringExtension on String {
   /// <returns>Localized string.</returns>
   String trRead(WidgetRef ref, {String? fallback}) {
     final lang = ref.read(languageProvider);
-    return AppTranslations.get(this, lang, fallback: fallback ?? this);
+    final cfg = ref.read(clientConfigProvider).valueOrNull;
+    final raw = AppTranslations.get(this, lang, fallback: fallback ?? this);
+    return applyCentralUserTerminology(
+      raw,
+      singular: cfg?.internalUserTermSingular ?? 'User',
+      plural: cfg?.internalUserTermPlural ?? 'Users',
+      lang: lang,
+    );
   }
 }
 
@@ -97,10 +159,17 @@ extension ContextTranslationExtension on BuildContext {
     try {
       final container = ProviderScope.containerOf(this, listen: false);
       final lang = container.read(languageProvider);
-      return AppTranslations.get(token, lang, fallback: fallback ?? token);
+      final cfg = container.read(clientConfigProvider).valueOrNull;
+      final raw = AppTranslations.get(token, lang, fallback: fallback ?? token);
+      return applyCentralUserTerminology(
+        raw,
+        singular: cfg?.internalUserTermSingular ?? 'User',
+        plural: cfg?.internalUserTermPlural ?? 'Users',
+        lang: lang,
+      );
     } catch (_) {
       // No ProviderScope in the tree: degrade gracefully to the English fallback.
-      return fallback ?? token;
+      return applyCentralUserTerminology(fallback ?? token);
     }
   }
 }

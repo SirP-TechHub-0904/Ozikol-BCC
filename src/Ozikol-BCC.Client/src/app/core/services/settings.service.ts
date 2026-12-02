@@ -42,6 +42,10 @@ export interface ClientAppConfig {
   isMaintenanceMode: boolean;
   maintenanceMessage?: string;
   minimumAppVersion: string;
+  internalUserTermSingular: string;
+  internalUserTermPlural: string;
+  customerTermSingular: string;
+  customerTermPlural: string;
 }
 
 export interface WorkspaceRegionalSettings {
@@ -84,7 +88,11 @@ export class SettingsService {
   private clientConfigSubject = new BehaviorSubject<ClientAppConfig>({
     platformName: 'Business Command Center',
     isMaintenanceMode: false,
-    minimumAppVersion: '1.0.0'
+    minimumAppVersion: '1.0.0',
+    internalUserTermSingular: localStorage.getItem('central_term_user_singular') || 'User',
+    internalUserTermPlural: localStorage.getItem('central_term_user_plural') || 'Users',
+    customerTermSingular: localStorage.getItem('central_term_customer_singular') || 'Customer',
+    customerTermPlural: localStorage.getItem('central_term_customer_plural') || 'Customers'
   });
   public clientConfig$ = this.clientConfigSubject.asObservable();
 
@@ -98,14 +106,25 @@ export class SettingsService {
   constructor(private api: ApiService) {}
 
   public loadSettings(): void {
-    // 0. Load Central Master Dynamic Client Config
+    // 0. Load Central Master Dynamic Client Config & Dual-Terminology (Rule 28)
     this.api.get<any>('SetupApi/client-config').subscribe({
       next: (res) => {
         if (res && res.isSuccess && res.data) {
-          this.clientConfigSubject.next(res.data);
+          const normalized: ClientAppConfig = {
+            ...res.data,
+            internalUserTermSingular: res.data.internalUserTermSingular?.trim() || 'User',
+            internalUserTermPlural: res.data.internalUserTermPlural?.trim() || 'Users',
+            customerTermSingular: res.data.customerTermSingular?.trim() || 'Customer',
+            customerTermPlural: res.data.customerTermPlural?.trim() || 'Customers'
+          };
+          localStorage.setItem('central_term_user_singular', normalized.internalUserTermSingular);
+          localStorage.setItem('central_term_user_plural', normalized.internalUserTermPlural);
+          localStorage.setItem('central_term_customer_singular', normalized.customerTermSingular);
+          localStorage.setItem('central_term_customer_plural', normalized.customerTermPlural);
+          this.clientConfigSubject.next(normalized);
         }
       },
-      error: (err) => console.warn('Using default fallback client config.', err)
+      error: (err) => console.warn('Using neutral fallback client config.', err)
     });
 
     // 1. Load Database Brand Settings
@@ -218,5 +237,40 @@ export class SettingsService {
 
   public get currentExpirations(): FeatureExpirationNotice[] {
     return this.expirationsSubject.value;
+  }
+
+  /**
+   * Returns the centrally governed tenant configuration including Dual-Terminology labels.
+   */
+  public get currentClientConfig(): ClientAppConfig {
+    return this.clientConfigSubject.value;
+  }
+
+  /**
+   * Singular internal user terminology label from Ozikol Central (neutral fallback: "User").
+   */
+  public get userTermSingular(): string {
+    return this.clientConfigSubject.value.internalUserTermSingular || 'User';
+  }
+
+  /**
+   * Plural internal user terminology label from Ozikol Central (neutral fallback: "Users").
+   */
+  public get userTermPlural(): string {
+    return this.clientConfigSubject.value.internalUserTermPlural || 'Users';
+  }
+
+  /**
+   * Singular external Store buyer terminology label from Ozikol Central (fallback: "Customer").
+   */
+  public get customerTermSingular(): string {
+    return this.clientConfigSubject.value.customerTermSingular || 'Customer';
+  }
+
+  /**
+   * Plural external Store buyer terminology label from Ozikol Central (fallback: "Customers").
+   */
+  public get customerTermPlural(): string {
+    return this.clientConfigSubject.value.customerTermPlural || 'Customers';
   }
 }

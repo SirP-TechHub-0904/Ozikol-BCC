@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Ozikol.Central.Services;
 using Ozikol.MasterDomain.Models;
 using Ozikol.MasterPersistence.EF.MasterSQL;
@@ -308,6 +309,89 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             await _dbContext.SaveChangesAsync();
 
             TempData["Success"] = "Tenant organization details updated successfully.";
+            return RedirectToPage(new { id = Id });
+        }
+
+        /// <summary>
+        /// Handles HTTP POST requests to update Central Dual-Terminology labels for this tenant organization.
+        /// Neutral fallback is strictly "User" / "Users" for internal people and "Customer" / "Customers" for Store buyers.
+        /// </summary>
+        /// <param name="internalUserTermSingular">Singular label for internal organization users (e.g. "Staff", "User", "Member").</param>
+        /// <param name="internalUserTermPlural">Plural label for internal organization users (e.g. "Staff", "Users", "Members").</param>
+        /// <param name="customerTermSingular">Singular label for Store buyers (e.g. "Customer", "Client").</param>
+        /// <param name="customerTermPlural">Plural label for Store buyers (e.g. "Customers", "Clients").</param>
+        /// <returns>Redirect back to Tenant Details.</returns>
+        public async Task<IActionResult> OnPostUpdateTerminologyAsync(
+            string? internalUserTermSingular,
+            string? internalUserTermPlural,
+            string? customerTermSingular,
+            string? customerTermPlural)
+        {
+            var tenant = await _dbContext.MasterTenantCatalogs.FindAsync(Id);
+            if (tenant == null)
+            {
+                TempData["Error"] = "Tenant organization not found.";
+                return RedirectToPage("/Tenants/Index");
+            }
+
+            var adminUser = User.Identity?.Name ?? "SuperAdmin";
+            var now = DateTime.UtcNow;
+
+            var oldSnapshot = JsonSerializer.Serialize(new
+            {
+                tenant.InternalUserTermSingular,
+                tenant.InternalUserTermPlural,
+                tenant.CustomerTermSingular,
+                tenant.CustomerTermPlural
+            });
+
+            tenant.InternalUserTermSingular = !string.IsNullOrWhiteSpace(internalUserTermSingular) ? internalUserTermSingular.Trim() : "User";
+            tenant.InternalUserTermPlural = !string.IsNullOrWhiteSpace(internalUserTermPlural) ? internalUserTermPlural.Trim() : "Users";
+            tenant.CustomerTermSingular = !string.IsNullOrWhiteSpace(customerTermSingular) ? customerTermSingular.Trim() : "Customer";
+            tenant.CustomerTermPlural = !string.IsNullOrWhiteSpace(customerTermPlural) ? customerTermPlural.Trim() : "Customers";
+            tenant.UpdatedUtc = now;
+            tenant.LastUpdatedBy = adminUser;
+
+            var newSnapshot = JsonSerializer.Serialize(new
+            {
+                tenant.InternalUserTermSingular,
+                tenant.InternalUserTermPlural,
+                tenant.CustomerTermSingular,
+                tenant.CustomerTermPlural
+            });
+
+            _dbContext.MasterAuditLogs.Add(new MasterAuditLog
+            {
+                UserId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value,
+                UserName = adminUser,
+                Action = "Tenant.TerminologyUpdated",
+                EntityType = "Tenant",
+                EntityId = tenant.Id.ToString(),
+                Summary = $"Admin {adminUser} updated Users Terminology for '{tenant.OrganizationName}' ({tenant.TenantKey}) to {tenant.InternalUserTermSingular}/{tenant.InternalUserTermPlural} (Store: {tenant.CustomerTermSingular}/{tenant.CustomerTermPlural}).",
+                OldValues = oldSnapshot,
+                NewValues = newSnapshot,
+                IpAddress = HttpContext.Connection.RemoteIpAddress?.ToString(),
+                UserAgent = Request.Headers.UserAgent.ToString(),
+                CreatedUtc = now
+            });
+
+            try
+            {
+                await _dbContext.SaveChangesAsync();
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (ex.InnerException?.Message.Contains("Invalid column name", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                TempData["Error"] = "Users Terminology columns are pending migration. Please apply the latest Master catalog update first.";
+                return RedirectToPage(new { id = Id });
+            }
+
+            var cacheInvalidator = HttpContext.RequestServices.GetService<Ozikol_BCC.Infrastructure.Caching.ITenantCacheInvalidator>();
+            if (cacheInvalidator != null)
+            {
+                await cacheInvalidator.InvalidateTenantCatalogAsync(tenant.TenantKey);
+            }
+
+            TempData["Success"] = $"Users Terminology updated to {tenant.InternalUserTermSingular} / {tenant.InternalUserTermPlural} (Store: {tenant.CustomerTermSingular} / {tenant.CustomerTermPlural}).";
             return RedirectToPage(new { id = Id });
         }
 

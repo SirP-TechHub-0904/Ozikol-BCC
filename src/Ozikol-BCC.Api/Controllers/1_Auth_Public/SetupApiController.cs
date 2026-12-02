@@ -44,7 +44,12 @@ namespace Ozikol_BCC.Api.Controllers
         [ProducesResponseType(typeof(ApiResponse<ClientAppConfigDto>), 200)]
         public async Task<IActionResult> GetClientConfig()
         {
-            var config = await _mediator.Send(new GetClientAppConfigQuery());
+            var tenantKey = HttpContext.Request.Headers["X-Tenant-Key"].ToString()?.Trim();
+            if (string.IsNullOrWhiteSpace(tenantKey))
+            {
+                tenantKey = HttpContext.Request.Headers["X-Tenant-Domain"].ToString()?.Trim();
+            }
+            var config = await _mediator.Send(new GetClientAppConfigQuery(tenantKey));
             return Ok(ApiResponse<ClientAppConfigDto>.SuccessResponse(config, "Client application configuration retrieved successfully."));
         }
     }

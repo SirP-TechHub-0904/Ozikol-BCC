@@ -3,11 +3,12 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
+import { TermPipe } from '../../../core/pipes/term.pipe';
 
 @Component({
   selector: 'app-notifications-management',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, TermPipe],
   template: `
     <div class="notif-mgmt-container">
       <!-- Canonical Page Header Card -->
@@ -79,7 +80,7 @@ import { ApiService } from '../../../core/services/api.service';
                 <div class="target-type-selector">
                   <label class="radio-label" [class.checked]="model.targetType === 'SingleUser'">
                     <input type="radio" [(ngModel)]="model.targetType" name="targetType" value="SingleUser" />
-                    <span>Single Member</span>
+                    <span>Single {{ 'user' | term }}</span>
                   </label>
                   <label class="radio-label" [class.checked]="model.targetType === 'Category'">
                     <input type="radio" [(ngModel)]="model.targetType" name="targetType" value="Category" />
@@ -94,9 +95,9 @@ import { ApiService } from '../../../core/services/api.service';
 
               <!-- Target: Single User -->
               <div class="form-group" *ngIf="model.targetType === 'SingleUser'">
-                <label>Select Target Member</label>
+                <label>Select Target {{ 'user' | term }}</label>
                 <select [(ngModel)]="model.targetUserId" name="targetUserId" required class="form-select">
-                  <option value="">-- Choose Member --</option>
+                  <option value="">-- Choose {{ 'user' | term }} --</option>
                   <option *ngFor="let u of membersList" [value]="u.id">
                     {{ u.fullName || u.email }} ({{ u.email }})
                   </option>
@@ -368,7 +369,7 @@ import { ApiService } from '../../../core/services/api.service';
               <tr *ngFor="let item of historyList">
                 <td>
                   <span class="type-pill" [class.broadcast]="item.isBroadcast">
-                    {{ item.isBroadcast ? 'Broadcast All' : 'Target Member' }}
+                    {{ item.isBroadcast ? 'Broadcast All' : ('Target ' + ('user' | term)) }}
                   </span>
                 </td>
                 <td>

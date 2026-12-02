@@ -70,7 +70,11 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
                 IsActive = tenant.IsActive,
                 MaxStorageQuotaMb = tenant.MaxStorageQuotaMb > 0 ? tenant.MaxStorageQuotaMb : 500,
                 ReferredByPartnerCode = tenant.ReferredByPartnerCode,
-                ConnectionString = tenant.ConnectionString
+                ConnectionString = tenant.ConnectionString,
+                InternalUserTermSingular = !string.IsNullOrWhiteSpace(tenant.InternalUserTermSingular) ? tenant.InternalUserTermSingular : "User",
+                InternalUserTermPlural = !string.IsNullOrWhiteSpace(tenant.InternalUserTermPlural) ? tenant.InternalUserTermPlural : "Users",
+                CustomerTermSingular = !string.IsNullOrWhiteSpace(tenant.CustomerTermSingular) ? tenant.CustomerTermSingular : "Customer",
+                CustomerTermPlural = !string.IsNullOrWhiteSpace(tenant.CustomerTermPlural) ? tenant.CustomerTermPlural : "Customers"
             };
 
             return Page();
@@ -176,6 +180,10 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             tenant.IsActive = Input.IsActive;
             tenant.MaxStorageQuotaMb = Input.MaxStorageQuotaMb > 0 ? Input.MaxStorageQuotaMb : 500;
             tenant.ReferredByPartnerCode = string.IsNullOrWhiteSpace(Input.ReferredByPartnerCode) ? null : Input.ReferredByPartnerCode.Trim();
+            tenant.InternalUserTermSingular = !string.IsNullOrWhiteSpace(Input.InternalUserTermSingular) ? Input.InternalUserTermSingular.Trim() : "User";
+            tenant.InternalUserTermPlural = !string.IsNullOrWhiteSpace(Input.InternalUserTermPlural) ? Input.InternalUserTermPlural.Trim() : "Users";
+            tenant.CustomerTermSingular = !string.IsNullOrWhiteSpace(Input.CustomerTermSingular) ? Input.CustomerTermSingular.Trim() : "Customer";
+            tenant.CustomerTermPlural = !string.IsNullOrWhiteSpace(Input.CustomerTermPlural) ? Input.CustomerTermPlural.Trim() : "Customers";
 
             // Update dedicated connection string (transparently encrypted with AES-256-GCM upon SaveChanges)
             if (!string.IsNullOrWhiteSpace(Input.ConnectionString))
@@ -213,7 +221,20 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
                 CreatedUtc = DateTime.UtcNow
             });
 
-            await _dbContext.SaveChangesAsync();
+            try
+            {
+                await _dbContext.SaveChangesAsync();
+            }
+            catch (Microsoft.EntityFrameworkCore.DbUpdateException ex) when (ex.InnerException?.Message.Contains("Invalid column name", StringComparison.OrdinalIgnoreCase) == true)
+            {
+                // Defensive pending-migration fallback (Rule 5): detach unmigrated terminology properties so remaining settings save cleanly
+                var entry = _dbContext.Entry(tenant);
+                entry.Property(t => t.InternalUserTermSingular).IsModified = false;
+                entry.Property(t => t.InternalUserTermPlural).IsModified = false;
+                entry.Property(t => t.CustomerTermSingular).IsModified = false;
+                entry.Property(t => t.CustomerTermPlural).IsModified = false;
+                await _dbContext.SaveChangesAsync();
+            }
 
             // Evict tenant cache across cluster so API picks up the new connection string immediately
             var cacheInvalidator = HttpContext.RequestServices.GetService<ITenantCacheInvalidator>();
@@ -274,6 +295,34 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             /// </summary>
             [Display(Name = "Dedicated Database Connection String")]
             public string? ConnectionString { get; set; }
+
+            /// <summary>
+            /// Singular display label for internal organization users (fallback: "User").
+            /// </summary>
+            [StringLength(50)]
+            [Display(Name = "Internal User Terminology (Singular)")]
+            public string InternalUserTermSingular { get; set; } = "User";
+
+            /// <summary>
+            /// Plural display label for internal organization users (fallback: "Users").
+            /// </summary>
+            [StringLength(50)]
+            [Display(Name = "Internal User Terminology (Plural)")]
+            public string InternalUserTermPlural { get; set; } = "Users";
+
+            /// <summary>
+            /// Singular display label for Store buyers (fallback: "Customer").
+            /// </summary>
+            [StringLength(50)]
+            [Display(Name = "Store Buyer Terminology (Singular)")]
+            public string CustomerTermSingular { get; set; } = "Customer";
+
+            /// <summary>
+            /// Plural display label for Store buyers (fallback: "Customers").
+            /// </summary>
+            [StringLength(50)]
+            [Display(Name = "Store Buyer Terminology (Plural)")]
+            public string CustomerTermPlural { get; set; } = "Customers";
         }
 
         /// <summary>

@@ -555,7 +555,7 @@ class _KpisLeaderboardViewState extends ConsumerState<KpisLeaderboardView> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'Evaluate Member: $memberName',
+                    'Evaluate ${ref.userTermSingular}: $memberName',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

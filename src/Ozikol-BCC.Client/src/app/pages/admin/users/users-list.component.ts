@@ -8,12 +8,16 @@ import { ExportService, ExportColumn } from '../../../core/services/export.servi
 import { PageHeaderComponent, PageHeaderButton } from '../../../shared/components/page-header/page-header.component';
 import { TranslatePipe } from '../../../core/pipes/translate.pipe';
 import { TranslationService } from '../../../core/services/translation.service';
+import { SettingsService } from '../../../core/services/settings.service';
 import { getSavedPageSize, savePageSizePreference } from '../../../core/utils/pagination-storage.util';
+
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+import { canEditFeatureScope, isReadOnlyUser } from '../../../core/utils/user-role.utils';
 
 @Component({
   selector: 'app-users-list',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent, TranslatePipe],
+  imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent, TranslatePipe, OzCanEditDirective],
   template: `
     <div class="users-list-page">
       <!-- Standardized Page Header -->
@@ -132,7 +136,8 @@ import { getSavedPageSize, savePageSizePreference } from '../../../core/utils/pa
 
       <!-- Member Directory Table -->
       <div class="table-container">
-        <table class="data-table">
+        <div class="table-scroll-wrapper">
+          <table class="data-table">
           <thead>
             <tr>
               <th (click)="sortBy('fullName')">
@@ -250,7 +255,7 @@ import { getSavedPageSize, savePageSizePreference } from '../../../core/utils/pa
                     <span class="material-symbols-outlined">visibility</span>
                     <span>{{ 'directory.details' | translate:'Details' }}</span>
                   </a>
-                  <a [routerLink]="['/users/console/edit', u.id]" class="btn-action btn-edit" [title]="'directory.edit' | translate:'Edit Member Profile'">
+                  <a *ozCanEdit="'usermanager'" [routerLink]="['/users/console/edit', u.id]" class="btn-action btn-edit" [title]="'directory.edit' | translate:'Edit Member Profile'">
                     <span class="material-symbols-outlined">edit</span>
                     <span>{{ 'directory.edit' | translate:'Edit' }}</span>
                   </a>
@@ -267,6 +272,7 @@ import { getSavedPageSize, savePageSizePreference } from '../../../core/utils/pa
             </tr>
           </tbody>
         </table>
+        </div>
 
         <!-- Built-In Pagination Toolbar -->
         <div class="pagination-footer" *ngIf="filteredUsers.length > 0">
@@ -348,9 +354,11 @@ import { getSavedPageSize, savePageSizePreference } from '../../../core/utils/pa
     .cat-dot { width: 8px; height: 8px; border-radius: 50%; }
 
     /* Tables */
-    .table-container { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.02); }
-    .data-table { width: 100%; border-collapse: collapse; text-align: left; }
-    .data-table th { background: #f8fafc; padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #475569; letter-spacing: 0.05em; border-bottom: 1px solid #e2e8f0; user-select: none; }
+    :host { display: block; min-width: 0; max-width: 100%; }
+    .table-container { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; max-width: 100%; box-shadow: 0 1px 3px rgba(0,0,0,0.02); }
+    .table-scroll-wrapper { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .data-table { width: 100%; min-width: 960px; border-collapse: collapse; text-align: left; }
+    .data-table th { background: #f8fafc; padding: 12px 16px; font-size: 11px; font-weight: 700; text-transform: uppercase; color: #475569; letter-spacing: 0.05em; border-bottom: 1px solid #e2e8f0; user-select: none; white-space: nowrap; }
     .th-content { display: flex; align-items: center; gap: 6px; cursor: pointer; }
     .sort-icon { font-size: 16px; color: #94a3b8; }
     .data-table td { padding: 14px 16px; border-bottom: 1px solid #f1f5f9; font-size: 13px; vertical-align: middle; }
@@ -439,6 +447,9 @@ export class UsersListComponent implements OnInit {
   totalPagesArray: number[] = [];
 
   get headerButtons(): PageHeaderButton[] {
+    if (!canEditFeatureScope('usermanager') || isReadOnlyUser()) {
+      return [];
+    }
     return [
       {
         text: this.translationService.translate('directory.registration_form_builder', 'Registration Form Builder'),
@@ -460,7 +471,8 @@ export class UsersListComponent implements OnInit {
     private api: ApiService,
     private toast: ToastService,
     private exportService: ExportService,
-    private translationService: TranslationService
+    private translationService: TranslationService,
+    private settingsService: SettingsService
   ) {}
 
   ngOnInit(): void {
@@ -628,7 +640,7 @@ export class UsersListComponent implements OnInit {
   // Export Columns Definition
   private getExportColumns(): ExportColumn[] {
     return [
-      { key: 'memberId', header: 'Member ID' },
+      { key: 'memberId', header: `${this.settingsService.userTermSingular} ID` },
       { key: 'fullName', header: 'Full Name' },
       { key: 'email', header: 'Email Address' },
       { key: 'phoneNumber', header: 'Phone Number' },
@@ -642,7 +654,7 @@ export class UsersListComponent implements OnInit {
 
   exportPdf(): void {
     this.exportService.printReport(
-      'Official Member Directory Register',
+      `Official ${this.settingsService.userTermSingular} Directory Register`,
       'Business Command Center',
       this.getExportColumns(),
       this.filteredUsers,
@@ -662,7 +674,7 @@ export class UsersListComponent implements OnInit {
   exportWord(): void {
     this.exportService.exportToWord(
       `Member_Register_${new Date().toISOString().substring(0,10)}`,
-      'Official Member Directory Register',
+      `Official ${this.settingsService.userTermSingular} Directory Register`,
       'Business Command Center',
       this.getExportColumns(),
       this.filteredUsers

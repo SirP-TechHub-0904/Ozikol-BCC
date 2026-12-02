@@ -5,6 +5,7 @@ import { RouterModule } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { PageHeaderComponent, PageHeaderButton } from '../../../shared/components/page-header/page-header.component';
+import { TermPipe } from '../../../core/pipes/term.pipe';
 
 /**
  * Enterprise preset background wallpaper definition.
@@ -30,7 +31,7 @@ interface WallpaperPreset {
 @Component({
   selector: 'app-auth-page-setup',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent],
+  imports: [CommonModule, FormsModule, RouterModule, PageHeaderComponent, TermPipe],
   template: `
     <div class="auth-setup-page">
       <!-- Standardized Page Header -->
@@ -298,7 +299,7 @@ interface WallpaperPreset {
                 <span class="material-symbols-outlined">how_to_reg</span>
               </div>
               <div class="header-text">
-                <h3>Member Registration &amp; Brand Toggles</h3>
+                <h3>{{ 'user' | term }} Registration &amp; Brand Toggles</h3>
                 <p>Govern public onboarding access and brand contrast variants on authentication screens.</p>
               </div>
             </div>
@@ -307,7 +308,7 @@ interface WallpaperPreset {
               <!-- Public Registration Toggle -->
               <div class="toggle-card" [class.active-toggle]="brand.allowPublicRegistration" (click)="toggleRegistration()">
                 <div class="toggle-info">
-                  <strong class="toggle-title">Allow Public Member Self-Registration</strong>
+                  <strong class="toggle-title">Allow Public {{ 'user' | term }} Self-Registration</strong>
                   <p class="toggle-desc">When enabled, the "Need a new account? Register here" link appears on the login card. When disabled, the link is hidden and portal access is strictly invite-only.</p>
                 </div>
                 <label class="toggle-switch" (click)="$event.stopPropagation()">
