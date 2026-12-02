@@ -355,8 +355,9 @@ class _AllMembersViewState extends ConsumerState<AllMembersView> {
   /// Defines canonical export column mapping matching the Web client report schema.
   /// </summary>
   List<ExportColumn> _getExportColumns() {
+    final userIdHeader = '${ref.userTermSingularRead} ID';
     return [
-      ExportColumn(key: 'memberId', header: 'Member ID', format: (val, _) => _sanitizeId(val?.toString())),
+      ExportColumn(key: 'memberId', header: userIdHeader, format: (val, _) => _sanitizeId(val?.toString())),
       ExportColumn(key: 'fullName', header: 'Full Name'),
       ExportColumn(key: 'email', header: 'Email Address'),
       ExportColumn(key: 'phoneNumber', header: 'Phone Number'),
@@ -391,7 +392,7 @@ class _AllMembersViewState extends ConsumerState<AllMembersView> {
     final filterSum = _searchQuery.isNotEmpty ? 'Search: "$_searchQuery"' : null;
     await ExportService.showInAppPdfPreview(
       context: context,
-      title: 'Official Member Directory Register',
+      title: 'Official ${ref.userTermSingularRead} Directory Register',
       organizationName: org,
       columns: _getExportColumns(),
       data: _filteredUsers,

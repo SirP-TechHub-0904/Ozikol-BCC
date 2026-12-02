@@ -193,6 +193,13 @@
                     </div>
                 </div>
                 <div>
+                    <span style="color: var(--admin-text-dim); font-size: 12px; display: block; margin-bottom: 2px;">Users Terminology (Central)</span>
+                    <div style="font-weight: 600; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <span class="badge badge-info" style="font-size: 11px;">Internal: @(string.IsNullOrWhiteSpace(Model.Tenant.InternalUserTermSingular) ? "User" : Model.Tenant.InternalUserTermSingular) / @(string.IsNullOrWhiteSpace(Model.Tenant.InternalUserTermPlural) ? "Users" : Model.Tenant.InternalUserTermPlural)</span>
+                        <span class="badge badge-neutral" style="font-size: 11px;">Store: @(string.IsNullOrWhiteSpace(Model.Tenant.CustomerTermSingular) ? "Customer" : Model.Tenant.CustomerTermSingular) / @(string.IsNullOrWhiteSpace(Model.Tenant.CustomerTermPlural) ? "Customers" : Model.Tenant.CustomerTermPlural)</span>
+                    </div>
+                </div>
+                <div>
                     <span style="color: var(--admin-text-dim); font-size: 12px; display: block; margin-bottom: 2px;">Affiliate Partner Code</span>
                     <div style="font-weight: 500;">@(Model.Tenant.ReferredByPartnerCode ?? "Organic / Direct Platform Sign-up")</div>
                 </div>
@@ -242,6 +249,54 @@
                     </div>
                 }
             </div>
+        </div>
+    </div>
+
+    @* Card 4: Inline Central Users Terminology Editor *@
+    <div class="admin-card" style="margin: 0 0 24px 0;">
+        <div class="admin-card-header" style="padding: 14px 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+            <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px;">
+                <span class="material-symbols-outlined" style="color: var(--admin-primary); font-size: 18px;">badge</span>
+                Users Terminology (Central Governance)
+            </div>
+            <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11.5px;" onclick="document.getElementById('detIntSing').value='User';document.getElementById('detIntPlur').value='Users';">User / Users</button>
+                <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11.5px;" onclick="document.getElementById('detIntSing').value='Staff';document.getElementById('detIntPlur').value='Staff';">Staff / Staff</button>
+                <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11.5px;" onclick="document.getElementById('detIntSing').value='Member';document.getElementById('detIntPlur').value='Members';">Member / Members</button>
+                <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11.5px;" onclick="document.getElementById('detIntSing').value='Employee';document.getElementById('detIntPlur').value='Employees';">Employee / Employees</button>
+            </div>
+        </div>
+        <div class="admin-card-body" style="padding: 16px 20px;">
+            <form method="post" asp-page-handler="UpdateTerminology" asp-route-id="@Model.Id" style="margin: 0;">
+                @Html.AntiForgeryToken()
+                <div style="font-size: 12px; color: var(--admin-text-muted); margin-bottom: 12px;">
+                    Controls how internal workspace people and Store buyers are labeled across Angular Web, Desktop, and Mobile without changing any URLs. Neutral fallback is <strong>User / Users</strong>.
+                </div>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: end;">
+                    <div>
+                        <label class="form-label" style="font-size: 12px;">Internal User (Singular)</label>
+                        <input id="detIntSing" name="internalUserTermSingular" class="form-control" maxlength="50" value="@(string.IsNullOrWhiteSpace(Model.Tenant.InternalUserTermSingular) ? "User" : Model.Tenant.InternalUserTermSingular)" placeholder="e.g. Staff" />
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 12px;">Internal Users (Plural)</label>
+                        <input id="detIntPlur" name="internalUserTermPlural" class="form-control" maxlength="50" value="@(string.IsNullOrWhiteSpace(Model.Tenant.InternalUserTermPlural) ? "Users" : Model.Tenant.InternalUserTermPlural)" placeholder="e.g. Staff" />
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 12px;">Store Buyer (Singular)</label>
+                        <input name="customerTermSingular" class="form-control" maxlength="50" value="@(string.IsNullOrWhiteSpace(Model.Tenant.CustomerTermSingular) ? "Customer" : Model.Tenant.CustomerTermSingular)" placeholder="e.g. Customer" />
+                    </div>
+                    <div>
+                        <label class="form-label" style="font-size: 12px;">Store Buyers (Plural)</label>
+                        <input name="customerTermPlural" class="form-control" maxlength="50" value="@(string.IsNullOrWhiteSpace(Model.Tenant.CustomerTermPlural) ? "Customers" : Model.Tenant.CustomerTermPlural)" placeholder="e.g. Customers" />
+                    </div>
+                    <div>
+                        <button type="submit" class="btn-admin btn-admin-primary" style="width: 100%; justify-content: center;">
+                            <span class="material-symbols-outlined" style="font-size: 16px;">save</span>
+                            Save
+                        </button>
+                    </div>
+                </div>
+            </form>
         </div>
     </div>
 </div>

@@ -216,5 +216,33 @@ public class MasterTenantCatalog
     /// </summary>
     public int MaxStorageQuotaMb { get; set; } = 500;
 
+    /// <summary>
+    /// Singular display label for internal organization users (e.g. "Staff", "Member", "Employee", "Student").
+    /// Governed centrally per tenant in Ozikol Central. Defaults to "User".
+    /// </summary>
+    [MaxLength(50)]
+    public string InternalUserTermSingular { get; set; } = "User";
+
+    /// <summary>
+    /// Plural display label for internal organization users (e.g. "Staff", "Members", "Employees", "Students").
+    /// Stored explicitly so irregular plurals such as "Staff" never render incorrectly. Defaults to "Users".
+    /// </summary>
+    [MaxLength(50)]
+    public string InternalUserTermPlural { get; set; } = "Users";
+
+    /// <summary>
+    /// Singular display label for external storefront buyers when Store is enabled (e.g. "Customer", "Client", "Guest").
+    /// Defaults to "Customer".
+    /// </summary>
+    [MaxLength(50)]
+    public string CustomerTermSingular { get; set; } = "Customer";
+
+    /// <summary>
+    /// Plural display label for external storefront buyers when Store is enabled (e.g. "Customers", "Clients", "Guests").
+    /// Defaults to "Customers".
+    /// </summary>
+    [MaxLength(50)]
+    public string CustomerTermPlural { get; set; } = "Customers";
+
     public ICollection<MasterTenantFeatureSubscription> FeatureSubscriptions { get; set; } = new List<MasterTenantFeatureSubscription>();
 }

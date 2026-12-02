@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { WorkforceService } from '../../../core/services/workforce.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { TermPipe } from '../../../core/pipes/term.pipe';
 
 /**
  * Dedicated Administrator Staff Manager Component (`/workforce/console/staff`).
@@ -12,10 +13,12 @@ import { ToastService } from '../../../core/services/toast.service';
  * 1. Full Staff Registration (`/workforce/console/staff/create`) — In-house admin registration (works even when public form is disabled).
  * 2. Invite to Register (`/workforce/console/enroll`) — Dispatches a one-time self-registration link.
  */
+import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.directive';
+
 @Component({
   selector: 'app-workforce-staff-manager',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, TermPipe, OzCanEditDirective],
   template: `
     <div class="bcp-page-container">
       <!-- 1. Page Header -->
@@ -24,16 +27,16 @@ import { ToastService } from '../../../core/services/toast.service';
           <div class="breadcrumb">
             <a routerLink="/admin/dashboard">Command Center</a>
             <span class="sep">/</span>
-            <span>Staff Rota &amp; Shifts</span>
+            <span>{{ 'user' | term }} Rota &amp; Shifts</span>
             <span class="sep">/</span>
-            <span class="current">Staff Manager</span>
+            <span class="current">{{ 'user' | term }} Manager</span>
           </div>
           <div class="title-row">
-            <h1>Staff Manager</h1>
+            <h1>{{ 'user' | term }} Manager</h1>
             <span class="badge-suite">Suite: Workforce &amp; Shifts</span>
           </div>
           <p class="subtitle">
-            Manage your workforce roster, contract classifications, hourly pay rates, and onboard new staff in-house or via invitation.
+            Manage your workforce roster, contract classifications, hourly pay rates, and onboard new {{ ('users' | term).toLowerCase() }} in-house or via invitation.
           </p>
         </div>
         <div class="header-actions">
@@ -41,17 +44,17 @@ import { ToastService } from '../../../core/services/toast.service';
             <span class="material-symbols-outlined" [class.spin]="isLoading">refresh</span>
             <span>Refresh</span>
           </button>
-          <a routerLink="/workforce/console/enroll" class="btn btn-outline-blue" title="Send a single-use link for the staff member to fill the registration form">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/enroll" class="btn btn-outline-blue" title="Send a single-use link to fill the registration form">
             <span class="material-symbols-outlined">mail</span>
             <span>Invite to Register</span>
           </a>
-          <button type="button" class="btn btn-outline-blue" (click)="openEnrollModal()" title="Enroll an existing user from the directory into shifts">
+          <button *ozCanEdit="'bcp-staff-rota'" type="button" class="btn btn-outline-blue" (click)="openEnrollModal()" title="Enroll an existing profile from the directory into shifts">
             <span class="material-symbols-outlined">how_to_reg</span>
-            <span>Enroll Existing Member</span>
+            <span>Enroll Existing {{ 'user' | term }}</span>
           </button>
-          <a routerLink="/workforce/console/staff/create" class="btn btn-primary" title="Register staff member in-house and email them a password setup link">
+          <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/staff/create" class="btn btn-primary" title="Register in-house and email a password setup link">
             <span class="material-symbols-outlined">person_add</span>
-            <span>Full Staff Registration</span>
+            <span>Full {{ 'user' | term }} Registration</span>
           </a>
         </div>
       </div>
@@ -64,7 +67,7 @@ import { ToastService } from '../../../core/services/toast.service';
           </div>
           <div class="kpi-info">
             <span class="kpi-val">{{ members.length }}</span>
-            <span class="kpi-lbl">Total Enrolled Staff</span>
+            <span class="kpi-lbl">Total Enrolled {{ 'users' | term }}</span>
           </div>
         </div>
 
@@ -107,7 +110,7 @@ import { ToastService } from '../../../core/services/toast.service';
             <input
               type="text"
               [(ngModel)]="searchQuery"
-              placeholder="Search staff by name, email, phone number, or job title..."
+              [placeholder]="'Search ' + ('users' | term).toLowerCase() + ' by name, email, phone number, or job title...'"
             />
             <button *ngIf="searchQuery" type="button" class="clear-btn" (click)="searchQuery = ''">
               <span class="material-symbols-outlined">close</span>
@@ -121,7 +124,7 @@ import { ToastService } from '../../../core/services/toast.service';
             </select>
 
             <select class="filter-select" [(ngModel)]="typeFilter">
-              <option value="">All Staff Classifications</option>
+              <option value="">All {{ 'user' | term }} Classifications</option>
               <option *ngFor="let t of distinctStaffTypes" [value]="t">{{ t }}</option>
             </select>
 
@@ -149,23 +152,23 @@ import { ToastService } from '../../../core/services/toast.service';
         <div class="table-card-header">
           <div class="header-title">
             <span class="material-symbols-outlined text-blue">badge</span>
-            <h3>Workforce Staff Directory ({{ filteredMembers.length }})</h3>
+            <h3>Workforce {{ 'user' | term }} Directory ({{ filteredMembers.length }})</h3>
           </div>
         </div>
 
         <div class="loading-box" *ngIf="isLoading">
           <div class="spinner-ring"></div>
-          <span>Loading staff directory...</span>
+          <span>Loading {{ ('user' | term).toLowerCase() }} directory...</span>
         </div>
 
         <div class="empty-box" *ngIf="!isLoading && filteredMembers.length === 0">
           <span class="material-symbols-outlined empty-icon">group_off</span>
-          <h4>No Staff Members Found</h4>
-          <p>No staff members match your current filters, or none have been enrolled yet.</p>
+          <h4>No {{ 'users' | term }} Found</h4>
+          <p>No {{ ('users' | term).toLowerCase() }} match your current filters, or none have been enrolled yet.</p>
           <div class="empty-actions">
             <a routerLink="/workforce/console/staff/create" class="btn btn-primary">
               <span class="material-symbols-outlined">person_add</span>
-              <span>Full Staff Registration</span>
+              <span>Full {{ 'user' | term }} Registration</span>
             </a>
             <a routerLink="/workforce/console/enroll" class="btn btn-outline">
               <span class="material-symbols-outlined">mail</span>
@@ -180,7 +183,7 @@ import { ToastService } from '../../../core/services/toast.service';
               <tr>
                 <th style="width: 56px;">S/N</th>
                 <th class="sortable-th" [class.active-sort]="sortCol === 'fullName'" (click)="toggleSort('fullName')">
-                  <span class="th-sort-wrap">Staff Member <span class="material-symbols-outlined sort-icon">{{ getSortIcon('fullName') }}</span></span>
+                  <span class="th-sort-wrap">{{ 'user' | term }} <span class="material-symbols-outlined sort-icon">{{ getSortIcon('fullName') }}</span></span>
                 </th>
                 <th class="sortable-th" [class.active-sort]="sortCol === 'jobTitle'" (click)="toggleSort('jobTitle')">
                   <span class="th-sort-wrap">Job Title &amp; Type <span class="material-symbols-outlined sort-icon">{{ getSortIcon('jobTitle') }}</span></span>

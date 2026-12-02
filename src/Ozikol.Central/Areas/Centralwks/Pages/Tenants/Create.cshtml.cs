@@ -109,7 +109,11 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
                 CustomDomain = Input.CustomDomain?.Trim().ToLowerInvariant(),
                 ReferredBy = Input.ReferredBy?.Trim(),
                 SelectedFeatureIds = Input.SelectedFeatureIds ?? new List<Guid>(),
-                CouponCode = string.IsNullOrWhiteSpace(Input.CouponCode) ? null : Input.CouponCode.Trim()
+                CouponCode = string.IsNullOrWhiteSpace(Input.CouponCode) ? null : Input.CouponCode.Trim(),
+                InternalUserTermSingular = !string.IsNullOrWhiteSpace(Input.InternalUserTermSingular) ? Input.InternalUserTermSingular.Trim() : "User",
+                InternalUserTermPlural = !string.IsNullOrWhiteSpace(Input.InternalUserTermPlural) ? Input.InternalUserTermPlural.Trim() : "Users",
+                CustomerTermSingular = !string.IsNullOrWhiteSpace(Input.CustomerTermSingular) ? Input.CustomerTermSingular.Trim() : "Customer",
+                CustomerTermPlural = !string.IsNullOrWhiteSpace(Input.CustomerTermPlural) ? Input.CustomerTermPlural.Trim() : "Customers"
             };
 
             var result = await _onboardingService.OnboardNewTenantAsync(request);
@@ -205,6 +209,34 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
 
             [Display(Name = "Promotional Coupon Code (Optional)")]
             public string? CouponCode { get; set; }
+
+            /// <summary>
+            /// Singular display label for internal organization users (fallback: "User").
+            /// </summary>
+            [StringLength(50)]
+            [Display(Name = "Internal User Terminology (Singular)")]
+            public string InternalUserTermSingular { get; set; } = "User";
+
+            /// <summary>
+            /// Plural display label for internal organization users (fallback: "Users").
+            /// </summary>
+            [StringLength(50)]
+            [Display(Name = "Internal User Terminology (Plural)")]
+            public string InternalUserTermPlural { get; set; } = "Users";
+
+            /// <summary>
+            /// Singular display label for Store buyers (fallback: "Customer").
+            /// </summary>
+            [StringLength(50)]
+            [Display(Name = "Store Buyer Terminology (Singular)")]
+            public string CustomerTermSingular { get; set; } = "Customer";
+
+            /// <summary>
+            /// Plural display label for Store buyers (fallback: "Customers").
+            /// </summary>
+            [StringLength(50)]
+            [Display(Name = "Store Buyer Terminology (Plural)")]
+            public string CustomerTermPlural { get; set; } = "Customers";
         }
     }
 }

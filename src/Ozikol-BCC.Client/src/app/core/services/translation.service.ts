@@ -4752,27 +4752,58 @@ export class TranslationService {
 
   public translate(key: string, fallback?: string): string {
     const lang = this.currentLangSubject.value;
+    let resolved: string | undefined;
+
     if (COMMITTEES_TRANSLATIONS[lang]?.[key]) {
-      return COMMITTEES_TRANSLATIONS[lang][key];
+      resolved = COMMITTEES_TRANSLATIONS[lang][key];
+    } else if (TranslationService.BILLING_BANNER_TRANSLATIONS[lang]?.[key]) {
+      resolved = TranslationService.BILLING_BANNER_TRANSLATIONS[lang][key];
+    } else {
+      const table = this.translations[lang] || this.translations['en'];
+      if (table && table[key]) {
+        resolved = table[key];
+      } else if (COMMITTEES_TRANSLATIONS['en']?.[key]) {
+        resolved = COMMITTEES_TRANSLATIONS['en'][key];
+      } else if (this.translations['en'] && this.translations['en'][key]) {
+        resolved = this.translations['en'][key];
+      } else if (TranslationService.BILLING_BANNER_TRANSLATIONS['en']?.[key]) {
+        resolved = TranslationService.BILLING_BANNER_TRANSLATIONS['en'][key];
+      } else {
+        resolved = fallback ?? key;
+      }
     }
-    if (TranslationService.BILLING_BANNER_TRANSLATIONS[lang]?.[key]) {
-      return TranslationService.BILLING_BANNER_TRANSLATIONS[lang][key];
+
+    return lang === 'en' ? this.applyCentralTerminology(resolved) : resolved;
+  }
+
+  /**
+   * Dynamically applies centrally governed internal user terminology (Rule 28)
+   * to English UI strings using exact word-boundary matching.
+   * Neutral fallback is strictly "User" / "Users" when Central terminology is unset.
+   */
+  public applyCentralTerminology(text: string): string {
+    if (!text) return text;
+
+    let singular = 'User';
+    let plural = 'Users';
+    try {
+      const storedSing = localStorage.getItem('central_term_user_singular')?.trim();
+      const storedPlur = localStorage.getItem('central_term_user_plural')?.trim();
+      if (storedSing) singular = storedSing;
+      if (storedPlur) plural = storedPlur;
+    } catch {}
+
+    if (singular === 'Member' && plural === 'Members') {
+      return text;
     }
-    const table = this.translations[lang] || this.translations['en'];
-    if (table && table[key]) {
-      return table[key];
-    }
-    // Fallback to English dictionary
-    if (COMMITTEES_TRANSLATIONS['en']?.[key]) {
-      return COMMITTEES_TRANSLATIONS['en'][key];
-    }
-    if (this.translations['en'] && this.translations['en'][key]) {
-      return this.translations['en'][key];
-    }
-    if (TranslationService.BILLING_BANNER_TRANSLATIONS['en']?.[key]) {
-      return TranslationService.BILLING_BANNER_TRANSLATIONS['en'][key];
-    }
-    return fallback ?? key;
+
+    return text
+      .replace(/\bMEMBERS\b/g, plural.toUpperCase())
+      .replace(/\bMEMBER\b/g, singular.toUpperCase())
+      .replace(/\bMembers\b/g, plural)
+      .replace(/\bMember\b/g, singular)
+      .replace(/\bmembers\b/g, plural.toLowerCase())
+      .replace(/\bmember\b/g, singular.toLowerCase());
   }
 
   private getInitialLanguage(): SupportedLanguage {

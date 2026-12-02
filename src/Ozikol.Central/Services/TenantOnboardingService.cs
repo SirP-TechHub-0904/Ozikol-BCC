@@ -60,6 +60,26 @@ public class TenantOnboardingRequest
     /// Currency symbol corresponding to <see cref="CurrencyCode"/> (e.g. "₦", "$", "£").
     /// </summary>
     public string? CurrencySymbol { get; set; }
+
+    /// <summary>
+    /// Singular display label for internal organization users (fallback: "User").
+    /// </summary>
+    public string? InternalUserTermSingular { get; set; }
+
+    /// <summary>
+    /// Plural display label for internal organization users (fallback: "Users").
+    /// </summary>
+    public string? InternalUserTermPlural { get; set; }
+
+    /// <summary>
+    /// Singular display label for external storefront buyers (fallback: "Customer").
+    /// </summary>
+    public string? CustomerTermSingular { get; set; }
+
+    /// <summary>
+    /// Plural display label for external storefront buyers (fallback: "Customers").
+    /// </summary>
+    public string? CustomerTermPlural { get; set; }
 }
 
 public class TenantOnboardingResult
@@ -460,6 +480,10 @@ public class TenantOnboardingService : ITenantOnboardingService
                 AdminEmail = request.AdminEmail,
                 ReferredByPartnerCode = cleanReferralCode,
                 DefaultCurrencyCode = resolvedCurrencyCode,
+                InternalUserTermSingular = !string.IsNullOrWhiteSpace(request.InternalUserTermSingular) ? request.InternalUserTermSingular.Trim() : "User",
+                InternalUserTermPlural = !string.IsNullOrWhiteSpace(request.InternalUserTermPlural) ? request.InternalUserTermPlural.Trim() : "Users",
+                CustomerTermSingular = !string.IsNullOrWhiteSpace(request.CustomerTermSingular) ? request.CustomerTermSingular.Trim() : "Customer",
+                CustomerTermPlural = !string.IsNullOrWhiteSpace(request.CustomerTermPlural) ? request.CustomerTermPlural.Trim() : "Customers",
                 IsActive = true,
                 CreatedUtc = DateTime.UtcNow
             };

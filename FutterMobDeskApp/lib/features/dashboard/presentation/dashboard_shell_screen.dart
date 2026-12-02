@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/connectivity_service.dart';
+import '../../../core/services/client_config_service.dart';
 import '../../../core/services/realtime_sync_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/services/in_app_update_service.dart';
@@ -1823,10 +1824,18 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen>
   /// 6. BILLING & SUBSCRIPTIONS (Subscription Plans, Subscriptions & Invoices)
   /// 7. SETTINGS & AUDIT (System Settings, Security Audit, Diagnostic Error Codes)
   List<AppDrawerSection> _buildAdminConsoleSections(bool isDark, Workspace? activeWs) {
+    final clientCfg = ref.watch(clientConfigProvider).valueOrNull;
+    final userTermSingular = (clientCfg?.internalUserTermSingular.trim().isNotEmpty == true)
+        ? clientCfg!.internalUserTermSingular.trim()
+        : 'User';
+    final userTermPlural = (clientCfg?.internalUserTermPlural.trim().isNotEmpty == true)
+        ? clientCfg!.internalUserTermPlural.trim()
+        : 'Users';
+
     final rawAlias = activeWs?.categoryAlias?.trim();
     final categoryAlias = (rawAlias != null && rawAlias.isNotEmpty && rawAlias != 'User Categories')
         ? rawAlias
-        : 'nav.user_categories'.tr(ref, fallback: 'User Categories');
+        : '$userTermSingular Categories';
 
     return [
       // 1. CENTRAL COMMAND
@@ -1846,15 +1855,15 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen>
         ],
       ),
 
-      // 2. USER MANAGEMENT
+      // 2. USER MANAGEMENT (Central Dual-Terminology governed)
       AppDrawerSection(
-        title: 'nav.user_management'.tr(ref, fallback: 'USER MANAGEMENT').toUpperCase(),
-        infoTooltip: 'Directory, Member Roles, Policies & Onboarding',
+        title: '${userTermSingular.toUpperCase()} MANAGEMENT',
+        infoTooltip: 'Directory, Roles, Policies & Onboarding',
         items: [
-          // 1. User Directory (expandable)
+          // 1. Directory (expandable)
           AppDrawerItem(
             icon: Icons.groups_rounded,
-            title: 'nav.user_directory'.tr(ref, fallback: 'User Directory'),
+            title: '$userTermSingular Directory',
             initiallyExpanded: _selectedNavIndex >= 0 && _selectedNavIndex <= 6,
             subItems: [
               AppDrawerSubItem(
@@ -1868,7 +1877,7 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen>
               ),
               AppDrawerSubItem(
                 icon: Icons.people_outline,
-                title: 'nav.all_members'.tr(ref, fallback: 'All Members'),
+                title: 'All $userTermPlural',
                 isSelected: _selectedNavIndex == 1,
                 onTap: () {
                   _navigateToTab(1, clearHistory: true);
@@ -1913,7 +1922,7 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen>
               ),
               AppDrawerSubItem(
                 icon: Icons.tune_outlined,
-                title: 'nav.user_settings'.tr(ref, fallback: 'User Settings'),
+                title: '$userTermSingular Settings',
                 isSelected: _selectedNavIndex == 6,
                 onTap: () {
                   _navigateToTab(6, clearHistory: true);
@@ -1949,7 +1958,7 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen>
               ),
               AppDrawerSubItem(
                 icon: Icons.mail_outline,
-                title: 'nav.user_invitations'.tr(ref, fallback: 'Member Invitations'),
+                title: '$userTermSingular Invitations',
                 isSelected: _selectedNavIndex == 9,
                 onTap: () {
                   _navigateToTab(9, clearHistory: true);
@@ -2129,7 +2138,7 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen>
       if (activeWs != null && (activeWs.isFeatureActive('bcp-staff-rota') || activeWs.isFeatureActive('bcp-attendance-tracking')))
         AppDrawerSection(
           title: 'WORKFORCE & SHIFTS',
-          infoTooltip: 'Staff Rota, 24/7 Overnight Shifts, Client Sites & GPS Duty Monitor',
+          infoTooltip: '$userTermSingular Rota, 24/7 Overnight Shifts, Client Sites & GPS Duty Monitor',
           items: [
             AppDrawerItem(
               icon: Icons.calendar_month_rounded,
@@ -2508,9 +2517,14 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen>
       ),
     );
 
+    final clientCfg = ref.watch(clientConfigProvider).valueOrNull;
+    final userTermSingular = (clientCfg?.internalUserTermSingular.trim().isNotEmpty == true)
+        ? clientCfg!.internalUserTermSingular.trim()
+        : 'User';
+
     return [
       AppDrawerSection(
-        title: 'shell.users_workspace'.tr(ref, fallback: 'PERSONAL WORKSPACE HUB').toUpperCase(),
+        title: '${userTermSingular.toUpperCase()} WORKSPACE',
         items: memberItems,
       ),
     ];

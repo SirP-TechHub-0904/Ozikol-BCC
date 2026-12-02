@@ -4,28 +4,29 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { TermPipe } from '../../../core/pipes/term.pipe';
 
 @Component({
   selector: 'app-user-delete',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule],
+  imports: [CommonModule, FormsModule, RouterModule, TermPipe],
   template: `
     <div class="delete-page-container">
       <!-- Breadcrumb & Top Bar -->
       <div class="page-header-bar">
         <div class="header-titles">
           <div class="breadcrumb">
-            <a routerLink="/users/console">Users Suite</a>
+            <a routerLink="/users/console">{{ 'users' | term }} Suite</a>
             <span class="sep">/</span>
-            <a routerLink="/users/console/list">Members Directory</a>
+            <a routerLink="/users/console/list">{{ 'user' | term }} Directory</a>
             <span class="sep">/</span>
-            <span class="current danger-text">Delete Member Account</span>
+            <span class="current danger-text">Delete {{ 'user' | term }} Account</span>
           </div>
           <h1 class="page-title danger-title">
             <span class="material-symbols-outlined danger-icon">warning</span>
-            Confirm Member Account Deletion
+            Confirm {{ 'user' | term }} Account Deletion
           </h1>
-          <p class="page-sub">Review account access consequences and verify identity before permanently destroying this member profile.</p>
+          <p class="page-sub">Review account access consequences and verify identity before permanently removing this {{ ('user' | term).toLowerCase() }} profile.</p>
         </div>
 
         <div class="header-actions">
@@ -67,7 +68,7 @@ import { ToastService } from '../../../core/services/toast.service';
         <div class="record-summary-card">
           <div class="summary-head">
             <span class="material-symbols-outlined">person</span>
-            <h3>Member Account to be Destroyed</h3>
+            <h3>{{ 'user' | term }} Account to be Removed</h3>
           </div>
 
           <div class="record-body">
@@ -83,8 +84,8 @@ import { ToastService } from '../../../core/services/toast.service';
               <p class="record-sub">{{ user.email }} &bull; {{ user.phoneNumber || 'No phone' }}</p>
 
               <div class="meta-row">
-                <span class="meta-pill id-pill">Member ID: {{ user.memberId || 'None' }}</span>
-                <span class="meta-pill role-pill">{{ (user.roles && user.roles[0]) || user.role || 'Member' }}</span>
+                <span class="meta-pill id-pill">{{ 'user' | term }} ID: {{ user.memberId || 'None' }}</span>
+                <span class="meta-pill role-pill">{{ (user.roles && user.roles[0]) || user.role || ('user' | term) }}</span>
                 <span class="meta-pill" [ngClass]="user.userStatus === 'Active' ? 'active' : (user.userStatus === 'Suspended' ? 'suspended' : 'pending')">
                   {{ user.userStatus || 'Active' }} Account
                 </span>

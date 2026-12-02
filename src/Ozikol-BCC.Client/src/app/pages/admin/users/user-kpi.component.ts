@@ -5,19 +5,20 @@ import { FormsModule } from '@angular/forms';
 import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { PageHeaderComponent, PageHeaderButton } from '../../../shared/components/page-header/page-header.component';
+import { TermPipe } from '../../../core/pipes/term.pipe';
 
 @Component({
   selector: 'app-user-kpi',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule, PageHeaderComponent],
+  imports: [CommonModule, RouterModule, FormsModule, PageHeaderComponent, TermPipe],
   template: `
     <div class="user-kpi-page">
       <!-- Standardized Page Header -->
       <app-page-header
         eyebrow="USER MANAGEMENT"
         icon="monitoring"
-        title="KPI Indicators & Member Leaderboard"
-        subtitle="Configure organizational performance metrics, evaluate member scorecards, and track dynamic leaderboard rankings."
+        [title]="'KPI Indicators & ' + ('user' | term) + ' Leaderboard'"
+        [subtitle]="'Configure organizational performance metrics, evaluate ' + ('user' | term).toLowerCase() + ' scorecards, and track dynamic leaderboard rankings.'"
         [buttons]="headerButtons"
         [loading]="isLoading"
       ></app-page-header>
@@ -106,7 +107,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
         <div class="kpi-panel">
           <div class="panel-header">
             <div>
-              <h3>Member Performance Leaderboard</h3>
+              <h3>{{ 'user' | term }} Performance Leaderboard</h3>
               <p>Rankings derived from genuine evaluation scorecards</p>
             </div>
             <div class="period-picker-group">
@@ -128,7 +129,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               <thead>
                 <tr>
                   <th style="width: 50px;">Rank</th>
-                  <th>Member</th>
+                  <th>{{ 'user' | term }}</th>
                   <th>Category</th>
                   <th style="text-align:center;">Score</th>
                   <th style="text-align:right;">Action</th>

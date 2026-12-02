@@ -124,6 +124,45 @@
                     <div style="font-size: 12px; color: var(--admin-text-dim); margin-top: 4px;">Caps total file storage for images, documents, spreadsheets, and zip archives across website content.</div>
                 </div>
 
+                @* Central Users Terminology (Dual-Term Standard) *@
+                <div class="form-group" style="margin-top: 18px; padding: 16px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-bg-surface-elevated);">
+                    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">
+                        <label class="form-label" style="margin: 0; font-weight: 700; font-size: 13.5px; color: var(--admin-text); display: flex; align-items: center; gap: 6px;">
+                            <span class="material-symbols-outlined" style="font-size: 17px; color: var(--admin-primary);">badge</span>
+                            Users Terminology (Central Governance)
+                        </label>
+                        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                            <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11px;" onclick="setInternalTerm('User','Users');">User / Users</button>
+                            <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11px;" onclick="setInternalTerm('Staff','Staff');">Staff / Staff</button>
+                            <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11px;" onclick="setInternalTerm('Member','Members');">Member / Members</button>
+                            <button type="button" class="btn-admin btn-admin-sm btn-admin-secondary" style="font-size: 11px;" onclick="setInternalTerm('Employee','Employees');">Employee / Employees</button>
+                        </div>
+                    </div>
+                    <div style="font-size: 12px; color: var(--admin-text-muted); margin-bottom: 12px;">
+                        Controls how internal workspace people and Store buyers are labeled across Web, Desktop, and Mobile without changing any URLs. Neutral fallback is <strong>User / Users</strong>.
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px;">
+                        <div>
+                            <label asp-for="Input.InternalUserTermSingular" class="form-label" style="font-size: 12px;">Internal User (Singular)</label>
+                            <input asp-for="Input.InternalUserTermSingular" id="inputInternalTermSingular" class="form-control" placeholder="e.g. Staff" />
+                        </div>
+                        <div>
+                            <label asp-for="Input.InternalUserTermPlural" class="form-label" style="font-size: 12px;">Internal Users (Plural)</label>
+                            <input asp-for="Input.InternalUserTermPlural" id="inputInternalTermPlural" class="form-control" placeholder="e.g. Staff" />
+                        </div>
+                    </div>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                        <div>
+                            <label asp-for="Input.CustomerTermSingular" class="form-label" style="font-size: 12px;">Store Buyer (Singular)</label>
+                            <input asp-for="Input.CustomerTermSingular" id="inputCustomerTermSingular" class="form-control" placeholder="e.g. Customer" />
+                        </div>
+                        <div>
+                            <label asp-for="Input.CustomerTermPlural" class="form-label" style="font-size: 12px;">Store Buyers (Plural)</label>
+                            <input asp-for="Input.CustomerTermPlural" id="inputCustomerTermPlural" class="form-control" placeholder="e.g. Customers" />
+                        </div>
+                    </div>
+                </div>
+
                 <div class="form-group" style="margin-top: 12px;">
                     <label class="form-check" style="display: flex; align-items: flex-start; gap: 10px; cursor: pointer;">
                         <input asp-for="Input.IsActive" class="form-check-input" type="checkbox" style="margin-top: 3px;" />
@@ -193,6 +232,13 @@
 @section Scripts {
     <partial name="_ValidationScriptsPartial" />
     <script>
+        function setInternalTerm(singular, plural) {
+            const s = document.getElementById('inputInternalTermSingular');
+            const p = document.getElementById('inputInternalTermPlural');
+            if (s) s.value = singular;
+            if (p) p.value = plural;
+        }
+
         function quickSetServerHost(newHost) {
             const textarea = document.getElementById('inputConnectionString');
             if (!textarea) return;
