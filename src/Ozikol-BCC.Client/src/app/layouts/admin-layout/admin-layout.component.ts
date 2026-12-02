@@ -4249,6 +4249,11 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     return isSuperAdmin(this.userRoles);
   }
 
+  /** Returns true when the current user only holds Read-Only access without admin/editor privileges. */
+  get isReadOnly(): boolean {
+    return isReadOnlyUser(this.userRoles);
+  }
+
   showPrivilegesModal = false;
   privilegeFeatureList: { name: string; icon: string; access: 'Full Access' | 'Edit' | 'Read-Only' }[] = [];
   privilegeAccessSummary = '';
