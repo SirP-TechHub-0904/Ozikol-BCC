@@ -1017,15 +1017,11 @@ namespace Ozikol_BCC.Api.Controllers
                 return BadRequest(ApiResponse<Guid>.FailureResponse("Site / Venue name is mandatory.", errorCode: "ERR-2002"));
             }
 
-            if (string.IsNullOrWhiteSpace(request.SiteCode))
-            {
-                request.SiteCode = "LOC-" + Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
-            }
-
             BcpClientSite site;
-            if (request.Id.HasValue && request.Id != Guid.Empty)
+            bool isCreate = !request.Id.HasValue || request.Id == Guid.Empty;
+            if (!isCreate)
             {
-                site = await _db.BcpClientSites.FirstOrDefaultAsync(s => s.Id == request.Id.Value && s.TenantKey == CurrentTenantKey, ct);
+                site = await _db.BcpClientSites.FirstOrDefaultAsync(s => s.Id == request.Id!.Value && s.TenantKey == CurrentTenantKey, ct);
                 if (site == null)
                 {
                     return NotFound(ApiResponse<Guid>.FailureResponse("Client site not found.", errorCode: "ERR-2004"));
@@ -1042,7 +1038,35 @@ namespace Ozikol_BCC.Api.Controllers
                 _db.BcpClientSites.Add(site);
             }
 
-            site.SiteCode = request.SiteCode.Trim().ToUpperInvariant();
+            if (isCreate)
+            {
+                // Prefer database-native SQL Sequence (dbo.Seq_BcpClientSiteCode) whenever SiteCode is blank
+                // or collides with an existing site code from an older cached client.
+                var requestedCode = request.SiteCode?.Trim().ToUpperInvariant();
+                bool hasCustomNonColliding = false;
+                if (!string.IsNullOrWhiteSpace(requestedCode))
+                {
+                    bool exists = await _db.BcpClientSites.AsNoTracking()
+                        .AnyAsync(s => s.TenantKey == CurrentTenantKey && s.SiteCode.ToUpper() == requestedCode, ct);
+                    hasCustomNonColliding = !exists;
+                }
+
+                // Leaving SiteCode null instructs EF Core to omit it from INSERT so SQL Server populates it atomically via DEFAULT NEXT VALUE FOR dbo.Seq_BcpClientSiteCode
+                site.SiteCode = hasCustomNonColliding ? requestedCode! : null!;
+            }
+            else if (!string.IsNullOrWhiteSpace(request.SiteCode))
+            {
+                var candidateCode = request.SiteCode.Trim().ToUpperInvariant();
+                bool codeExists = await _db.BcpClientSites.AsNoTracking()
+                    .AnyAsync(s => s.TenantKey == CurrentTenantKey && s.SiteCode.ToUpper() == candidateCode && s.Id != site.Id, ct);
+                if (codeExists)
+                {
+                    return BadRequest(ApiResponse<Guid>.FailureResponse(
+                        $"Site code '{candidateCode}' is already assigned to another site.",
+                        errorCode: "ERR-2009"));
+                }
+                site.SiteCode = candidateCode;
+            }
             site.SiteName = request.SiteName.Trim();
             site.Address = request.Address?.Trim() ?? string.Empty;
             site.City = request.City?.Trim() ?? string.Empty;
@@ -6617,7 +6641,7 @@ namespace Ozikol_BCC.Api.Controllers
     public class UpsertClientSiteRequest
     {
         public Guid? Id { get; set; }
-        public string SiteCode { get; set; } = string.Empty;
+        public string? SiteCode { get; set; }
         public string SiteName { get; set; } = string.Empty;
         public string? Address { get; set; }
         public string? City { get; set; }

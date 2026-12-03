@@ -540,4 +540,87 @@ public static class TenantDefaultWebsiteSeeder
 
         await context.SaveChangesAsync(cancellationToken);
     }
+
+    /// <summary>
+    /// Seeds the 6 Storefront module default templates (<c>store_nav</c>, <c>store_banner</c>,
+    /// <c>store_catalog</c>, <c>store_product_detail</c>, <c>store_cart</c>, <c>store_checkout</c>)
+    /// from Central MasterDomain blueprints into <see cref="TenantInstalledTemplate"/>.
+    /// Intended strictly for tenants with the Store feature (<c>bcp-store-ecommerce</c>) activated.
+    /// </summary>
+    /// <param name="context">The target tenant's <see cref="DashboardDbContext"/> instance.</param>
+    /// <param name="overwriteExisting">When true, refreshes existing default Store templates with the latest central blueprints.</param>
+    /// <param name="cancellationToken">Cancellation token for asynchronous execution.</param>
+    /// <returns>The number of Store templates inserted or refreshed.</returns>
+    public static async Task<int> SeedStoreSuiteTemplatesAsync(
+        DashboardDbContext context,
+        bool overwriteExisting = false,
+        CancellationToken cancellationToken = default)
+    {
+        var blueprints = CentralBlueprintLoader.GetStoreBlueprints();
+        var existingTemplates = await context.TenantInstalledTemplates.ToListAsync(cancellationToken);
+
+        var existingByVariant = existingTemplates
+            .Where(t => !string.IsNullOrWhiteSpace(t.VariantCode))
+            .ToDictionary(t => t.VariantCode.Trim().ToLowerInvariant(), t => t);
+
+        var existingCategories = new HashSet<string>(
+            existingTemplates
+                .Where(t => !string.IsNullOrWhiteSpace(t.CategoryKey))
+                .Select(t => t.CategoryKey.Trim().ToLowerInvariant().Replace('-', '_')),
+            StringComparer.OrdinalIgnoreCase);
+
+        int affected = 0;
+
+        foreach (var b in blueprints)
+        {
+            var variantKey = (b.VariantCode ?? string.Empty).Trim().ToLowerInvariant();
+            var normCat = (b.CategoryKey ?? string.Empty).Trim().ToLowerInvariant().Replace('-', '_');
+
+            if (existingByVariant.TryGetValue(variantKey, out var existing))
+            {
+                if (overwriteExisting)
+                {
+                    existing.HtmlTemplate = b.HtmlTemplate;
+                    existing.CssStyles = b.CssStyles;
+                    existing.JsScript = b.JsScript;
+                    existing.DefaultContentJson = b.SampleContentJson;
+                    existing.Name = b.Name;
+                    existing.CategoryKey = normCat;
+                    affected++;
+                }
+                continue;
+            }
+
+            // Skip if tenant already has a custom template for this Store category (unless explicitly overwriting)
+            if (!overwriteExisting && existingCategories.Contains(normCat))
+            {
+                continue;
+            }
+
+            context.TenantInstalledTemplates.Add(new TenantInstalledTemplate
+            {
+                Id = Guid.NewGuid(),
+                TemplateKey = b.VariantCode,
+                CategoryKey = normCat,
+                Name = b.Name,
+                VariantCode = b.VariantCode,
+                HtmlTemplate = b.HtmlTemplate,
+                CssStyles = b.CssStyles,
+                JsScript = b.JsScript,
+                DefaultContentJson = b.SampleContentJson,
+                IsDefault = true,
+                IsActive = true,
+                InstalledVersion = "1.0.0",
+                InstalledUtc = DateTime.UtcNow
+            });
+            affected++;
+        }
+
+        if (affected > 0)
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        return affected;
+    }
 }

@@ -61,6 +61,41 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
         public string? Status { get; set; } = "all";
 
         /// <summary>
+        /// Filter by cloud media storage mode: "all", "platform" (Ozikol storage), or "custom" (Tenant BYOS).
+        /// </summary>
+        [BindProperty(SupportsGet = true)]
+        public string? Storage { get; set; } = "all";
+
+        /// <summary>
+        /// Resolved name of Central's active platform default storage backend (e.g. "Cloudflare R2" or "Central Cloud").
+        /// </summary>
+        public string PlatformDefaultStorageName { get; set; } = "Cloudflare R2";
+
+        /// <summary>
+        /// Mini-Dashboard: Number of active/non-deleted tenants using Ozikol platform storage.
+        /// </summary>
+        public int PlatformStorageCount { get; set; }
+
+        /// <summary>
+        /// Mini-Dashboard: Number of active/non-deleted tenants using their own BYOS cloud storage.
+        /// </summary>
+        public int CustomStorageCount { get; set; }
+
+        /// <summary>
+        /// Total cumulative MB used across all tenants consuming Ozikol's platform cloud storage.
+        /// </summary>
+        public double TotalPlatformStorageUsedMb { get; set; }
+
+        /// <summary>
+        /// Formats raw byte count into a readable megabyte string (e.g. "0.00 MB", "14.25 MB").
+        /// </summary>
+        public static string FormatStorageMb(long bytes)
+        {
+            var mb = bytes / (1024.0 * 1024.0);
+            return $"{mb:0.00} MB";
+        }
+
+        /// <summary>
         /// Current pagination page number (1-based).
         /// </summary>
         [BindProperty(SupportsGet = true)]
@@ -137,6 +172,21 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
                 CurrencySymbols["USD"] = "$";
             }
 
+            // Detect active Central platform storage provider (Cloudflare R2 vs Central Cloudinary)
+            try
+            {
+                var platformSettings = await _dbContext.MasterPlatformSettings.AsNoTracking().FirstOrDefaultAsync();
+                bool hasR2 = platformSettings != null
+                    && !string.IsNullOrWhiteSpace(platformSettings.CloudflareR2AccountId)
+                    && !string.IsNullOrWhiteSpace(platformSettings.CloudflareR2AccessKeyId)
+                    && !string.IsNullOrWhiteSpace(platformSettings.CloudflareR2SecretAccessKey);
+                PlatformDefaultStorageName = hasR2 ? "Cloudflare R2" : "Central Cloud";
+            }
+            catch
+            {
+                PlatformDefaultStorageName = "Cloudflare R2";
+            }
+
             var oneWeekAgo = DateTime.UtcNow.AddDays(-7);
 
             // Compute Mini-Dashboard Suite Metrics
@@ -144,6 +194,21 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             ActiveCount = await _dbContext.MasterTenantCatalogs.CountAsync(t => t.IsActive && !t.IsSuspended && !t.IsDeleted);
             SuspendedCount = await _dbContext.MasterTenantCatalogs.CountAsync(t => (t.IsSuspended || !t.IsActive) && !t.IsDeleted);
             NewThisWeekCount = await _dbContext.MasterTenantCatalogs.CountAsync(t => t.CreatedUtc >= oneWeekAgo && !t.IsDeleted);
+            try
+            {
+                CustomStorageCount = await _dbContext.MasterTenantCatalogs.CountAsync(t => !t.IsDeleted && t.UsesCustomStorage);
+                PlatformStorageCount = Math.Max(0, TotalSuiteCount - CustomStorageCount);
+                long platformBytes = await _dbContext.MasterTenantCatalogs
+                    .Where(t => !t.IsDeleted && !t.UsesCustomStorage)
+                    .SumAsync(t => (long?)t.StorageUsedBytes) ?? 0;
+                TotalPlatformStorageUsedMb = Math.Round(platformBytes / (1024.0 * 1024.0), 2);
+            }
+            catch
+            {
+                CustomStorageCount = 0;
+                PlatformStorageCount = TotalSuiteCount;
+                TotalPlatformStorageUsedMb = 0;
+            }
 
             // Base query with eager-loaded feature subscriptions
             var query = _dbContext.MasterTenantCatalogs
@@ -181,6 +246,19 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             {
                 // Default "all" view excludes soft-deleted records unless explicitly filtered
                 query = query.Where(t => !t.IsDeleted);
+            }
+
+            // Storage mode filter
+            if (!string.IsNullOrWhiteSpace(Storage) && !Storage.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                if (Storage.Equals("custom", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(t => t.UsesCustomStorage);
+                }
+                else if (Storage.Equals("platform", StringComparison.OrdinalIgnoreCase))
+                {
+                    query = query.Where(t => !t.UsesCustomStorage);
+                }
             }
 
             // Pagination calculation

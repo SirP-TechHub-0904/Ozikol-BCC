@@ -1,8 +1,10 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, ElementRef, OnInit, ViewChild } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
+import { ActivatedRoute, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../../core/services/api.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { PageHeaderComponent, PageHeaderButton } from '../../../shared/components/page-header/page-header.component';
 
 @Component({
@@ -12,35 +14,38 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
   template: `
     <div class="products-page">
       <app-page-header
-        eyebrow="COMMERCE STUDIO"
+        eyebrow="STORE"
         icon="storefront"
-        title="Products & Commercial Catalog"
-        subtitle="Manage software downloads, digital licenses, professional services, physical merchandise, and recurring subscriptions."
+        title="Products & Inventory"
+        subtitle="Manage your store products, pricing, categories, stock levels, and availability."
         [buttons]="headerButtons"
       ></app-page-header>
 
-      <!-- Type Filter Tabs -->
-      <div class="filter-tabs">
-        <button type="button" class="filter-tab" [class.active]="selectedType === null" (click)="filterByType(null)">
-          <span class="material-symbols-outlined tab-icon">apps</span>
-          <span>All Products</span>
-          <span class="count-pill">{{ totalCount }}</span>
+      <!-- Dynamic Category Filter Tabs (Single-line + Horizontal Scroll on Mobile & Desktop) -->
+      <div class="filter-tabs-bar">
+        <button type="button" class="tab-scroll-btn" (click)="scrollTabs(-260)" aria-label="Scroll categories left">
+          <span class="material-symbols-outlined">chevron_left</span>
         </button>
-        <button type="button" class="filter-tab" [class.active]="selectedType === 0" (click)="filterByType(0)">
-          <span class="material-symbols-outlined tab-icon">terminal</span>
-          <span>Software & Digital</span>
-        </button>
-        <button type="button" class="filter-tab" [class.active]="selectedType === 1" (click)="filterByType(1)">
-          <span class="material-symbols-outlined tab-icon">handshake</span>
-          <span>Services & Booking</span>
-        </button>
-        <button type="button" class="filter-tab" [class.active]="selectedType === 2" (click)="filterByType(2)">
-          <span class="material-symbols-outlined tab-icon">inventory_2</span>
-          <span>Physical Goods</span>
-        </button>
-        <button type="button" class="filter-tab" [class.active]="selectedType === 3" (click)="filterByType(3)">
-          <span class="material-symbols-outlined tab-icon">autorenew</span>
-          <span>Subscriptions</span>
+        <div class="filter-tabs" #tabsScroll>
+          <button type="button" class="filter-tab" [class.active]="selectedCategory === null" (click)="filterByCategory(null)">
+            <span class="material-symbols-outlined tab-icon">apps</span>
+            <span>All Products</span>
+            <span class="count-pill">{{ allProductsCount }}</span>
+          </button>
+          <button
+            type="button"
+            class="filter-tab"
+            *ngFor="let cat of categories"
+            [class.active]="selectedCategory === cat.id"
+            (click)="filterByCategory(cat.id)"
+          >
+            <span class="material-symbols-outlined tab-icon">{{ cat.icon || 'category' }}</span>
+            <span>{{ cat.title }}</span>
+            <span class="count-pill" *ngIf="cat.productCount !== undefined && cat.productCount !== null">{{ cat.productCount }}</span>
+          </button>
+        </div>
+        <button type="button" class="tab-scroll-btn" (click)="scrollTabs(260)" aria-label="Scroll categories right">
+          <span class="material-symbols-outlined">chevron_right</span>
         </button>
       </div>
 
@@ -51,25 +56,35 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
           <input
             type="text"
             [(ngModel)]="searchQuery"
-            (keyup.enter)="loadProducts()"
+            (keyup.enter)="onFilterChanged()"
             placeholder="Search by title, SKU, description..."
             class="search-input"
           />
-          <button *ngIf="searchQuery" (click)="searchQuery=''; loadProducts()" class="clear-search">✕</button>
+          <button *ngIf="searchQuery" (click)="searchQuery=''; onFilterChanged()" class="clear-search">✕</button>
         </div>
 
         <div class="toolbar-actions">
-          <select [(ngModel)]="selectedCategory" (change)="loadProducts()" class="select-filter">
-            <option [ngValue]="null">All Categories</option>
-            <option *ngFor="let cat of categories" [ngValue]="cat.id">{{ cat.title }}</option>
+          <select *ngIf="showTypeFilter" [(ngModel)]="selectedType" (change)="onFilterChanged()" class="select-filter">
+            <option [ngValue]="null">All Types</option>
+            <option *ngIf="isTypeEnabled(2)" [ngValue]="2">Physical</option>
+            <option *ngIf="isTypeEnabled(0)" [ngValue]="0">Digital</option>
+            <option *ngIf="isTypeEnabled(1)" [ngValue]="1">Service</option>
+            <option *ngIf="isTypeEnabled(3)" [ngValue]="3">Subscription</option>
           </select>
 
-          <select [(ngModel)]="selectedStatus" (change)="loadProducts()" class="select-filter">
+          <select [(ngModel)]="selectedStatus" (change)="onFilterChanged()" class="select-filter">
             <option [ngValue]="null">All Statuses</option>
             <option [ngValue]="1">Published</option>
             <option [ngValue]="0">Draft</option>
             <option [ngValue]="2">Scheduled</option>
             <option [ngValue]="3">Archived / Disabled</option>
+          </select>
+
+          <select [(ngModel)]="selectedStockFilter" (change)="onFilterChanged()" class="select-filter">
+            <option value="">All Stock / Sales</option>
+            <option value="low-stock">Low Stock Only</option>
+            <option value="zero-sale">Zero-Sale Products</option>
+            <option value="selling">Active Selling Items</option>
           </select>
 
           <button type="button" class="btn btn-outline btn-sm" (click)="resetFilters()" title="Reset Filters">
@@ -86,21 +101,26 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
           <span>Loading catalog...</span>
         </div>
 
-        <table *ngIf="!isLoading" class="data-table">
+        <div class="table-scroll-wrap" *ngIf="!isLoading">
+        <table class="data-table">
           <thead>
             <tr>
+              <th style="width: 56px; text-align: center;">S/N</th>
               <th style="width: 70px;">Media</th>
               <th>Product Details</th>
-              <th>Archetype</th>
+              <th *ngIf="showTypeFilter">Type</th>
               <th>Category</th>
               <th style="text-align: right;">Price</th>
               <th style="text-align: center;">Inventory / Orders</th>
               <th style="text-align: center;">Status</th>
-              <th style="text-align: right; width: 140px;">Actions</th>
+              <th style="text-align: right; width: 120px;">Actions</th>
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let p of products" [class.archived-row]="p.publishStatus === 3">
+            <tr *ngFor="let p of products; let i = index" [class.archived-row]="p.publishStatus === 3">
+              <!-- Serial Number -->
+              <td class="sn-cell">{{ (page - 1) * pageSize + i + 1 }}</td>
+
               <!-- Thumbnail -->
               <td>
                 <div class="thumb-box">
@@ -112,10 +132,10 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               <!-- Title & SKU -->
               <td>
                 <div class="product-title-row">
-                  <a [routerLink]="['/products/console/edit', p.id]" class="product-title-link">
+                  <a [routerLink]="['/products/console/details', p.id]" class="product-title-link">
                     {{ p.title }}
                   </a>
-                  <span *ngIf="p.isFeatured" class="badge-featured" title="Featured on Storefront">★ Featured</span>
+                  <span *ngIf="p.isFeatured" class="badge-featured" title="Featured on Storefront">Featured</span>
                 </div>
                 <div class="product-subtext">
                   <span *ngIf="p.sku" class="sku-tag">SKU: {{ p.sku }}</span>
@@ -127,7 +147,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               </td>
 
               <!-- Archetype Pill -->
-              <td>
+              <td *ngIf="showTypeFilter">
                 <span class="type-pill" [ngClass]="'type-' + p.type">
                   <span class="material-symbols-outlined type-icon">{{ getTypeIcon(p.type) }}</span>
                   <span>{{ p.typeName }}</span>
@@ -170,6 +190,9 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               <!-- Actions -->
               <td style="text-align: right;">
                 <div class="actions-group">
+                  <a [routerLink]="['/products/console/details', p.id]" class="btn-action btn-view" title="View Product Details">
+                    <span class="material-symbols-outlined">visibility</span>
+                  </a>
                   <a [routerLink]="['/products/console/edit', p.id]" class="btn-action btn-edit" title="Edit Product">
                     <span class="material-symbols-outlined">edit</span>
                   </a>
@@ -181,10 +204,10 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
             </tr>
 
             <tr *ngIf="products.length === 0">
-              <td colspan="8" class="empty-state">
+              <td [attr.colspan]="showTypeFilter ? 9 : 8" class="empty-state">
                 <span class="material-symbols-outlined empty-icon">inventory_2</span>
                 <h3>No products found</h3>
-                <p>Add your first commercial product, service, software release, or subscription.</p>
+                <p>Add your first product to start selling in your store.</p>
                 <a routerLink="/products/console/create" class="btn btn-primary btn-sm" style="margin-top:12px;">
                   <span class="material-symbols-outlined">add</span>
                   <span>Create Product</span>
@@ -193,14 +216,201 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
             </tr>
           </tbody>
         </table>
+        </div>
 
-        <!-- Pagination -->
-        <div *ngIf="totalCount > pageSize" class="pagination-bar">
-          <span>Showing {{ (page - 1) * pageSize + 1 }} to {{ Math.min(page * pageSize, totalCount) }} of {{ totalCount }} products</span>
-          <div class="page-buttons">
-            <button [disabled]="page === 1" (click)="setPage(page - 1)" class="btn btn-outline btn-xs">Previous</button>
-            <span class="page-indicator">Page {{ page }}</span>
-            <button [disabled]="page * pageSize >= totalCount" (click)="setPage(page + 1)" class="btn btn-outline btn-xs">Next</button>
+        <!-- Pagination & Entries Per Page Bar -->
+        <div *ngIf="!isLoading && totalCount > 0" class="pagination-bar">
+          <div class="page-size-control">
+            <span>Show</span>
+            <select [(ngModel)]="pageSize" (change)="onPageSizeChange()" class="page-size-select" aria-label="Entries per page">
+              <option *ngFor="let opt of pageSizeOptions" [ngValue]="opt">{{ opt }}</option>
+            </select>
+            <span>entries per page</span>
+            <span class="page-range-sep">·</span>
+            <span class="page-range-text">Showing {{ (page - 1) * pageSize + 1 }}–{{ Math.min(page * pageSize, totalCount) }} of {{ totalCount }}</span>
+          </div>
+
+          <div class="page-nav">
+            <button
+              type="button"
+              class="page-btn"
+              [disabled]="page <= 1"
+              (click)="setPage(page - 1)"
+              aria-label="Previous page"
+            >
+              <span class="material-symbols-outlined">chevron_left</span>
+            </button>
+
+            <ng-container *ngFor="let item of visiblePages">
+              <span *ngIf="item === '...'" class="page-ellipsis">...</span>
+              <button
+                *ngIf="item !== '...'"
+                type="button"
+                class="page-btn"
+                [class.active]="item === page"
+                (click)="setPage(+item)"
+              >
+                {{ item }}
+              </button>
+            </ng-container>
+
+            <button
+              type="button"
+              class="page-btn"
+              [disabled]="page >= totalPages"
+              (click)="setPage(page + 1)"
+              aria-label="Next page"
+            >
+              <span class="material-symbols-outlined">chevron_right</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Duplicate-Safe Bulk Catalog Import Modal -->
+      <div class="import-backdrop" *ngIf="showImportModal" (click)="!isImporting && closeImportModal()">
+        <div class="import-modal" (click)="$event.stopPropagation()">
+          <div class="import-header">
+            <div class="import-title-group">
+              <span class="material-symbols-outlined">upload_file</span>
+              <div>
+                <h3>Import Store Catalog</h3>
+                <p>Bulk upload categories, products, and security-scanned product images with automatic duplicate checks.</p>
+              </div>
+            </div>
+            <button type="button" class="import-close" [disabled]="isImporting" (click)="closeImportModal()">✕</button>
+          </div>
+
+          <div class="import-body">
+            <!-- Format Guide & Downloadable Templates -->
+            <div class="guide-box">
+              <div class="guide-top">
+                <span class="guide-label">
+                  <span class="material-symbols-outlined">menu_book</span>
+                  <span>Templates &amp; Format Guide</span>
+                </span>
+                <div class="guide-actions">
+                  <button type="button" class="btn-mini" (click)="downloadCsvTemplate()">
+                    <span class="material-symbols-outlined">download</span> CSV Template
+                  </button>
+                  <button type="button" class="btn-mini" (click)="downloadJsonTemplate()">
+                    <span class="material-symbols-outlined">download</span> JSON Template
+                  </button>
+                  <button type="button" class="btn-mini" (click)="copyAiFormatPrompt()">
+                    <span class="material-symbols-outlined">content_copy</span> Copy AI Prompt
+                  </button>
+                  <button type="button" class="btn-mini" (click)="showFormatGuide = !showFormatGuide">
+                    <span class="material-symbols-outlined">{{ showFormatGuide ? 'expand_less' : 'help' }}</span>
+                    {{ showFormatGuide ? 'Hide Guide' : 'View Guide' }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="guide-details" *ngIf="showFormatGuide">
+                <p><strong>Supported files:</strong> <code>.csv</code> (Excel / Google Sheets) or <code>.json</code>.</p>
+                <ul>
+                  <li><strong>Required columns:</strong> <code>Category</code>, <code>Title</code>, <code>Price</code> (numbers only, e.g. <code>7.90</code> — currency comes from System Settings).</li>
+                  <li><strong>Optional columns:</strong> <code>Description</code>, <code>ImageFileName</code> (e.g. <code>item1.jpg</code>), <code>Attributes</code> (pipe-separated, e.g. <code>Vegetarian|Gluten-Free</code>), <code>TrackInventory</code> (<code>true</code>/<code>false</code>), <code>StockQuantity</code>.</li>
+                  <li><strong>Attaching images:</strong> Put the exact filename in <code>ImageFileName</code>, then choose your local images folder in Step 2 — files are matched automatically and uploaded to cloud storage.</li>
+                  <li><strong>Converting a PDF / HTML / Photo menu:</strong> Click <em>Copy AI Prompt</em>, paste it with your menu into any AI assistant, save its JSON output, and upload it here.</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Step 1: CSV or JSON File -->
+            <div class="import-step">
+              <label class="step-label">1. Select Catalog File (.csv or .json) *</label>
+              <div class="file-pick-row">
+                <button type="button" class="btn-pick" [disabled]="isImporting" (click)="jsonFileInput.click()">
+                  <span class="material-symbols-outlined">description</span>
+                  <span>{{ importJsonFileName || 'Choose catalog.csv or catalog.json' }}</span>
+                </button>
+                <input #jsonFileInput type="file" accept=".json,.csv,application/json,text/csv" (change)="onImportJsonSelected($event)" style="display:none;" />
+              </div>
+              <div class="preview-pills" *ngIf="importPayload">
+                <span class="pill-blue">{{ importPayload.categories.length }} Categories</span>
+                <span class="pill-blue">{{ importPayload.products.length }} Products</span>
+                <span class="pill-slate">{{ importImageRefCount }} Image Reference(s)</span>
+              </div>
+            </div>
+
+            <!-- Step 2: Optional Local Images Folder -->
+            <div class="import-step">
+              <label class="step-label">2. Select Product Images Folder (Optional)</label>
+              <div class="file-pick-row">
+                <button type="button" class="btn-pick" [disabled]="isImporting" (click)="imgFolderInput.click()">
+                  <span class="material-symbols-outlined">folder_open</span>
+                  <span>{{ localImageMap.size > 0 ? (localImageMap.size + ' local image(s) loaded') : 'Choose Images Folder' }}</span>
+                </button>
+                <input #imgFolderInput type="file" webkitdirectory multiple (change)="onImportImagesFolderSelected($event)" style="display:none;" />
+              </div>
+              <p class="step-hint" *ngIf="importPayload && localImageMap.size > 0">
+                Matched <strong>{{ matchedLocalImagesCount }}</strong> of {{ importImageRefCount }} product image references. Every image is security-scanned and uploaded to Cloudflare R2 / your custom storage.
+              </p>
+              <p class="step-hint" *ngIf="!importPayload || localImageMap.size === 0">
+                Optional — pick your local folder (e.g. <code>*_files</code>) to automatically upload and attach matching product images.
+              </p>
+            </div>
+
+            <!-- Step 3: Duplicate Policy -->
+            <div class="import-step">
+              <label class="step-label">3. Duplicate Handling Policy</label>
+              <select [(ngModel)]="importDuplicateMode" [disabled]="isImporting" class="import-select">
+                <option value="skip">Skip Duplicates (Recommended — reuses existing categories, never duplicates products)</option>
+                <option value="update">Update Existing Products (reuses existing categories, updates price/description/image of matches)</option>
+              </select>
+            </div>
+
+            <!-- Live Progress -->
+            <div class="import-progress" *ngIf="isImporting">
+              <div class="progress-text">{{ importProgressLabel }}</div>
+              <div class="progress-track">
+                <div class="progress-fill" [style.width.%]="importProgressPercent"></div>
+              </div>
+            </div>
+
+            <!-- Final Summary Report -->
+            <div class="import-result" *ngIf="importResult">
+              <div class="import-success-head">
+                <span class="material-symbols-outlined">check_circle</span>
+                <h4>{{ importWarnings.length > 0 ? 'Import Completed with Notes' : 'Import Successful' }}</h4>
+              </div>
+              <div class="result-grid">
+                <div class="res-box"><strong>{{ importResult.categoriesCreated }}</strong><span>Categories Created</span></div>
+                <div class="res-box"><strong>{{ importResult.categoriesReused }}</strong><span>Categories Reused</span></div>
+                <div class="res-box"><strong>{{ importResult.productsCreated }}</strong><span>Products Created</span></div>
+                <div class="res-box"><strong>{{ importResult.productsUpdated }}</strong><span>Products Updated</span></div>
+                <div class="res-box"><strong>{{ importResult.productsSkipped }}</strong><span>Duplicates Skipped</span></div>
+                <div class="res-box"><strong>{{ importImagesUploaded }}</strong><span>Images Uploaded</span></div>
+              </div>
+              <div class="warn-list" *ngIf="importWarnings.length > 0">
+                <strong>Notes / Warnings ({{ importWarnings.length }}):</strong>
+                <ul>
+                  <li *ngFor="let w of importWarnings.slice(0, 8)">{{ w }}</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+
+          <div class="import-footer">
+            <ng-container *ngIf="!importResult; else importDoneFooter">
+              <button type="button" class="btn btn-outline" [disabled]="isImporting" (click)="closeImportModal()">Cancel</button>
+              <button
+                type="button"
+                class="btn btn-primary"
+                [disabled]="isImporting || !importPayload"
+                (click)="runCatalogImport()"
+              >
+                <span class="material-symbols-outlined">cloud_upload</span>
+                <span>{{ isImporting ? 'Importing...' : 'Start Duplicate-Safe Import' }}</span>
+              </button>
+            </ng-container>
+            <ng-template #importDoneFooter>
+              <button type="button" class="btn btn-primary" (click)="closeImportModal()">
+                <span class="material-symbols-outlined">check</span>
+                <span>Close</span>
+              </button>
+            </ng-template>
           </div>
         </div>
       </div>
@@ -209,18 +419,47 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
   styles: [`
     .products-page { display: flex; flex-direction: column; gap: 20px; width: 100%; }
     
+    .filter-tabs-bar {
+      display: flex; align-items: center; gap: 6px; background: #ffffff;
+      border: 1px solid #e2e8f0; border-radius: 12px; padding: 6px;
+      width: 100%; box-sizing: border-box;
+    }
+    .tab-scroll-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 32px; height: 32px; flex-shrink: 0; border-radius: 8px;
+      border: 1px solid #e2e8f0; background: #f8fafc; color: #475569;
+      cursor: pointer; transition: all 0.15s; outline: none;
+    }
+    .tab-scroll-btn:hover { color: #0050e5; border-color: #0050e5; background: rgba(0,80,229,0.06); }
+    .tab-scroll-btn .material-symbols-outlined { font-size: 18px; }
     .filter-tabs {
-      display: flex; gap: 8px; border-bottom: 1px solid #e2e8f0; padding-bottom: 2px; overflow-x: auto;
+      display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+      flex: 1; min-width: 0; overflow-x: auto; scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch; scrollbar-width: none; padding: 2px 0;
     }
+    .filter-tabs::-webkit-scrollbar { display: none; }
     .filter-tab {
-      display: flex; align-items: center; gap: 8px; padding: 10px 16px; border: none; background: transparent;
-      font-size: 14px; font-weight: 500; color: #64748b; border-bottom: 2px solid transparent; cursor: pointer;
-      transition: all 0.2s; border-radius: 6px 6px 0 0;
+      display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px;
+      border: 1px solid transparent; background: transparent; border-radius: 8px;
+      font-size: 13px; font-weight: 500; color: #475569; cursor: pointer;
+      white-space: nowrap; flex-shrink: 0; outline: none; transition: all 0.16s ease;
     }
-    .filter-tab:hover { color: #0050e5; background: #f8fafc; }
-    .filter-tab.active { color: #0050e5; border-bottom-color: #0050e5; font-weight: 600; background: rgba(0,80,229,0.04); }
-    .tab-icon { font-size: 18px; }
-    .count-pill { font-size: 11px; padding: 2px 7px; background: #e2e8f0; border-radius: 12px; color: #475569; }
+    .filter-tab:hover { color: #0f172a; background: #f1f5f9; }
+    .filter-tab:focus-visible { box-shadow: 0 0 0 2px rgba(0,80,229,0.3); }
+    .filter-tab.active {
+      color: #ffffff; background: #0050e5; border-color: #0050e5; font-weight: 600;
+      box-shadow: 0 2px 6px rgba(0,80,229,0.22);
+    }
+    .tab-icon { font-size: 17px; flex-shrink: 0; }
+    .count-pill {
+      font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+      background: #f1f5f9; color: #475569; line-height: 1.4;
+    }
+    .filter-tab.active .count-pill { background: rgba(255,255,255,0.22); color: #ffffff; }
+    @media (max-width: 768px) {
+      .tab-scroll-btn { display: none; }
+      .filter-tabs-bar { padding: 6px 8px; }
+    }
 
     .toolbar-card {
       display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
@@ -240,11 +479,13 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
     .select-filter { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; outline: none; background: #fff; }
 
     .table-container { background: #ffffff; border-radius: 10px; border: 1px solid #e2e8f0; overflow: hidden; }
+    .table-scroll-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
     .data-table { width: 100%; border-collapse: collapse; text-align: left; }
-    .data-table th { background: #f8fafc; padding: 12px 16px; font-size: 12px; font-weight: 600; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #e2e8f0; }
+    .data-table th { background: #f8fafc; padding: 12px 16px; font-size: 12px; font-weight: 600; color: #475569; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid #e2e8f0; white-space: nowrap; }
     .data-table td { padding: 14px 16px; border-bottom: 1px solid #f1f5f9; font-size: 14px; color: #1e293b; vertical-align: middle; }
     .data-table tr:hover { background: #f8fafc; }
     .archived-row { opacity: 0.65; background: #fafafa; }
+    .sn-cell { text-align: center; font-size: 13px; font-weight: 600; color: #64748b; font-variant-numeric: tabular-nums; }
 
     .thumb-box {
       width: 48px; height: 48px; border-radius: 8px; background: #f1f5f9; overflow: hidden; display: flex; align-items: center; justify-content: center;
@@ -295,6 +536,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
       display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 6px;
       color: #64748b; text-decoration: none; transition: all 0.15s; border: 1px solid #e2e8f0; background: #fff;
     }
+    .btn-view:hover { color: #0050e5; border-color: #0050e5; background: rgba(0,80,229,0.05); }
     .btn-edit:hover { color: #0050e5; border-color: #0050e5; background: rgba(0,80,229,0.05); }
     .btn-delete:hover { color: #ef4444; border-color: #ef4444; background: #fef2f2; }
 
@@ -304,58 +546,213 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
     @keyframes spin { to { transform: rotate(360deg); } }
 
     .pagination-bar {
-      display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; background: #f8fafc;
-      border-top: 1px solid #e2e8f0; font-size: 13px; color: #64748b;
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+      padding: 14px 18px; background: #ffffff; border-top: 1px solid #e2e8f0;
+      font-size: 13px; color: #64748b;
     }
-    .page-buttons { display: flex; align-items: center; gap: 8px; }
-    .page-indicator { font-weight: 600; color: #334155; }
+    .page-size-control {
+      display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    }
+    .page-size-select {
+      padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px;
+      background: #ffffff; color: #0f172a; font-size: 13px; font-weight: 500;
+      outline: none; cursor: pointer;
+    }
+    .page-size-select:focus { border-color: #0050e5; box-shadow: 0 0 0 3px rgba(0,80,229,0.12); }
+    .page-range-sep { color: #cbd5e1; }
+    .page-range-text { color: #64748b; font-size: 12.5px; }
+    .page-nav { display: inline-flex; align-items: center; gap: 6px; }
+    .page-btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      min-width: 34px; height: 34px; padding: 0 8px; border-radius: 8px;
+      border: 1px solid #e2e8f0; background: #ffffff; color: #334155;
+      font-size: 13px; font-weight: 600; cursor: pointer; outline: none; transition: all 0.15s;
+    }
+    .page-btn:hover:not(:disabled):not(.active) { border-color: #0050e5; color: #0050e5; background: rgba(0,80,229,0.04); }
+    .page-btn.active { background: #0050e5; border-color: #0050e5; color: #ffffff; }
+    .page-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .page-btn .material-symbols-outlined { font-size: 18px; }
+    .page-ellipsis { padding: 0 4px; color: #94a3b8; font-weight: 600; }
+
+    .import-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.55); display: flex; align-items: center; justify-content: center; z-index: 2100; padding: 16px; }
+    .import-modal { background: #fff; border-radius: 14px; width: 100%; max-width: 620px; max-height: 90vh; overflow-y: auto; box-shadow: 0 20px 50px rgba(15,23,42,0.25); display: flex; flex-direction: column; }
+    .import-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 18px 22px; border-bottom: 1px solid #e2e8f0; }
+    .import-title-group { display: flex; align-items: flex-start; gap: 10px; }
+    .import-title-group .material-symbols-outlined { color: #0050e5; font-size: 26px; margin-top: 2px; }
+    .import-title-group h3 { margin: 0 0 3px; font-size: 17px; font-weight: 700; color: #0f172a; }
+    .import-title-group p { margin: 0; font-size: 12.5px; color: #64748b; }
+    .import-close { background: none; border: none; font-size: 18px; color: #64748b; cursor: pointer; }
+    .import-body { padding: 18px 22px; display: flex; flex-direction: column; gap: 16px; }
+    .guide-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px 14px; }
+    .guide-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .guide-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700; color: #0f172a; }
+    .guide-label .material-symbols-outlined { font-size: 18px; color: #0050e5; }
+    .guide-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-mini { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 6px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+    .btn-mini:hover { border-color: #0050e5; color: #0050e5; }
+    .btn-mini .material-symbols-outlined { font-size: 14px; }
+    .guide-details { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #cbd5e1; font-size: 12px; color: #475569; line-height: 1.5; }
+    .guide-details p { margin: 0 0 6px; }
+    .guide-details ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+    .guide-details code { background: #e2e8f0; padding: 1px 5px; border-radius: 4px; font-size: 11px; color: #0f172a; }
+    .import-step { display: flex; flex-direction: column; gap: 6px; }
+    .step-label { font-size: 13px; font-weight: 700; color: #1e293b; }
+    .file-pick-row { display: flex; align-items: center; gap: 10px; }
+    .btn-pick { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border: 1px dashed #94a3b8; border-radius: 8px; background: #f8fafc; color: #0050e5; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .btn-pick:hover:not(:disabled) { border-color: #0050e5; background: rgba(0,80,229,0.05); }
+    .preview-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+    .pill-blue { background: rgba(0,80,229,0.08); color: #0050e5; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+    .pill-slate { background: #f1f5f9; color: #475569; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
+    .step-hint { margin: 2px 0 0; font-size: 12px; color: #64748b; }
+    .import-select { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; color: #0f172a; background: #fff; }
+    .import-progress { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 12px; }
+    .progress-text { font-size: 12.5px; font-weight: 600; color: #0050e5; margin-bottom: 6px; }
+    .progress-track { height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .progress-fill { height: 100%; background: #0050e5; transition: width 0.2s; }
+    .import-result { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 10px; padding: 14px; }
+    .import-success-head { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; color: #166534; }
+    .import-success-head .material-symbols-outlined { font-size: 20px; color: #16a34a; }
+    .import-result h4 { margin: 0; font-size: 14px; font-weight: 700; color: #166534; }
+    .result-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .res-box { background: #fff; border: 1px solid #dcfce7; border-radius: 8px; padding: 8px; text-align: center; }
+    .res-box strong { display: block; font-size: 18px; color: #0f172a; }
+    .res-box span { font-size: 11px; color: #64748b; }
+    .warn-list { margin-top: 10px; font-size: 12px; color: #92400e; background: #fef3c7; padding: 8px 10px; border-radius: 8px; }
+    .warn-list ul { margin: 4px 0 0; padding-left: 18px; }
+    .import-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 14px 22px; border-top: 1px solid #e2e8f0; background: #f8fafc; border-radius: 0 0 14px 14px; }
   `]
 })
 export class ProductsListComponent implements OnInit {
+  @ViewChild('tabsScroll') tabsScrollRef?: ElementRef<HTMLDivElement>;
+
   products: any[] = [];
   categories: any[] = [];
   totalCount = 0;
+  allProductsCount = 0;
   page = 1;
-  pageSize = 15;
+  pageSize = 10;
+  pageSizeOptions = [10, 15, 25, 50, 100];
   searchQuery = '';
   selectedType: number | null = null;
   selectedCategory: string | null = null;
+  selectedCategoryName = '';
+  selectedStockFilter = '';
   selectedStatus: number | null = null;
   isLoading = false;
-  currencyCode = 'USD';
-  currencySymbol = '$';
+  currencyCode = '';
+  currencySymbol = '';
+  enabledProductTypes: number[] = [2];
   Math = Math;
+
+  get totalPages(): number {
+    return Math.max(1, Math.ceil(this.totalCount / this.pageSize));
+  }
+
+  get visiblePages(): Array<number | '...'> {
+    const total = this.totalPages;
+    const current = this.page;
+    if (total <= 7) {
+      return Array.from({ length: total }, (_, idx) => idx + 1);
+    }
+    const pages: Array<number | '...'> = [1];
+    if (current > 3) pages.push('...');
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (current < total - 2) pages.push('...');
+    pages.push(total);
+    return pages;
+  }
+
+  get showTypeFilter(): boolean {
+    return this.enabledProductTypes.length > 1;
+  }
+
+  isTypeEnabled(type: number): boolean {
+    return this.enabledProductTypes.includes(type);
+  }
 
   headerButtons: PageHeaderButton[] = [
     {
       text: 'New Product',
       icon: 'add',
-      routerLink: '/products/console/create',
+      routerLink: '/store/console/products/create',
       isPrimary: true
+    },
+    {
+      text: 'Import Catalog',
+      icon: 'upload_file',
+      action: () => this.openImportModal()
     },
     {
       text: 'Categories',
       icon: 'category',
-      routerLink: '/products/console/categories'
-    },
-    {
-      text: 'Broadcast Studio',
-      icon: 'campaign',
-      routerLink: '/products/console/marketing'
+      routerLink: '/store/console/categories'
     }
   ];
 
-  constructor(private api: ApiService) {}
+  showImportModal = false;
+  showFormatGuide = false;
+  isImporting = false;
+  importJsonFileName = '';
+  importPayload: { categories: any[]; products: any[] } | null = null;
+  importDuplicateMode: 'skip' | 'update' = 'skip';
+  localImageMap = new Map<string, File>();
+  importProgressLabel = '';
+  importProgressPercent = 0;
+  importImagesUploaded = 0;
+  importWarnings: string[] = [];
+  importResult: any = null;
+
+  get importImageRefCount(): number {
+    if (!this.importPayload) return 0;
+    return this.importPayload.products.filter(p => !!p?.imageFileName).length;
+  }
+
+  get matchedLocalImagesCount(): number {
+    if (!this.importPayload || this.localImageMap.size === 0) return 0;
+    return this.importPayload.products.filter(p => p?.imageFileName && this.localImageMap.has(String(p.imageFileName).toLowerCase())).length;
+  }
+
+  constructor(private api: ApiService, private toast: ToastService, private route: ActivatedRoute) {}
 
   ngOnInit(): void {
     this.loadCategories();
-    this.loadProducts();
+    this.route.queryParams.subscribe(p => {
+      if (p['search'] !== undefined) this.searchQuery = String(p['search']);
+      if (p['categoryId']) {
+        this.selectedCategory = String(p['categoryId']);
+        this.selectedCategoryName = '';
+      } else if (p['categoryName']) {
+        this.selectedCategoryName = String(p['categoryName']);
+        this.selectedCategory = null;
+      } else {
+        this.selectedCategory = null;
+        this.selectedCategoryName = '';
+      }
+      if (p['status'] !== undefined && p['status'] !== '') {
+        const parsed = Number(p['status']);
+        this.selectedStatus = isNaN(parsed) ? null : parsed;
+      } else {
+        this.selectedStatus = null;
+      }
+      this.selectedStockFilter = p['stockFilter'] ? String(p['stockFilter']) : '';
+      this.page = 1;
+      this.loadProducts();
+    });
   }
 
   loadCategories(): void {
     this.api.get<any>('ProductsApi/categories').subscribe({
       next: (res) => {
         this.categories = res?.data || [];
+        if (this.allProductsCount === 0 && this.categories.length > 0) {
+          this.allProductsCount = this.categories.reduce((sum, c) => sum + (Number(c?.productCount) || 0), 0);
+        }
+        if (this.selectedCategoryName && !this.selectedCategory) {
+          const match = this.categories.find(c => (c.title || '').toLowerCase() === this.selectedCategoryName.toLowerCase());
+          if (match) this.selectedCategory = match.id;
+        }
       }
     });
   }
@@ -366,20 +763,57 @@ export class ProductsListComponent implements OnInit {
     if (this.searchQuery) url += `&search=${encodeURIComponent(this.searchQuery.trim())}`;
     if (this.selectedType !== null) url += `&type=${this.selectedType}`;
     if (this.selectedCategory) url += `&categoryId=${this.selectedCategory}`;
+    else if (this.selectedCategoryName) url += `&categoryName=${encodeURIComponent(this.selectedCategoryName)}`;
+    if (this.selectedStockFilter) url += `&stockFilter=${encodeURIComponent(this.selectedStockFilter)}`;
     if (this.selectedStatus !== null) url += `&status=${this.selectedStatus}`;
+
+    const isUnfiltered = !this.searchQuery.trim()
+      && this.selectedType === null
+      && this.selectedCategory === null
+      && !this.selectedCategoryName
+      && !this.selectedStockFilter
+      && this.selectedStatus === null;
 
     this.api.get<any>(url).subscribe({
       next: (res) => {
         this.isLoading = false;
         this.products = res?.data?.items || [];
         this.totalCount = res?.data?.totalCount || 0;
-        this.currencyCode = res?.data?.currencyCode || 'USD';
-        this.currencySymbol = res?.data?.currencySymbol || '$';
+        if (isUnfiltered) {
+          this.allProductsCount = this.totalCount;
+        }
+        this.currencyCode = res?.data?.currencyCode || '';
+        this.currencySymbol = res?.data?.currencySymbol || '';
+        if (Array.isArray(res?.data?.enabledProductTypes) && res.data.enabledProductTypes.length > 0) {
+          this.enabledProductTypes = res.data.enabledProductTypes;
+        }
       },
       error: () => {
         this.isLoading = false;
       }
     });
+  }
+
+  scrollTabs(delta: number): void {
+    const el = this.tabsScrollRef?.nativeElement;
+    if (el) el.scrollBy({ left: delta, behavior: 'smooth' });
+  }
+
+  onFilterChanged(): void {
+    this.page = 1;
+    this.loadProducts();
+  }
+
+  onPageSizeChange(): void {
+    this.page = 1;
+    this.loadProducts();
+  }
+
+  filterByCategory(categoryId: string | null): void {
+    this.selectedCategory = categoryId;
+    this.selectedCategoryName = '';
+    this.page = 1;
+    this.loadProducts();
   }
 
   filterByType(type: number | null): void {
@@ -392,12 +826,15 @@ export class ProductsListComponent implements OnInit {
     this.searchQuery = '';
     this.selectedType = null;
     this.selectedCategory = null;
+    this.selectedCategoryName = '';
+    this.selectedStockFilter = '';
     this.selectedStatus = null;
     this.page = 1;
     this.loadProducts();
   }
 
   setPage(p: number): void {
+    if (p < 1 || p > this.totalPages || p === this.page) return;
     this.page = p;
     this.loadProducts();
   }
@@ -409,6 +846,308 @@ export class ProductsListComponent implements OnInit {
       case 2: return 'inventory_2'; // Physical
       case 3: return 'autorenew'; // Subscription
       default: return 'category';
+    }
+  }
+
+  openImportModal(): void {
+    this.showImportModal = true;
+    this.importResult = null;
+    this.importWarnings = [];
+    this.importProgressPercent = 0;
+    this.importProgressLabel = '';
+  }
+
+  closeImportModal(): void {
+    this.showImportModal = false;
+  }
+
+  onImportJsonSelected(event: any): void {
+    const file: File | undefined = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    const isCsv = file.name.toLowerCase().endsWith('.csv');
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || '');
+        const parsed = isCsv ? this.parseCsvCatalog(text) : JSON.parse(text);
+        const categories = Array.isArray(parsed?.categories) ? parsed.categories : [];
+        const products = Array.isArray(parsed?.products) ? parsed.products : [];
+        if (categories.length === 0 && products.length === 0) {
+          this.toast.error('File contains no valid categories or products.');
+          return;
+        }
+        this.importJsonFileName = file.name;
+        this.importPayload = { categories, products };
+        this.importResult = null;
+        this.importWarnings = [];
+      } catch {
+        this.toast.error('Unable to parse file. Download the CSV or JSON template to verify the format.');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  private parseCsvCatalog(csvText: string): { categories: any[]; products: any[] } {
+    const rows: string[][] = [];
+    let currentRow: string[] = [];
+    let currentVal = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < csvText.length; i++) {
+      const ch = csvText[i];
+      const next = csvText[i + 1];
+      if (inQuotes) {
+        if (ch === '"' && next === '"') { currentVal += '"'; i++; }
+        else if (ch === '"') { inQuotes = false; }
+        else { currentVal += ch; }
+      } else {
+        if (ch === '"') { inQuotes = true; }
+        else if (ch === ',') { currentRow.push(currentVal.trim()); currentVal = ''; }
+        else if (ch === '\r' || ch === '\n') {
+          if (ch === '\r' && next === '\n') i++;
+          currentRow.push(currentVal.trim());
+          if (currentRow.some(v => v.length > 0)) rows.push(currentRow);
+          currentRow = [];
+          currentVal = '';
+        } else { currentVal += ch; }
+      }
+    }
+    if (currentVal.length > 0 || currentRow.length > 0) {
+      currentRow.push(currentVal.trim());
+      if (currentRow.some(v => v.length > 0)) rows.push(currentRow);
+    }
+
+    if (rows.length < 2) return { categories: [], products: [] };
+
+    const headers = rows[0].map(h => h.replace(/^\uFEFF/, '').trim().toLowerCase());
+    const col = (name: string) => headers.findIndex(h => h === name);
+    const idxCat = col('category');
+    const idxTitle = col('title') >= 0 ? col('title') : col('name');
+    const idxDesc = col('description') >= 0 ? col('description') : col('shortdescription');
+    const idxPrice = col('price');
+    const idxImg = col('imagefilename') >= 0 ? col('imagefilename') : col('image');
+    const idxAttrs = col('attributes');
+    const idxTrack = col('trackinventory');
+    const idxStock = col('stockquantity');
+    const idxSku = col('sku');
+
+    const catMap = new Map<string, any>();
+    const products: any[] = [];
+
+    for (let r = 1; r < rows.length; r++) {
+      const vals = rows[r];
+      const title = idxTitle >= 0 ? (vals[idxTitle] || '').trim() : '';
+      if (!title) continue;
+
+      const category = idxCat >= 0 ? (vals[idxCat] || '').trim() : '';
+      if (category && !catMap.has(category.toLowerCase())) {
+        catMap.set(category.toLowerCase(), {
+          title: category,
+          description: '',
+          icon: 'category',
+          sortOrder: catMap.size + 1,
+          publish: true
+        });
+      }
+
+      const rawPrice = idxPrice >= 0 ? (vals[idxPrice] || '0').replace(/[^0-9.]/g, '') : '0';
+      const price = parseFloat(rawPrice) || 0;
+      const attrsRaw = idxAttrs >= 0 ? (vals[idxAttrs] || '') : '';
+      const attributes = attrsRaw ? attrsRaw.split('|').map(a => a.trim()).filter(Boolean) : [];
+      const trackVal = idxTrack >= 0 ? (vals[idxTrack] || '').trim().toLowerCase() : '';
+
+      products.push({
+        category,
+        title,
+        shortDescription: idxDesc >= 0 ? (vals[idxDesc] || '').trim() : '',
+        price,
+        imageFileName: idxImg >= 0 ? (vals[idxImg] || '').trim() : '',
+        sku: idxSku >= 0 ? (vals[idxSku] || '').trim() || null : null,
+        trackInventory: trackVal === 'true' ? true : (trackVal === 'false' ? false : undefined),
+        stockQuantity: idxStock >= 0 ? (parseInt(vals[idxStock] || '0', 10) || 0) : 0,
+        attributes,
+        options: [],
+        publish: true
+      });
+    }
+
+    return { categories: Array.from(catMap.values()), products };
+  }
+
+  downloadCsvTemplate(): void {
+    const csv = [
+      'Category,Title,Description,Price,ImageFileName,Attributes,TrackInventory,StockQuantity',
+      'Hot Drinks,House Espresso,"Rich double-shot espresso brewed fresh",3.50,espresso.jpg,Vegan,false,0',
+      'Pastries,Butter Croissant,"Flaky baked pastry made daily",4.20,croissant.jpg,Vegetarian|Contains Dairy,true,20'
+    ].join('\n');
+    this.triggerFileDownload('store-catalog-template.csv', csv, 'text/csv;charset=utf-8;');
+  }
+
+  downloadJsonTemplate(): void {
+    const sample = {
+      categories: [
+        { title: 'Hot Drinks', description: 'Freshly prepared hot beverages', icon: 'local_cafe', sortOrder: 1, publish: true },
+        { title: 'Pastries', description: 'Baked goods and snacks', icon: 'bakery_dining', sortOrder: 2, publish: true }
+      ],
+      products: [
+        {
+          category: 'Hot Drinks',
+          title: 'House Espresso',
+          shortDescription: 'Rich double-shot espresso brewed fresh.',
+          price: 3.50,
+          imageFileName: 'espresso.jpg',
+          trackInventory: false,
+          attributes: ['Vegan'],
+          options: [{ group: 'Size', choices: ['Single', 'Double'], extraPrice: 0.80 }],
+          publish: true
+        }
+      ]
+    };
+    this.triggerFileDownload('store-catalog-template.json', JSON.stringify(sample, null, 2), 'application/json');
+  }
+
+  copyAiFormatPrompt(): void {
+    const prompt = [
+      'Convert the menu/product list below into valid JSON using this exact schema (output JSON only, no markdown):',
+      '{',
+      '  "categories": [{ "title": "Category Name", "description": "", "icon": "category", "sortOrder": 1, "publish": true }],',
+      '  "products": [{',
+      '    "category": "Category Name",',
+      '    "title": "Product Name",',
+      '    "shortDescription": "Short description",',
+      '    "price": 9.99,',
+      '    "imageFileName": "",',
+      '    "trackInventory": false,',
+      '    "attributes": ["Vegetarian"],',
+      '    "options": [{ "group": "Size", "choices": ["Regular", "Large"], "extraPrice": 1.50 }],',
+      '    "publish": true',
+      '  }]',
+      '}',
+      'Rules: price must be a plain number without currency symbols; preserve all categories in order; remove duplicate items.'
+    ].join('\n');
+
+    navigator.clipboard?.writeText(prompt).then(
+      () => this.toast.success('AI conversion prompt copied! Paste it with any menu/PDF into an AI tool to generate catalog.json.'),
+      () => this.toast.error('Could not copy to clipboard.')
+    );
+  }
+
+  private triggerFileDownload(fileName: string, content: string, mime: string): void {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  onImportImagesFolderSelected(event: any): void {
+    const files: File[] = Array.from(event.target.files || []);
+    event.target.value = '';
+    this.localImageMap.clear();
+    for (const f of files) {
+      const ext = f.name.split('.').pop()?.toLowerCase() || '';
+      if (['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(ext)) {
+        this.localImageMap.set(f.name.toLowerCase(), f);
+      }
+    }
+  }
+
+  async runCatalogImport(): Promise<void> {
+    if (!this.importPayload) return;
+
+    this.isImporting = true;
+    this.importResult = null;
+    this.importWarnings = [];
+    this.importImagesUploaded = 0;
+    this.importProgressPercent = 5;
+
+    try {
+      // 1. Upload unique matched local images through security-scanned Cloudflare R2 / Tenant BYOS pipeline
+      const uploadedUrlCache = new Map<string, { url: string; key: string }>();
+      const uniqueFilesToUpload: Array<{ key: string; file: File }> = [];
+      const seenKeys = new Set<string>();
+
+      for (const prod of this.importPayload.products) {
+        const fname = prod?.imageFileName ? String(prod.imageFileName).toLowerCase() : '';
+        if (fname && !seenKeys.has(fname) && this.localImageMap.has(fname)) {
+          seenKeys.add(fname);
+          uniqueFilesToUpload.push({ key: fname, file: this.localImageMap.get(fname)! });
+        }
+      }
+
+      const totalUploads = uniqueFilesToUpload.length;
+      for (let i = 0; i < totalUploads; i++) {
+        const entry = uniqueFilesToUpload[i];
+        this.importProgressLabel = `Scanning & uploading image ${i + 1} of ${totalUploads}: ${entry.file.name}`;
+        this.importProgressPercent = Math.round(5 + ((i + 1) / Math.max(1, totalUploads)) * 75);
+
+        const fd = new FormData();
+        fd.append('file', entry.file, entry.file.name);
+        fd.append('folder', 'store-products');
+
+        try {
+          const res: any = await firstValueFrom(this.api.post<any>('ProductsApi/upload-media', fd));
+          if (res?.data?.url) {
+            uploadedUrlCache.set(entry.key, { url: res.data.url, key: res.data.key || '' });
+            this.importImagesUploaded++;
+          } else {
+            this.importWarnings.push(`Image '${entry.file.name}' skipped: ${res?.message || 'upload returned no URL'}`);
+          }
+        } catch (uploadErr: any) {
+          const errDetail = uploadErr?.error?.message || uploadErr?.message || `HTTP ${uploadErr?.status || 'error'}`;
+          this.importWarnings.push(`Image '${entry.file.name}' skipped: ${errDetail}`);
+        }
+      }
+
+      // 2. Build duplicate-safe bulk import payload with resolved CDN URLs
+      this.importProgressLabel = `Importing ${this.importPayload.categories.length} categories & ${this.importPayload.products.length} products...`;
+      this.importProgressPercent = 90;
+
+      const productsToImport = this.importPayload.products.map((p: any) => {
+        const fname = p?.imageFileName ? String(p.imageFileName).toLowerCase() : '';
+        const uploaded = fname ? uploadedUrlCache.get(fname) : undefined;
+        return {
+          category: p.category,
+          title: p.title,
+          shortDescription: p.shortDescription,
+          fullDescription: p.fullDescription,
+          price: Number(p.price) || 0,
+          compareAtPrice: p.compareAtPrice ?? null,
+          sku: p.sku ?? null,
+          coverImageUrl: uploaded?.url || p.coverImageUrl || null,
+          coverImageKey: uploaded?.key || p.coverImageKey || null,
+          trackInventory: p.trackInventory,
+          stockQuantity: p.stockQuantity ?? 0,
+          attributes: Array.isArray(p.attributes) ? p.attributes : [],
+          options: Array.isArray(p.options) ? p.options : [],
+          publish: p.publish !== false
+        };
+      });
+
+      const bulkRes: any = await firstValueFrom(this.api.post<any>('ProductsApi/bulk-import', {
+        duplicateMode: this.importDuplicateMode,
+        categories: this.importPayload.categories,
+        products: productsToImport
+      }));
+
+      this.importProgressPercent = 100;
+      this.importProgressLabel = 'Import complete!';
+      this.importResult = bulkRes?.data || null;
+      if (Array.isArray(bulkRes?.data?.warnings)) {
+        this.importWarnings.push(...bulkRes.data.warnings);
+      }
+
+      this.toast.success(bulkRes?.message || 'Catalog imported successfully.');
+      this.loadCategories();
+      this.loadProducts();
+    } catch (err: any) {
+      this.toast.error(err?.error?.message || 'Bulk catalog import failed.');
+    } finally {
+      this.isImporting = false;
     }
   }
 }

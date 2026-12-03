@@ -1,0 +1,150 @@
+<header class="oz-snav {{ CustomClass }}" data-oz-store-nav="true">
+  <div class="oz-snav-top">
+    <div class="oz-snav-wrap oz-snav-top-inner">
+      <div class="oz-snav-top-links">
+        <a href="{{StoreTrackOrderUrl}}" class="oz-snav-util-link">Track Order</a>
+        <a href="{{StoreAccountUrl}}" class="oz-snav-util-link">My Orders</a>
+      </div>
+      <div class="oz-snav-top-meta">
+        <span>{{StoreDisplayName}}</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="oz-snav-main">
+    <div class="oz-snav-wrap oz-snav-main-inner">
+      <a href="{{ HomeUrl }}" class="oz-snav-brand">
+        {{#if BrandLogo}}
+          <img src="{{ BrandLogo }}" alt="{{ BrandName }}" class="oz-snav-logo" />
+        {{else}}
+          <span class="oz-snav-brand-text">{{StoreDisplayName}}</span>
+        {{/if}}
+      </a>
+
+      <nav class="oz-snav-links" aria-label="Primary Store Navigation">
+        <ul class="oz-snav-menu">
+          <!-- Zone 1: First -->
+          {{#each NavItems="first"}}
+            {{#if IsDropdown}}
+              <li class="oz-snav-item oz-snav-dropdown {{ CustomClass }}">
+                <a href="{{ Url }}" class="oz-snav-link">
+                  <span>{{ Title }}</span>
+                  <span class="oz-snav-caret" aria-hidden="true">&#9662;</span>
+                </a>
+                {{#if Pages}}
+                <ul class="oz-snav-submenu">
+                  {{#each Pages}}
+                    <li><a href="{{ Url }}" class="oz-snav-sublink {{ CustomClass }}">{{ Title }}</a></li>
+                  {{/each}}
+                </ul>
+                {{/if}}
+              </li>
+            {{else}}
+              <li class="oz-snav-item {{ CustomClass }}">
+                <a href="{{ Url }}" class="oz-snav-link">{{ Title }}</a>
+              </li>
+            {{/if}}
+          {{/each}}
+
+          <!-- Zone 2: Middle -->
+          {{#each NavItems="middle"}}
+            {{#if IsDropdown}}
+              <li class="oz-snav-item oz-snav-dropdown {{ CustomClass }}">
+                <a href="{{ Url }}" class="oz-snav-link">
+                  <span>{{ Title }}</span>
+                  <span class="oz-snav-caret" aria-hidden="true">&#9662;</span>
+                </a>
+                {{#if Pages}}
+                <ul class="oz-snav-submenu">
+                  {{#each Pages}}
+                    <li><a href="{{ Url }}" class="oz-snav-sublink {{ CustomClass }}">{{ Title }}</a></li>
+                  {{/each}}
+                </ul>
+                {{/if}}
+              </li>
+            {{else}}
+              <li class="oz-snav-item {{ CustomClass }}">
+                <a href="{{ Url }}" class="oz-snav-link">{{ Title }}</a>
+              </li>
+            {{/if}}
+          {{/each}}
+
+          <!-- Store Categories + Products Mega Dropdown -->
+          <li class="oz-snav-item oz-snav-dropdown" data-oz-snav-dd="true">
+            <button type="button" class="oz-snav-dd-trigger" data-oz-snav-dd-btn="true" aria-expanded="false">
+              Shop Categories
+              <span class="oz-snav-caret" aria-hidden="true">&#9662;</span>
+            </button>
+            <div class="oz-snav-mega" data-oz-snav-mega="true">
+              <div class="oz-snav-mega-grid">
+                {{#each StoreNavCategoryDropdowns}}
+                <div class="oz-snav-mega-col">
+                  <a href="{{CategoryUrl}}" class="oz-snav-mega-heading">
+                    <span>{{CategoryTitle}}</span>
+                    <span class="oz-snav-mega-count">{{CategoryProductCount}}</span>
+                  </a>
+                  <ul class="oz-snav-mega-list">
+                    {{#each CategoryProducts}}
+                    <li>
+                      <a href="{{ProductUrl}}" class="oz-snav-mega-prod">
+                        <span class="oz-snav-mega-prod-title">{{ProductTitle}}</span>
+                        <span class="oz-snav-mega-prod-price">{{ProductCurrencySymbol}}{{ProductPrice}}</span>
+                      </a>
+                    </li>
+                    {{/each}}
+                  </ul>
+                </div>
+                {{/each}}
+              </div>
+            </div>
+          </li>
+
+          <!-- Zone 3: Last -->
+          {{#each NavItems="last"}}
+            {{#if IsDropdown}}
+              <li class="oz-snav-item oz-snav-dropdown {{ CustomClass }}">
+                <a href="{{ Url }}" class="oz-snav-link">
+                  <span>{{ Title }}</span>
+                  <span class="oz-snav-caret" aria-hidden="true">&#9662;</span>
+                </a>
+                {{#if Pages}}
+                <ul class="oz-snav-submenu">
+                  {{#each Pages}}
+                    <li><a href="{{ Url }}" class="oz-snav-sublink {{ CustomClass }}">{{ Title }}</a></li>
+                  {{/each}}
+                </ul>
+                {{/if}}
+              </li>
+            {{else}}
+              <li class="oz-snav-item {{ CustomClass }}">
+                <a href="{{ Url }}" class="oz-snav-link">{{ Title }}</a>
+              </li>
+            {{/if}}
+          {{/each}}
+        </ul>
+      </nav>
+
+      <div class="oz-snav-actions">
+        <div class="oz-snav-search">{{StoreSearchInput}}</div>
+        {{StoreCartBadgeSlot}}
+        {{StoreProfileSlot}}
+        <a href="{{StoreCheckoutUrl}}" class="oz-snav-cta">Checkout</a>
+        <button type="button" class="oz-snav-burger" data-oz-snav-burger="true" aria-label="Toggle menu">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="oz-snav-catbar">
+    <div class="oz-snav-wrap oz-snav-catbar-inner">
+      <a href="{{StoreUrl}}" class="oz-snav-cat-pill oz-snav-cat-all">All Products</a>
+      {{#each StoreNavCategories}}
+      <a href="{{CategoryUrl}}" class="oz-snav-cat-pill">
+        <span>{{CategoryTitle}}</span>
+        <span class="oz-snav-cat-count">{{CategoryProductCount}}</span>
+      </a>
+      {{/each}}
+    </div>
+  </div>
+</header>

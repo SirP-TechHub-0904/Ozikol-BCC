@@ -63,13 +63,15 @@ public sealed class ApiErrorTrackingResultFilter : IAsyncActionFilter, IAsyncRes
                 var method = httpContext.Request.Method.ToUpperInvariant();
                 var isWriteMethod = method is "POST" or "PUT" or "DELETE" or "PATCH";
 
-                // Self-service and member endpoints are always permitted for authenticated users
+                // Self-service, public storefront, and member endpoints are always permitted for authenticated users
                 var isSelfServicePath = path.StartsWith("/api/auth") ||
                                         path.StartsWith("/api/portalusersapi") ||
                                         path.StartsWith("/api/profile") ||
                                         path.StartsWith("/api/groups") ||
                                         path.StartsWith("/api/notifications") ||
                                         path.StartsWith("/api/workspaceapi") ||
+                                        path.StartsWith("/api/storepublicapi") ||
+                                        path.StartsWith("/api/v1/storepublicapi") ||
                                         path.EndsWith("/orders/checkout");
 
                 if (!isSelfServicePath)

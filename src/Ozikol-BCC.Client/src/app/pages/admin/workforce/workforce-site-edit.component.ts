@@ -867,15 +867,8 @@ export class WorkforceSiteEditComponent implements OnInit {
   }
 
   private prepareNewSiteCode(): void {
-    this.workforceService.getSites().subscribe({
-      next: (res: any) => {
-        const count = res?.data?.length || 0;
-        this.site.siteCode = `SITE-${count + 101}`;
-      },
-      error: () => {
-        this.site.siteCode = 'SITE-101';
-      }
-    });
+    // Database-native SQL Sequence (dbo.Seq_BcpClientSiteCode) auto-generates a unique SITE-<N> code atomically on INSERT.
+    this.site.siteCode = '';
   }
 
   setRadius(meters: number): void {
@@ -906,8 +899,8 @@ export class WorkforceSiteEditComponent implements OnInit {
   }
 
   saveSite(): void {
-    if (!this.site.siteName?.trim() || !this.site.siteCode?.trim()) {
-      this.toast.warning('Site Code and Site Name are mandatory.');
+    if (!this.site.siteName?.trim()) {
+      this.toast.warning('Venue / Work Location Name is mandatory.');
       return;
     }
 

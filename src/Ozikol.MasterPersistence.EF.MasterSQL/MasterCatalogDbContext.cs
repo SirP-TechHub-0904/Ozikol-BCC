@@ -21,6 +21,7 @@ public class MasterCatalogDbContext : IdentityDbContext<CentralUser, CentralRole
     public DbSet<MasterTemplateSectionList> MasterTemplateSectionLists { get; set; } = null!;
     public DbSet<MasterTemplatePlaceholder> MasterTemplatePlaceholders { get; set; } = null!;
     public DbSet<MasterMediaAsset> MasterMediaAssets { get; set; } = null!;
+    public DbSet<MasterAlertTone> MasterAlertTones { get; set; } = null!;
 
     // Category Content DbSets
     public DbSet<MasterMenuContent> MasterMenuContents { get; set; } = null!;
@@ -594,6 +595,12 @@ public class MasterCatalogDbContext : IdentityDbContext<CentralUser, CentralRole
             entity.HasIndex(e => e.CategoryKey);
             entity.HasIndex(e => e.AspectRatio);
             entity.HasIndex(e => e.IsActive);
+        });
+
+        modelBuilder.Entity<MasterAlertTone>(entity =>
+        {
+            entity.HasIndex(e => e.Slug).IsUnique();
+            entity.HasIndex(e => new { e.Category, e.IsActive });
         });
 
         modelBuilder.Entity<MasterEmailLog>(entity =>

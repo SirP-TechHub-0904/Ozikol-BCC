@@ -1,0 +1,57 @@
+<section class="oz-pdp">
+  <div class="oz-pdp-wrap">
+    <div class="oz-pdp-grid">
+      <div class="oz-pdp-gallery">
+        {{ProductGallerySlot}}
+        <img src="{{ProductImageUrl}}" alt="{{ProductTitle}}" class="oz-pdp-main-img" />
+      </div>
+
+      <div class="oz-pdp-info">
+        <span class="oz-pdp-cat">{{ProductCategoryTitle}}</span>
+        <h1 class="oz-pdp-title">{{ProductTitle}}</h1>
+
+        <div class="oz-pdp-price-bar">
+          <span class="oz-pdp-price">{{ProductCurrencySymbol}}{{ProductPrice}}</span>
+          {{#if ProductCompareAtPrice}}
+          <span class="oz-pdp-compare">{{ProductCurrencySymbol}}{{ProductCompareAtPrice}}</span>
+          {{/if}}
+          <span class="oz-pdp-stock">{{ProductStockLabel}}</span>
+        </div>
+
+        <p class="oz-pdp-summary">{{ProductShortSummary}}</p>
+
+        <div class="oz-pdp-cta-stack">
+          {{AddToCartButton}}
+          {{BuyNowButton}}
+        </div>
+
+        <div class="oz-pdp-addons">
+          {{RelatedAddOnsSlot}}
+        </div>
+
+        <div class="oz-pdp-full-desc">
+          <h3>Product Description</h3>
+          <div class="oz-pdp-desc-body">{{{ProductFullDescription}}}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="oz-pdp-related">
+      <h2 class="oz-pdp-related-title">Related Products</h2>
+      <div class="oz-pdp-related-grid">
+        {{#each RelatedProducts}}
+        <article class="oz-pdp-rcard">
+          <a href="{{ProductUrl}}" class="oz-pdp-rmedia">
+            <img src="{{ProductImageUrl}}" alt="{{ProductTitle}}" loading="lazy" />
+          </a>
+          <div class="oz-pdp-rbody">
+            <a href="{{ProductUrl}}" class="oz-pdp-rtitle">{{ProductTitle}}</a>
+            <div class="oz-pdp-rprice">{{ProductCurrencySymbol}}{{ProductPrice}}</div>
+            <div class="oz-pdp-ractions">{{AddToCartButton}}</div>
+          </div>
+        </article>
+        {{/each}}
+      </div>
+    </div>
+  </div>
+</section>

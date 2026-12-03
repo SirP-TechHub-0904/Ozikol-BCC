@@ -13,10 +13,10 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
   template: `
     <div class="product-form-page">
       <app-page-header
-        eyebrow="COMMERCE STUDIO"
+        eyebrow="STORE"
         icon="add_box"
-        title="Create New Commercial Product"
-        subtitle="Publish software packages, consulting services, physical inventory, or recurring membership plans."
+        title="Create New Product"
+        subtitle="Add a product, service, digital item, or recurring plan to your store."
         [buttons]="headerButtons"
       ></app-page-header>
 
@@ -37,7 +37,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                 [(ngModel)]="model.title"
                 name="title"
                 required
-                placeholder="e.g. Enterprise Cloud ERP Suite v2.0"
+                placeholder="Enter product name"
                 class="form-control"
               />
             </div>
@@ -68,7 +68,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                 <span class="tool-sep"></span>
                 <button type="button" (click)="execFormat('insertUnorderedList')" title="Bullet List">• List</button>
                 <button type="button" (click)="execFormat('insertOrderedList')" title="Numbered List">1. List</button>
-                <button type="button" (click)="insertLink()" title="Hyperlink">🔗 Link</button>
+                <button type="button" (click)="insertLink()" title="Hyperlink">Link</button>
               </div>
 
               <div
@@ -81,65 +81,65 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
             </div>
           </div>
 
-          <!-- 2. Commercial Archetype Configuration -->
+          <!-- 2. Product Type Configuration -->
           <div class="form-card">
             <h3 class="card-title">
               <span class="material-symbols-outlined icon-purple">category</span>
-              <span>Commercial Archetype & Type Attributes</span>
+              <span>{{ showTypeSelector ? 'Product Type & Fulfillment Attributes' : getSingleTypeTitle() }}</span>
             </h3>
 
-            <div class="archetype-grid">
-              <label class="archetype-tile" [class.selected]="model.type === 0">
-                <input type="radio" [(ngModel)]="model.type" name="type" [value]="0" />
-                <span class="material-symbols-outlined tile-icon">terminal</span>
-                <strong>Software & Digital</strong>
-                <p>Digital downloads, license keys, version files</p>
-              </label>
-
-              <label class="archetype-tile" [class.selected]="model.type === 1">
-                <input type="radio" [(ngModel)]="model.type" name="type" [value]="1" />
-                <span class="material-symbols-outlined tile-icon">handshake</span>
-                <strong>Service & Consultation</strong>
-                <p>Professional hours, booking slots, deliverables</p>
-              </label>
-
-              <label class="archetype-tile" [class.selected]="model.type === 2">
+            <div class="archetype-grid" *ngIf="showTypeSelector">
+              <label class="archetype-tile" *ngIf="isTypeEnabled(2)" [class.selected]="model.type === 2">
                 <input type="radio" [(ngModel)]="model.type" name="type" [value]="2" />
                 <span class="material-symbols-outlined tile-icon">inventory_2</span>
-                <strong>Physical Merchandise</strong>
-                <p>Tracked warehouse stock, weight, shipping</p>
+                <strong>Physical Product</strong>
+                <p>Tracked stock, pickup, or delivery</p>
               </label>
 
-              <label class="archetype-tile" [class.selected]="model.type === 3">
+              <label class="archetype-tile" *ngIf="isTypeEnabled(0)" [class.selected]="model.type === 0">
+                <input type="radio" [(ngModel)]="model.type" name="type" [value]="0" />
+                <span class="material-symbols-outlined tile-icon">download</span>
+                <strong>Digital Item</strong>
+                <p>Downloadable files or license keys</p>
+              </label>
+
+              <label class="archetype-tile" *ngIf="isTypeEnabled(1)" [class.selected]="model.type === 1">
+                <input type="radio" [(ngModel)]="model.type" name="type" [value]="1" />
+                <span class="material-symbols-outlined tile-icon">handshake</span>
+                <strong>Service</strong>
+                <p>Bookings, appointments, or deliverables</p>
+              </label>
+
+              <label class="archetype-tile" *ngIf="isTypeEnabled(3)" [class.selected]="model.type === 3">
                 <input type="radio" [(ngModel)]="model.type" name="type" [value]="3" />
                 <span class="material-symbols-outlined tile-icon">autorenew</span>
-                <strong>Recurring Subscription</strong>
-                <p>Membership billing, auto-renewal cycles</p>
+                <strong>Subscription</strong>
+                <p>Recurring billing plans</p>
               </label>
             </div>
 
-            <!-- Dynamic Fields: Type 0 (Software) -->
+            <!-- Dynamic Fields: Type 0 (Digital) -->
             <div *ngIf="model.type === 0" class="type-subcard">
-              <h4 class="subcard-title">💻 Software & Digital Download Specifications</h4>
+              <h4 class="subcard-title">Digital Download Specifications</h4>
               <div class="form-row-2">
                 <div class="form-group">
                   <label class="form-label">Download File URL</label>
-                  <input type="text" [(ngModel)]="model.downloadFileUrl" name="downloadFileUrl" placeholder="https://cdn.ozikol.com/releases/app.zip" class="form-control" />
+                  <input type="text" [(ngModel)]="model.downloadFileUrl" name="downloadFileUrl" placeholder="https://example.com/files/download.zip" class="form-control" />
                 </div>
                 <div class="form-group">
                   <label class="form-label">Version Tag</label>
-                  <input type="text" [(ngModel)]="model.versionTag" name="versionTag" placeholder="e.g. v2.4.0" class="form-control" />
+                  <input type="text" [(ngModel)]="model.versionTag" name="versionTag" placeholder="e.g. v1.0" class="form-control" />
                 </div>
               </div>
               <div class="form-row-2">
                 <div class="form-group">
                   <label class="form-label">File Size</label>
-                  <input type="text" [(ngModel)]="model.fileSize" name="fileSize" placeholder="e.g. 48.5 MB" class="form-control" />
+                  <input type="text" [(ngModel)]="model.fileSize" name="fileSize" placeholder="e.g. 25 MB" class="form-control" />
                 </div>
                 <div class="form-group checkbox-group" style="padding-top: 26px;">
                   <label class="checkbox-label">
                     <input type="checkbox" [(ngModel)]="model.requiresLicenseKey" name="requiresLicenseKey" />
-                    <span>Auto-generate unique cryptographic license key on purchase</span>
+                    <span>Auto-generate unique license key on purchase</span>
                   </label>
                 </div>
               </div>
@@ -147,36 +147,36 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
 
             <!-- Dynamic Fields: Type 1 (Service) -->
             <div *ngIf="model.type === 1" class="type-subcard">
-              <h4 class="subcard-title">🤝 Professional Service & Deliverable Specifications</h4>
+              <h4 class="subcard-title">Service &amp; Deliverable Specifications</h4>
               <div class="form-row-2">
                 <div class="form-group">
                   <label class="form-label">Delivery Turnaround (Days)</label>
                   <input type="number" [(ngModel)]="model.deliveryTimeframeDays" name="deliveryTimeframeDays" placeholder="e.g. 5" class="form-control" />
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Consultation Duration (Minutes)</label>
+                  <label class="form-label">Session Duration (Minutes)</label>
                   <input type="number" [(ngModel)]="model.consultationDurationMinutes" name="consultationDurationMinutes" placeholder="e.g. 60" class="form-control" />
                 </div>
               </div>
               <div class="form-group">
                 <label class="form-label">Deliverables Summary</label>
-                <input type="text" [(ngModel)]="model.deliverablesSummary" name="deliverablesSummary" placeholder="Summary of scope included with this service package" class="form-control" />
+                <input type="text" [(ngModel)]="model.deliverablesSummary" name="deliverablesSummary" placeholder="Summary of scope included with this service" class="form-control" />
               </div>
             </div>
 
-            <!-- Dynamic Fields: Type 2 (Physical) -->
+            <!-- Dynamic Fields: Type 2 (Physical / Food & Beverage) -->
             <div *ngIf="model.type === 2" class="type-subcard">
-              <h4 class="subcard-title">📦 Physical Inventory & Logistics</h4>
-              <div class="form-row-3">
+              <h4 class="subcard-title">{{ isFoodAndBeverage ? 'Availability & Daily Stock' : 'Inventory & Availability' }}</h4>
+              <div [ngClass]="enableProductWeight ? 'form-row-3' : 'form-row-2'" *ngIf="model.trackInventory || !isFoodAndBeverage">
                 <div class="form-group">
-                  <label class="form-label">Stock Quantity</label>
+                  <label class="form-label">{{ isFoodAndBeverage ? 'Daily Stock Count' : 'Stock Quantity' }}</label>
                   <input type="number" [(ngModel)]="model.stockQuantity" name="stockQuantity" class="form-control" />
                 </div>
                 <div class="form-group">
                   <label class="form-label">Low Stock Alert Threshold</label>
                   <input type="number" [(ngModel)]="model.lowStockThreshold" name="lowStockThreshold" class="form-control" />
                 </div>
-                <div class="form-group">
+                <div class="form-group" *ngIf="enableProductWeight">
                   <label class="form-label">Weight (Kg)</label>
                   <input type="number" step="0.01" [(ngModel)]="model.weightKg" name="weightKg" placeholder="0.5" class="form-control" />
                 </div>
@@ -185,21 +185,64 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                 <div class="form-group checkbox-group">
                   <label class="checkbox-label">
                     <input type="checkbox" [(ngModel)]="model.trackInventory" name="trackInventory" />
-                    <span>Track inventory levels automatically</span>
+                    <span>{{ isFoodAndBeverage ? 'Already made (zero wait time)' : 'Track inventory levels automatically' }}</span>
                   </label>
                 </div>
-                <div class="form-group checkbox-group">
+                <div class="form-group checkbox-group" *ngIf="showChannelOverrides && storeEnableDelivery">
                   <label class="checkbox-label">
-                    <input type="checkbox" [(ngModel)]="model.requiresShipping" name="requiresShipping" />
-                    <span>Requires physical shipping address</span>
+                    <input type="checkbox" [(ngModel)]="model.availableForDelivery" name="availableForDelivery" />
+                    <span>Available for Delivery</span>
                   </label>
                 </div>
+              </div>
+              <div class="form-row-2" *ngIf="showChannelOverrides && (storeEnablePickup || storeEnableCounterSales)">
+                <div class="form-group checkbox-group" *ngIf="storeEnablePickup">
+                  <label class="checkbox-label">
+                    <input type="checkbox" [(ngModel)]="model.availableForPickup" name="availableForPickup" />
+                    <span>Available for Click &amp; Collect / Pickup</span>
+                  </label>
+                </div>
+                <div class="form-group checkbox-group" *ngIf="storeEnableCounterSales">
+                  <label class="checkbox-label">
+                    <input type="checkbox" [(ngModel)]="model.availableForPos" name="availableForPos" />
+                    <span>Available on Counter POS</span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Universal Options / Add-ons & Attributes -->
+              <div class="options-block">
+                <div class="media-header-row">
+                  <label class="form-label" style="margin: 0;">{{ isFoodAndBeverage ? 'Options & Add-ons (Size, Milk, Extras)' : 'Product Options / Variants (Size, Color, etc.)' }}</label>
+                  <button type="button" class="btn-add-media" (click)="addOptionGroup()">
+                    <span class="material-symbols-outlined">add</span>
+                    <span>Add Option Group</span>
+                  </button>
+                </div>
+                <div class="option-row" *ngFor="let opt of productOptions; let i = index">
+                  <input type="text" [(ngModel)]="opt.group" [name]="'optGroup' + i" [placeholder]="isFoodAndBeverage ? 'Group (e.g. Size, Milk)' : 'Group (e.g. Size, Color)'" class="form-control" />
+                  <input type="text" [(ngModel)]="opt.choices" [name]="'optChoices' + i" [placeholder]="isFoodAndBeverage ? 'Choices (e.g. Regular, Large)' : 'Choices (e.g. S, M, L)'" class="form-control" />
+                  <input type="number" step="0.01" min="0" [(ngModel)]="opt.extraPrice" [name]="'optExtra' + i" [placeholder]="'+' + (currencySymbol || '') + '0.00'" class="form-control" style="max-width: 110px;" />
+                  <button type="button" class="btn-remove-opt" (click)="removeOptionGroup(i)" title="Remove Option">✕</button>
+                </div>
+                <p *ngIf="productOptions.length === 0" class="media-hint">Optional — define selectable sizes, add-ons, or variants for this item.</p>
+              </div>
+
+              <div class="form-group" style="margin-top: 12px; margin-bottom: 0;">
+                <label class="form-label">{{ isFoodAndBeverage ? 'Dietary, Allergen & Item Attributes (comma-separated)' : 'Item Attributes / Specifications (comma-separated)' }}</label>
+                <input
+                  type="text"
+                  [(ngModel)]="productAttributesInput"
+                  name="productAttributesInput"
+                  [placeholder]="isFoodAndBeverage ? 'e.g. Contains Dairy, Vegetarian, Gluten-Free' : 'e.g. Organic, Handmade, 1-Year Warranty'"
+                  class="form-control"
+                />
               </div>
             </div>
 
             <!-- Dynamic Fields: Type 3 (Subscription) -->
             <div *ngIf="model.type === 3" class="type-subcard">
-              <h4 class="subcard-title">🔄 Subscription Billing & Cycle Rules</h4>
+              <h4 class="subcard-title">Subscription Billing &amp; Cycle Rules</h4>
               <div class="form-row-3">
                 <div class="form-group">
                   <label class="form-label">Billing Interval</label>
@@ -223,32 +266,127 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
             </div>
           </div>
 
-          <!-- 3. Media Gallery (Cloudinary) -->
+          <!-- 3. Media Gallery & Video (Security-Scanned Cloud Storage) -->
           <div class="form-card">
             <h3 class="card-title">
               <span class="material-symbols-outlined icon-green">photo_library</span>
-              <span>Media Assets & Product Gallery</span>
+              <span>Media Assets, Gallery &amp; Video</span>
             </h3>
 
             <!-- Cover Image Upload -->
             <div class="form-group">
               <label class="form-label">Primary Cover Image</label>
               <div class="media-dropzone" (click)="fileInput.click()">
-                <input #fileInput type="file" (change)="onCoverFileSelected($event)" accept="image/*" style="display:none;" />
+                <input #fileInput type="file" (change)="onCoverFileSelected($event)" accept=".png,.jpg,.jpeg,.webp,.gif" style="display:none;" />
                 <div *ngIf="!model.coverImageUrl && !isUploadingMedia" class="dropzone-prompt">
                   <span class="material-symbols-outlined upload-icon">cloud_upload</span>
-                  <p>Click to upload high-resolution product image</p>
-                  <span>Supports PNG, JPG, WebP up to 10MB</span>
+                  <p>Click to upload primary product image</p>
+                  <span>PNG, JPG, WebP, GIF up to 10 MB (security-scanned)</span>
                 </div>
                 <div *ngIf="isUploadingMedia" class="uploading-state">
                   <div class="spinner"></div>
-                  <span>Uploading to Cloudinary...</span>
+                  <span>Scanning &amp; uploading to cloud storage...</span>
                 </div>
                 <div *ngIf="model.coverImageUrl && !isUploadingMedia" class="cover-preview-box">
                   <img [src]="model.coverImageUrl" alt="Cover Preview" class="cover-preview-img" />
-                  <button type="button" class="btn-remove-cover" (click)="$event.stopPropagation(); removeCoverImage()">✕</button>
+                  <button type="button" class="btn-remove-cover" (click)="$event.stopPropagation(); removeCoverImage()" title="Remove Cover">✕</button>
                 </div>
               </div>
+            </div>
+
+            <!-- Additional Multi-Image Gallery -->
+            <div class="form-group" style="margin-top: 16px;">
+              <div class="media-header-row">
+                <label class="form-label" style="margin: 0;">Additional Gallery Images ({{ galleryImages.length }})</label>
+                <button type="button" class="btn-add-media" [disabled]="isUploadingGallery" (click)="galleryInput.click()">
+                  <span class="material-symbols-outlined">add_photo_alternate</span>
+                  <span>{{ isUploadingGallery ? 'Uploading...' : 'Add Images' }}</span>
+                </button>
+                <input #galleryInput type="file" multiple (change)="onGalleryFilesSelected($event)" accept=".png,.jpg,.jpeg,.webp,.gif" style="display:none;" />
+              </div>
+
+              <div *ngIf="galleryImages.length > 0" class="gallery-grid">
+                <div class="gallery-thumb-card" *ngFor="let img of galleryImages; let i = index">
+                  <img [src]="img" alt="Gallery Image" />
+                  <div class="gallery-thumb-actions">
+                    <button type="button" class="thumb-btn" (click)="promoteGalleryToCover(i)" title="Set as Primary Cover">
+                      <span class="material-symbols-outlined">star</span>
+                    </button>
+                    <button type="button" class="thumb-btn danger" (click)="removeGalleryImage(i)" title="Remove">
+                      <span class="material-symbols-outlined">close</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <p *ngIf="galleryImages.length === 0" class="media-hint">Select multiple images at once to show extra product angles on your storefront.</p>
+            </div>
+
+            <!-- Product Video Upload -->
+            <div class="form-group" style="margin-top: 16px;">
+              <div class="media-header-row">
+                <label class="form-label" style="margin: 0;">Product Video (Optional)</label>
+                <button type="button" class="btn-add-media" [disabled]="isUploadingVideo" (click)="videoInput.click()">
+                  <span class="material-symbols-outlined">videocam</span>
+                  <span>{{ isUploadingVideo ? 'Uploading Video...' : 'Upload Video' }}</span>
+                </button>
+                <input #videoInput type="file" (change)="onVideoFileSelected($event)" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" style="display:none;" />
+              </div>
+
+              <div *ngIf="model.demoVideoUrl" class="video-preview-wrap">
+                <video [src]="model.demoVideoUrl" controls class="video-preview-player"></video>
+                <button type="button" class="btn-remove-video" (click)="model.demoVideoUrl = ''">Remove Video</button>
+              </div>
+              <p *ngIf="!model.demoVideoUrl" class="media-hint">MP4, WebM, or MOV up to 50 MB (security-scanned &amp; streamed via cloud CDN).</p>
+            </div>
+          </div>
+
+          <!-- 4. Related Products (Cross-Sell / Upsell) -->
+          <div class="form-card">
+            <h3 class="card-title">
+              <span class="material-symbols-outlined icon-blue">hub</span>
+              <span>Related Products (Optional)</span>
+            </h3>
+            <p class="media-hint" style="margin-top: -6px; margin-bottom: 12px;">
+              Link complementary items (e.g., sides, drinks, or accessories). Leave empty to automatically recommend items from the same category.
+            </p>
+
+            <div class="related-selected-list" *ngIf="selectedRelatedProducts.length > 0">
+              <div class="related-chip" *ngFor="let rp of selectedRelatedProducts">
+                <img *ngIf="rp.coverImageUrl" [src]="rp.coverImageUrl" [alt]="rp.title" class="related-chip-img" />
+                <span class="related-chip-text">{{ rp.title }} <small>({{ currencySymbol }}{{ rp.price | number:'1.2-2' }})</small></span>
+                <button type="button" class="related-chip-remove" (click)="removeRelatedProduct(rp.id)" title="Remove">
+                  <span class="material-symbols-outlined">close</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 8px;">
+              <input
+                type="text"
+                [(ngModel)]="relatedSearch"
+                name="relatedSearch"
+                placeholder="Search products by title or category to link..."
+                class="form-control"
+              />
+            </div>
+
+            <div class="related-results-list" *ngIf="filteredRelatedCandidates.length > 0">
+              <button
+                type="button"
+                class="related-candidate-row"
+                *ngFor="let cand of filteredRelatedCandidates"
+                (click)="addRelatedProduct(cand.id)"
+              >
+                <div class="cand-info">
+                  <img *ngIf="cand.coverImageUrl" [src]="cand.coverImageUrl" [alt]="cand.title" class="cand-thumb" />
+                  <span *ngIf="!cand.coverImageUrl" class="material-symbols-outlined cand-thumb-placeholder">inventory_2</span>
+                  <div>
+                    <div class="cand-title">{{ cand.title }}</div>
+                    <div class="cand-meta">{{ cand.categoryTitle }} · {{ currencySymbol }}{{ cand.price | number:'1.2-2' }}</div>
+                  </div>
+                </div>
+                <span class="cand-add-pill">+ Link</span>
+              </button>
             </div>
           </div>
         </div>
@@ -259,7 +397,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
           <div class="form-card">
             <h3 class="card-title">
               <span class="material-symbols-outlined icon-emerald">payments</span>
-              <span>Pricing & Identifiers</span>
+              <span>{{ enableProductSkuAndBarcode ? 'Pricing & Identifiers' : 'Pricing' }}</span>
             </h3>
 
             <div class="currency-pill">
@@ -292,12 +430,12 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               />
             </div>
 
-            <div class="form-group">
+            <div class="form-group" *ngIf="enableProductSkuAndBarcode">
               <label class="form-label">SKU (Stock Keeping Unit)</label>
-              <input type="text" [(ngModel)]="model.sku" name="sku" placeholder="e.g. OZ-ERP-01" class="form-control font-mono" />
+              <input type="text" [(ngModel)]="model.sku" name="sku" placeholder="Optional SKU code" class="form-control font-mono" />
             </div>
 
-            <div class="form-group">
+            <div class="form-group" *ngIf="enableProductSkuAndBarcode">
               <label class="form-label">Barcode / UPC</label>
               <input type="text" [(ngModel)]="model.barcode" name="barcode" placeholder="Optional barcode number" class="form-control font-mono" />
             </div>
@@ -326,7 +464,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
             <div class="form-group checkbox-group">
               <label class="checkbox-label">
                 <input type="checkbox" [(ngModel)]="model.isFeatured" name="isFeatured" />
-                <span>★ Feature on Storefront Homepage</span>
+                <span>Feature on Storefront Homepage</span>
               </label>
             </div>
           </div>
@@ -380,6 +518,23 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
     @media (max-width: 960px) { .form-layout { grid-template-columns: 1fr; } }
 
     .form-main, .form-sidebar { display: flex; flex-direction: column; gap: 20px; }
+
+    .related-selected-list { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .related-chip { display: inline-flex; align-items: center; gap: 7px; padding: 5px 8px; border-radius: 8px; background: rgba(0,80,229,0.07); border: 1px solid rgba(0,80,229,0.22); font-size: 12.5px; font-weight: 600; color: #0f172a; }
+    .related-chip-img { width: 22px; height: 22px; border-radius: 4px; object-fit: cover; }
+    .related-chip-text small { color: #475569; font-weight: 500; }
+    .related-chip-remove { background: none; border: none; color: #64748b; cursor: pointer; display: inline-flex; padding: 0; }
+    .related-chip-remove:hover { color: #dc2626; }
+    .related-chip-remove .material-symbols-outlined { font-size: 16px; }
+    .related-results-list { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 8px; padding: 6px; background: #f8fafc; }
+    .related-candidate-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 7px 10px; border: 1px solid transparent; border-radius: 7px; background: #ffffff; cursor: pointer; text-align: left; transition: all 0.14s; }
+    .related-candidate-row:hover { border-color: #0050e5; background: rgba(0,80,229,0.03); }
+    .cand-info { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .cand-thumb { width: 32px; height: 32px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
+    .cand-thumb-placeholder { width: 32px; height: 32px; border-radius: 6px; background: #f1f5f9; color: #94a3b8; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
+    .cand-title { font-size: 13px; font-weight: 600; color: #0f172a; }
+    .cand-meta { font-size: 11.5px; color: #64748b; }
+    .cand-add-pill { font-size: 11.5px; font-weight: 700; color: #0050e5; background: rgba(0,80,229,0.08); padding: 3px 9px; border-radius: 999px; flex-shrink: 0; }
 
     .form-card {
       background: #ffffff; padding: 20px; border-radius: 10px; border: 1px solid #e2e8f0;
@@ -462,6 +617,32 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
       position: absolute; top: 6px; right: 6px; background: rgba(0,0,0,0.6); color: #fff; border: none;
       border-radius: 50%; width: 24px; height: 24px; cursor: pointer; font-size: 12px;
     }
+    .media-header-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .btn-add-media {
+      display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 7px;
+      border: 1px solid #cbd5e1; background: #fff; color: #0050e5; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .btn-add-media:hover:not(:disabled) { border-color: #0050e5; background: rgba(0,80,229,0.05); }
+    .btn-add-media:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-add-media .material-symbols-outlined { font-size: 16px; }
+    .media-hint { margin: 4px 0 0; font-size: 11.5px; color: #64748b; }
+    .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 10px; margin-top: 8px; }
+    .gallery-thumb-card { position: relative; border-radius: 8px; overflow: hidden; border: 1px solid #e2e8f0; aspect-ratio: 1; background: #f8fafc; }
+    .gallery-thumb-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .gallery-thumb-actions { position: absolute; top: 4px; right: 4px; display: flex; gap: 4px; }
+    .thumb-btn {
+      width: 22px; height: 22px; border-radius: 50%; border: none; background: rgba(15,23,42,0.72); color: #fff;
+      display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+    }
+    .thumb-btn .material-symbols-outlined { font-size: 14px; }
+    .thumb-btn.danger:hover { background: #dc2626; }
+    .video-preview-wrap { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+    .video-preview-player { width: 100%; max-height: 240px; border-radius: 8px; background: #0f172a; }
+    .btn-remove-video { align-self: flex-start; border: 1px solid #fecaca; background: #fff5f5; color: #dc2626; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .options-block { margin-top: 14px; padding-top: 12px; border-top: 1px dashed #cbd5e1; }
+    .option-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+    .option-row .form-control { flex: 1; min-width: 120px; }
+    .btn-remove-opt { border: 1px solid #fecaca; background: #fff5f5; color: #dc2626; width: 32px; height: 34px; border-radius: 6px; cursor: pointer; font-weight: 700; }
 
     .currency-pill {
       display: flex; align-items: center; gap: 6px; font-size: 12px; color: #047857; background: #ecfdf5;
@@ -485,7 +666,7 @@ export class ProductCreateComponent implements OnInit {
     title: '',
     shortDescription: '',
     fullDescription: '',
-    type: 0, // Software by default
+    type: 2, // Physical by default
     publishStatus: 1, // Published
     price: 0,
     compareAtPrice: null,
@@ -493,6 +674,8 @@ export class ProductCreateComponent implements OnInit {
     barcode: '',
     coverImageUrl: '',
     coverImageKey: '',
+    galleryImagesJson: '',
+    demoVideoUrl: '',
     downloadFileUrl: '',
     versionTag: '',
     fileSize: '',
@@ -504,7 +687,12 @@ export class ProductCreateComponent implements OnInit {
     stockQuantity: 10,
     lowStockThreshold: 5,
     weightKg: null,
-    requiresShipping: false,
+    requiresShipping: true,
+    availableForDelivery: true,
+    availableForPickup: true,
+    availableForPos: true,
+    productOptionsJson: '',
+    productAttributesJson: '',
     billingInterval: 0,
     trialPeriodDays: 0,
     autoRenew: true,
@@ -516,11 +704,83 @@ export class ProductCreateComponent implements OnInit {
   };
 
   categories: any[] = [];
+  galleryImages: string[] = [];
+  productOptions: Array<{ group: string; choices: string; extraPrice: number | null }> = [];
+  productAttributesInput = '';
+  catalogProducts: any[] = [];
+  selectedRelatedIds: string[] = [];
+  relatedSearch = '';
+
+  get selectedRelatedProducts(): any[] {
+    return this.selectedRelatedIds
+      .map(id => this.catalogProducts.find(p => p.id === id))
+      .filter(Boolean);
+  }
+
+  get filteredRelatedCandidates(): any[] {
+    const q = this.relatedSearch.trim().toLowerCase();
+    return this.catalogProducts
+      .filter(p => !this.selectedRelatedIds.includes(p.id))
+      .filter(p => !q || (p.title || '').toLowerCase().includes(q) || (p.categoryTitle || '').toLowerCase().includes(q))
+      .slice(0, 8);
+  }
+
+  addRelatedProduct(id: string): void {
+    if (!id || this.selectedRelatedIds.includes(id)) return;
+    if (this.selectedRelatedIds.length >= 12) {
+      this.toast.error('You can link up to 12 related products.');
+      return;
+    }
+    this.selectedRelatedIds.push(id);
+  }
+
+  removeRelatedProduct(id: string): void {
+    this.selectedRelatedIds = this.selectedRelatedIds.filter(x => x !== id);
+  }
   isSubmitting = false;
   isUploadingMedia = false;
+  isUploadingGallery = false;
+  isUploadingVideo = false;
   scheduledDateTimeString = '';
-  currencyCode = 'USD';
-  currencySymbol = '$';
+  currencyCode = '';
+  currencySymbol = '';
+  enabledProductTypes: number[] = [2];
+  enableProductWeight = false;
+  enableProductSkuAndBarcode = false;
+  isFoodAndBeverage = false;
+  storeEnableDelivery = true;
+  storeEnablePickup = true;
+  storeEnableCounterSales = true;
+
+  get showChannelOverrides(): boolean {
+    const activeCount = (this.storeEnableDelivery ? 1 : 0) + (this.storeEnablePickup ? 1 : 0) + (this.storeEnableCounterSales ? 1 : 0);
+    return activeCount > 1;
+  }
+
+  addOptionGroup(): void {
+    this.productOptions.push({ group: '', choices: '', extraPrice: null });
+  }
+
+  removeOptionGroup(index: number): void {
+    this.productOptions.splice(index, 1);
+  }
+
+  get showTypeSelector(): boolean {
+    return this.enabledProductTypes.length > 1;
+  }
+
+  isTypeEnabled(type: number): boolean {
+    return this.enabledProductTypes.includes(type);
+  }
+
+  getSingleTypeTitle(): string {
+    switch (this.model.type) {
+      case 0: return 'Digital Download Specifications';
+      case 1: return 'Service & Deliverable Specifications';
+      case 3: return 'Subscription Billing Rules';
+      default: return 'Inventory & Fulfillment';
+    }
+  }
 
   headerButtons: PageHeaderButton[] = [
     {
@@ -538,6 +798,46 @@ export class ProductCreateComponent implements OnInit {
 
   ngOnInit(): void {
     this.loadCategories();
+    this.loadStoreConfig();
+    this.loadCatalogCandidates();
+  }
+
+  loadCatalogCandidates(): void {
+    this.api.get<any>('ProductsApi?page=1&pageSize=200').subscribe({
+      next: (res) => {
+        this.catalogProducts = res?.data?.items || [];
+      }
+    });
+  }
+
+  loadStoreConfig(): void {
+    this.api.get<any>('StoreSettingsApi/summary').subscribe({
+      next: (res) => {
+        this.currencyCode = res?.data?.currencyCode || '';
+        this.currencySymbol = res?.data?.currencySymbol || '';
+        this.enableProductWeight = !!res?.data?.mode?.enableProductWeight;
+        this.enableProductSkuAndBarcode = !!res?.data?.mode?.enableProductSkuAndBarcode;
+        this.isFoodAndBeverage = !!res?.data?.mode?.isFoodAndBeverage;
+        if (this.isFoodAndBeverage) {
+          this.model.trackInventory = false;
+        }
+        const del = res?.data?.delivery;
+        const pay = res?.data?.payments;
+        this.storeEnableDelivery = !!(del?.enableInHouseDelivery || del?.enableThirdPartyDelivery);
+        this.storeEnablePickup = del?.enableClickAndCollect !== false;
+        this.storeEnableCounterSales = pay?.enablePayAtCounter !== false;
+        this.model.availableForDelivery = this.storeEnableDelivery;
+        this.model.availableForPickup = this.storeEnablePickup;
+        this.model.availableForPos = this.storeEnableCounterSales;
+        const types: number[] = res?.data?.mode?.enabledProductTypes;
+        if (Array.isArray(types) && types.length > 0) {
+          this.enabledProductTypes = types;
+          if (!this.enabledProductTypes.includes(this.model.type)) {
+            this.model.type = this.enabledProductTypes[0];
+          }
+        }
+      }
+    });
   }
 
   loadCategories(): void {
@@ -572,24 +872,113 @@ export class ProductCreateComponent implements OnInit {
   }
 
   onCoverFileSelected(event: any): void {
-    const file = event.target.files[0];
+    const file = event.target.files?.[0];
+    event.target.value = '';
     if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      this.toast.error('Image exceeds the 10 MB limit.');
+      return;
+    }
 
     this.isUploadingMedia = true;
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('folder', 'bcp-products');
+    formData.append('folder', 'store-products');
 
     this.api.post<any>('ProductsApi/upload-media', formData).subscribe({
       next: (res) => {
         this.isUploadingMedia = false;
         this.model.coverImageUrl = res?.data?.url;
         this.model.coverImageKey = res?.data?.key;
-        this.toast.success('Product image uploaded successfully.');
+        this.toast.success('Product cover image uploaded.');
       },
       error: (err) => {
         this.isUploadingMedia = false;
-        this.toast.error(err?.error?.message || 'Failed to upload media.');
+        this.toast.error(err?.error?.message || 'Failed to upload image.');
+      }
+    });
+  }
+
+  onGalleryFilesSelected(event: any): void {
+    const files: File[] = Array.from(event.target.files || []);
+    event.target.value = '';
+    if (files.length === 0) return;
+
+    this.isUploadingGallery = true;
+    let remaining = files.length;
+    let uploadedCount = 0;
+
+    for (const file of files) {
+      if (file.size > 10 * 1024 * 1024) {
+        this.toast.error(`'${file.name}' exceeds the 10 MB image limit.`);
+        remaining--;
+        if (remaining === 0) this.isUploadingGallery = false;
+        continue;
+      }
+
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('folder', 'store-products');
+
+      this.api.post<any>('ProductsApi/upload-media', formData).subscribe({
+        next: (res) => {
+          if (res?.data?.url) {
+            this.galleryImages.push(res.data.url);
+            uploadedCount++;
+          }
+          remaining--;
+          if (remaining === 0) {
+            this.isUploadingGallery = false;
+            if (uploadedCount > 0) this.toast.success(`${uploadedCount} gallery image(s) uploaded.`);
+          }
+        },
+        error: (err) => {
+          this.toast.error(err?.error?.message || `Blocked or failed to upload '${file.name}'.`);
+          remaining--;
+          if (remaining === 0) this.isUploadingGallery = false;
+        }
+      });
+    }
+  }
+
+  promoteGalleryToCover(index: number): void {
+    const selected = this.galleryImages[index];
+    if (!selected) return;
+    const prevCover = this.model.coverImageUrl;
+    this.model.coverImageUrl = selected;
+    this.galleryImages.splice(index, 1);
+    if (prevCover) {
+      this.galleryImages.unshift(prevCover);
+    }
+  }
+
+  removeGalleryImage(index: number): void {
+    this.galleryImages.splice(index, 1);
+  }
+
+  onVideoFileSelected(event: any): void {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (file.size > 50 * 1024 * 1024) {
+      this.toast.error('Video exceeds the 50 MB limit.');
+      return;
+    }
+
+    this.isUploadingVideo = true;
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('folder', 'store-videos');
+
+    this.api.post<any>('ProductsApi/upload-media', formData).subscribe({
+      next: (res) => {
+        this.isUploadingVideo = false;
+        this.model.demoVideoUrl = res?.data?.url || '';
+        this.toast.success('Product video uploaded.');
+      },
+      error: (err) => {
+        this.isUploadingVideo = false;
+        this.toast.error(err?.error?.message || 'Failed to upload video.');
       }
     });
   }
@@ -604,6 +993,22 @@ export class ProductCreateComponent implements OnInit {
       this.toast.error('Product title is required.');
       return;
     }
+
+    this.model.galleryImagesJson = this.galleryImages.length > 0 ? JSON.stringify(this.galleryImages) : '';
+    const cleanedOptions = this.productOptions
+      .filter(o => o.group.trim() && o.choices.trim())
+      .map(o => ({
+        group: o.group.trim(),
+        choices: o.choices.split(',').map(c => c.trim()).filter(Boolean),
+        extraPrice: Number(o.extraPrice) || 0
+      }));
+    this.model.productOptionsJson = cleanedOptions.length > 0 ? JSON.stringify(cleanedOptions) : '';
+    const cleanedAttrs = this.productAttributesInput
+      .split(',')
+      .map(a => a.trim())
+      .filter(Boolean);
+    this.model.productAttributesJson = cleanedAttrs.length > 0 ? JSON.stringify(cleanedAttrs) : '';
+    this.model.relatedProductIdsJson = this.selectedRelatedIds.length > 0 ? JSON.stringify(this.selectedRelatedIds) : null;
 
     if (this.model.isScheduled && this.scheduledDateTimeString) {
       this.model.scheduledReleaseUtc = new Date(this.scheduledDateTimeString).toISOString();

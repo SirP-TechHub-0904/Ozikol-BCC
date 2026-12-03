@@ -7,6 +7,7 @@ import { filter } from 'rxjs/operators';
 import { ApiService } from '../../core/services/api.service';
 import { ToastService } from '../../core/services/toast.service';
 import { SignalRService } from '../../core/services/signalr.service';
+import { PlatformAlertAudioService, IncomingOrderAlert } from '../../core/services/platform-alert-audio.service';
 import { AiAssistantComponent } from '../../shared/components/ai-assistant/ai-assistant.component';
 import { AiAssistantContextService } from '../../core/services/ai-assistant-context.service';
 import { FirstRunSetupModalComponent } from '../../shared/components/first-run-setup-modal/first-run-setup-modal.component';
@@ -872,10 +873,10 @@ export interface SuiteInfoDetail {
             </a>
           </div>
           <div class="nav-item has-sub" [class.open]="isFeatureActive('bcp-store-ecommerce') && isMenuOpen('commerce')" *ngSwitchCase="'bcp-store-ecommerce'">
-            <a class="nav-link" href="javascript:void(0)" [class.active]="isFeatureActive('bcp-store-ecommerce') && isParentActive('/products/console')" [class.feature-locked]="!isFeatureActive('bcp-store-ecommerce')" (click)="onFeatureMenuClick('bcp-store-ecommerce', getFeatureFullTitle('bcp-store-ecommerce', 'Store & E-Commerce Catalog'), $event, 'commerce')">
+            <a class="nav-link" href="javascript:void(0)" [class.active]="isFeatureActive('bcp-store-ecommerce') && (isParentActive('/store/console') || isParentActive('/products/console'))" [class.feature-locked]="!isFeatureActive('bcp-store-ecommerce')" (click)="onFeatureMenuClick('bcp-store-ecommerce', getFeatureFullTitle('bcp-store-ecommerce', 'Store'), $event, 'commerce')">
               <div class="nav-link-content">
                 <span class="material-symbols-outlined">storefront</span>
-                <span>{{ getFeatureMenuTitle('bcp-store-ecommerce', 'Commerce Studio') }}</span>
+                <span>{{ getFeatureMenuTitle('bcp-store-ecommerce', 'Store') }}</span>
                 <span class="badge-pill badge-new" *ngIf="isFeatureActive('bcp-store-ecommerce')">{{ 'adm.new' | translate:'New' }}</span>
               </div>
               <span class="feature-lock-pill" *ngIf="isFeatureAvailable('bcp-store-ecommerce') && !isFeatureActive('bcp-store-ecommerce')" title="Available — Click to view details & install">
@@ -887,46 +888,76 @@ export interface SuiteInfoDetail {
             <ul class="nav-submenu" *ngIf="isFeatureActive('bcp-store-ecommerce') && isMenuOpen('commerce')">
               <li>
                 <div class="sub-nav-wrapper">
-                  <a routerLink="/products/console" [class.active]="isCurrentRoute('/products/console')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">space_dashboard</span>{{ 'adm.store_dashboard' | translate:'Store Dashboard' }}</span>
+                  <a routerLink="/store/console" [class.active]="isCurrentRoute('/store/console') || isCurrentRoute('/store/console/statistics') || isCurrentRoute('/store/console/product-analytics') || isCurrentRoute('/store/console/customer-analytics')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">space_dashboard</span>Store Dashboard</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/products/console')" (click)="togglePin('Store Dashboard', '/products/console', 'space_dashboard')" [title]="isPinned('/products/console') ? 'Unpin Task' : 'Pin Task'">
-                    <span class="material-symbols-outlined">{{ isPinned('/products/console') ? 'keep_off' : 'push_pin' }}</span>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console')" (click)="togglePin('Store Dashboard', '/store/console', 'space_dashboard')" [title]="isPinned('/store/console') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
               </li>
               <li>
                 <div class="sub-nav-wrapper">
-                  <a routerLink="/products/console" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">inventory_2</span>{{ 'nav.products_catalog' | translate }}</span>
+                  <a routerLink="/store/console/orders" [class.active]="isParentActive('/store/console/orders') || isParentActive('/products/console/orders')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">point_of_sale</span>Live Orders &amp; Counter POS</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/orders')" (click)="togglePin('Live Orders & POS', '/store/console/orders', 'point_of_sale')" [title]="isPinned('/store/console/orders') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console/orders') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <div class="sub-nav-wrapper">
+                  <a routerLink="/store/console/products" [class.active]="isCurrentRoute('/store/console/products') || isCurrentRoute('/products/console')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">inventory_2</span>Products &amp; Inventory</span>
                   </a>
                 </div>
               </li>
               <li>
                 <div class="sub-nav-wrapper">
-                  <a routerLink="/products/console/categories" [class.active]="isParentActive('/products/console/categories')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">category</span>{{ 'adm.product_categories' | translate:'Product Categories' }}</span>
+                  <a routerLink="/store/console/categories" [class.active]="isParentActive('/store/console/categories') || isParentActive('/products/console/categories')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">category</span>Categories</span>
                   </a>
                 </div>
               </li>
               <li>
                 <div class="sub-nav-wrapper">
-                  <a routerLink="/products/console/orders" [class.active]="isCurrentRoute('/products/console/orders')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">local_shipping</span>{{ 'adm.customer_orders_fulfillment' | translate:'Customer Orders & Fulfillment' }}</span>
+                  <a routerLink="/store/console/customers" [class.active]="isCurrentRoute('/store/console/customers')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">group</span>{{ customerTermPlural }}</span>
                   </a>
                 </div>
               </li>
               <li>
                 <div class="sub-nav-wrapper">
-                  <a routerLink="/products/console/transactions" [class.active]="isCurrentRoute('/products/console/transactions')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">receipt_long</span>{{ 'adm.financial_settlement_ledger' | translate:'Financial Settlement Ledger' }}</span>
+                  <a routerLink="/store/console/coupons" [class.active]="isParentActive('/store/console/coupons')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">confirmation_number</span>Coupons &amp; Discounts</span>
                   </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/coupons')" (click)="togglePin('Coupons & Discounts', '/store/console/coupons', 'confirmation_number')" [title]="isPinned('/store/console/coupons') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console/coupons') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
+                </div>
+              </li>
+              <li>
+                <div class="sub-nav-wrapper">
+                  <a routerLink="/store/console/transactions" [class.active]="isCurrentRoute('/store/console/transactions') || isCurrentRoute('/products/console/transactions')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">receipt_long</span>Transactions &amp; Refunds</span>
+                  </a>
+                </div>
+              </li>
+              <li>
+                <div class="sub-nav-wrapper">
+                  <a routerLink="/store/console/settings" [class.active]="isCurrentRoute('/store/console/settings')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">tune</span>Store Settings</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/settings')" (click)="togglePin('Store Settings', '/store/console/settings', 'tune')" [title]="isPinned('/store/console/settings') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console/settings') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
                 </div>
               </li>
               <li>
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store" target="_blank" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">open_in_new</span>Live Storefront ↗</span>
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">open_in_new</span>Live Storefront</span>
                   </a>
                 </div>
               </li>
@@ -1630,6 +1661,21 @@ export interface SuiteInfoDetail {
             <span class="material-symbols-outlined">{{ darkMode ? 'light_mode' : 'dark_mode' }}</span>
           </button>
 
+          <!-- Store Order Alert Sound Control (Personal Device Mute / Armed / Silence) -->
+          <button
+            *ngIf="canReceiveStoreOrderAlerts()"
+            type="button"
+            class="topbar-action-btn order-sound-btn"
+            [class.is-ringing]="isOrderAlertRinging"
+            [class.is-muted]="isOrderSoundMuted"
+            (click)="onTopbarOrderSoundClick()"
+            [title]="isOrderAlertRinging ? 'Incoming order ringing — click to silence' : (isOrderSoundMuted ? 'Order alert sound muted on this device — click to unmute' : 'Order alert sound active on this device — click to mute')"
+          >
+            <span class="material-symbols-outlined">
+              {{ isOrderAlertRinging ? 'notifications_active' : (isOrderSoundMuted ? 'volume_off' : 'volume_up') }}
+            </span>
+          </button>
+
           <!-- Notifications Bell -->
           <div class="notifications-wrapper">
             <button type="button" class="topbar-action-btn notification-circle-btn" (click)="toggleDropdown('notifications', $event)" [title]="'adm.notifications' | translate:'Notifications'">
@@ -1872,6 +1918,34 @@ export interface SuiteInfoDetail {
 
     <!-- Central Master Page Help Drawer (Slide-Out) -->
     <app-help-drawer></app-help-drawer>
+
+    <!-- Global Live Incoming Store Order Ringing Alert Stack -->
+    <div class="live-order-alert-stack" *ngIf="incomingOrderAlerts.length > 0">
+      <div class="live-order-alert-card" *ngFor="let ord of incomingOrderAlerts">
+        <div class="loa-head">
+          <div class="loa-badge-row">
+            <span class="material-symbols-outlined loa-bell">notifications_active</span>
+            <strong>New Incoming Order</strong>
+            <span class="loa-pickup" *ngIf="ord.pickupCode">#{{ ord.pickupCode }}</span>
+          </div>
+          <button type="button" class="loa-close" (click)="silenceOrderAlert(ord.id)" title="Dismiss &amp; Silence">✕</button>
+        </div>
+        <div class="loa-body">
+          <div class="loa-order-num">{{ ord.orderNumber }} · <span>{{ ord.fulfillmentType === 'ClickAndCollect' ? 'Click &amp; Collect' : 'Delivery' }}</span></div>
+          <div class="loa-customer">{{ ord.customerName }} — <strong>{{ ord.currencySymbol }}{{ ord.totalAmount | number:'1.2-2' }}</strong></div>
+        </div>
+        <div class="loa-actions">
+          <button type="button" class="loa-btn-primary" (click)="openIncomingOrder(ord)">
+            <span class="material-symbols-outlined">point_of_sale</span>
+            <span>View &amp; Accept</span>
+          </button>
+          <button type="button" class="loa-btn-silence" (click)="silenceOrderAlert(ord.id)">
+            <span class="material-symbols-outlined">volume_off</span>
+            <span>Silence</span>
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- User Privileges & Access Modal (Simple: User Group Title + Accessible Features) -->
     <div class="modal-backdrop" *ngIf="showPrivilegesModal" (click)="closePrivilegesModal()">
@@ -3851,6 +3925,62 @@ export interface SuiteInfoDetail {
         background-color: var(--md-sys-color-background) !important;
       }
     }
+
+    /* Store Order Alert Sound Button & Global Live Incoming Order Banner */
+    .order-sound-btn { position: relative; color: #0050e5; }
+    .order-sound-btn.is-muted { color: #94a3b8; }
+    .order-sound-btn.is-ringing {
+      background: #0050e5 !important; color: #ffffff !important;
+      animation: orderRingPulse 1s infinite;
+    }
+    @keyframes orderRingPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(0, 80, 229, 0.55); }
+      50% { box-shadow: 0 0 0 8px rgba(0, 80, 229, 0); }
+    }
+
+    .live-order-alert-stack {
+      position: fixed; top: 72px; right: 20px; z-index: 9999;
+      display: flex; flex-direction: column; gap: 12px; width: 350px; max-width: calc(100vw - 32px);
+    }
+    .live-order-alert-card {
+      background: #ffffff; border: 2px solid #0050e5; border-radius: 14px; padding: 14px 16px;
+      box-shadow: 0 18px 42px rgba(0, 80, 229, 0.24);
+      animation: orderAlertSlideIn 0.22s ease-out;
+    }
+    @keyframes orderAlertSlideIn {
+      from { opacity: 0; transform: translateY(-10px) scale(0.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .loa-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .loa-badge-row { display: inline-flex; align-items: center; gap: 7px; color: #0050e5; font-size: 13.5px; }
+    .loa-bell { font-size: 20px; animation: bellShake 0.8s infinite; }
+    @keyframes bellShake {
+      0%, 100% { transform: rotate(0deg); }
+      25% { transform: rotate(14deg); }
+      75% { transform: rotate(-14deg); }
+    }
+    .loa-pickup {
+      font-family: monospace; font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 6px;
+      background: #0050e5; color: #ffffff;
+    }
+    .loa-close { border: none; background: none; color: #64748b; cursor: pointer; font-size: 15px; padding: 2px; }
+    .loa-body { margin-bottom: 12px; }
+    .loa-order-num { font-size: 12px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; }
+    .loa-customer { font-size: 14.5px; color: #0f172a; margin-top: 3px; }
+    .loa-actions { display: flex; gap: 8px; }
+    .loa-btn-primary {
+      flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 12px; border-radius: 8px; border: none; background: #0050e5; color: #ffffff;
+      font-size: 13px; font-weight: 700; cursor: pointer;
+    }
+    .loa-btn-primary:hover { background: #003ebd; }
+    .loa-btn-silence {
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      padding: 8px 12px; border-radius: 8px; border: 1px solid #cbd5e1; background: #f8fafc;
+      color: #334155; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    }
+    .loa-btn-silence:hover { border-color: #dc2626; color: #dc2626; background: #fef2f2; }
+    .loa-btn-primary .material-symbols-outlined, .loa-btn-silence .material-symbols-outlined { font-size: 17px; }
   `]
 })
 export class AdminLayoutComponent implements OnInit, OnDestroy {
@@ -4225,6 +4355,20 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
    */
   get userTermPlural(): string {
     return this.settingsService.userTermPlural;
+  }
+
+  /**
+   * Centrally governed singular Store buyer terminology label (fallback: "Customer").
+   */
+  get customerTermSingular(): string {
+    return this.settingsService.customerTermSingular;
+  }
+
+  /**
+   * Centrally governed plural Store buyer terminology label (fallback: "Customers").
+   */
+  get customerTermPlural(): string {
+    return this.settingsService.customerTermPlural;
   }
   get isAdmin(): boolean {
     return canAccessConsole(this.userRoles);
@@ -4704,6 +4848,37 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   public securityStats = { normal: 0, suspicious: 0, critical: 0 };
   public canAccessSecurityMiniDashboard = false;
 
+  public incomingOrderAlerts: IncomingOrderAlert[] = [];
+  public isOrderSoundMuted = false;
+  public isOrderAlertRinging = false;
+
+  public canReceiveStoreOrderAlerts(): boolean {
+    if (!this.isFeatureActive('bcp-store-ecommerce')) return false;
+    if (this.isGlobalAdmin) return true;
+    const allowed = ['storemanager', 'storecashier', 'commercemanager', 'cmsmanager'];
+    return (this.userRoles || []).some(r => allowed.includes((r || '').replace(/\s+/g, '').toLowerCase()));
+  }
+
+  public onTopbarOrderSoundClick(): void {
+    this.alertAudio.unlockAudio();
+    if (this.isOrderAlertRinging) {
+      this.alertAudio.silenceAll();
+      this.toast.info('Incoming order ring silenced.');
+      return;
+    }
+    const muted = this.alertAudio.toggleDeviceMute();
+    this.toast.info(muted ? 'Order alert sound muted on this device.' : 'Order alert sound enabled on this device.');
+  }
+
+  public openIncomingOrder(ord: IncomingOrderAlert): void {
+    this.alertAudio.acknowledgeOrderAlert(ord.id);
+    this.router.navigate(['/store/console/orders']);
+  }
+
+  public silenceOrderAlert(orderId: string): void {
+    this.alertAudio.acknowledgeOrderAlert(orderId);
+  }
+
   private refreshSecurityStats(): void {
     if (!this.canAccessSecurityMiniDashboard) return;
     this.api.get<any>('IdentityApi/security-audit?page=1&pageSize=1').subscribe({
@@ -4727,6 +4902,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     private router: Router,
     private toast: ToastService,
     private signalR: SignalRService,
+    public alertAudio: PlatformAlertAudioService,
     private aiAssistantService: AiAssistantContextService,
     public translation: TranslationService,
     private multiWorkspace: MultiWorkspaceService,
@@ -4960,6 +5136,26 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
         this.cdr.markForCheck();
       }
     });
+
+    // Global Store Order Ringtone & Incoming Order Alert Banner
+    this.alertAudio.loadCatalog();
+    this.alertAudio.activeOrderAlerts$.subscribe((alerts) => {
+      this.incomingOrderAlerts = alerts;
+      this.cdr.markForCheck();
+    });
+    this.alertAudio.deviceMuted$.subscribe((muted) => {
+      this.isOrderSoundMuted = muted;
+      this.cdr.markForCheck();
+    });
+    this.alertAudio.isRinging$.subscribe((ringing) => {
+      this.isOrderAlertRinging = ringing;
+      this.cdr.markForCheck();
+    });
+    this.signalR.storeNewOrder$.subscribe((orderData: any) => {
+      if (orderData && this.canReceiveStoreOrderAlerts()) {
+        this.alertAudio.triggerAlert('StoreNewOrder', orderData);
+      }
+    });
     this.signalR.permissionUpdated$.subscribe((data) => {
       console.log('[AdminLayout] Live real-time permission update received via SignalR -> Syncing session...', data);
       this.verifyAndRefreshSession();
@@ -5138,7 +5334,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     'bcp-speaker-sessions': 'Speakers & Sessions',
     'bcp-attendee-management': 'Attendee Check-In',
     'bcp-invoicing-dues': 'Invoicing & Dues',
-    'bcp-store-ecommerce': 'Commerce Studio',
+    'bcp-store-ecommerce': 'Store',
     'bcp-proposal-pipeline': 'Proposals & Pipeline',
     'bcp-grant-ledger': 'Grants & Donations',
     'bcp-embedded-banking': 'Embedded Banking',
@@ -6295,6 +6491,17 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     else if (url.includes('/content/console/marketplace') || url.includes('/admin/marketplace')) { tabTitle = 'UI Marketplace'; tabIcon = 'widgets'; }
     else if (url.includes('/content/console/templates') || url.includes('/admin/templates')) { tabTitle = 'My Templates'; tabIcon = 'layers'; }
     else if (url.includes('/content/console') || url.includes('/admin/content')) { tabTitle = 'CMS Studio'; tabIcon = 'dynamic_feed'; }
+    else if (url.includes('/store/console/settings')) { tabTitle = 'Store Settings'; tabIcon = 'tune'; }
+    else if (url.includes('/store/console/statistics')) { tabTitle = 'Statistical Analysis'; tabIcon = 'bar_chart'; }
+    else if (url.includes('/store/console/product-analytics')) { tabTitle = 'Product Analytics'; tabIcon = 'inventory_2'; }
+    else if (url.includes('/store/console/customer-analytics')) { tabTitle = `${this.customerTermSingular} Statistics`; tabIcon = 'groups'; }
+    else if (url.includes('/store/console/orders')) { tabTitle = 'Live Orders & POS'; tabIcon = 'point_of_sale'; }
+    else if (url.includes('/store/console/customers')) { tabTitle = `Store ${this.customerTermPlural}`; tabIcon = 'group'; }
+    else if (url.includes('/store/console/coupons')) { tabTitle = 'Coupons & Discounts'; tabIcon = 'confirmation_number'; }
+    else if (url.includes('/store/console/categories')) { tabTitle = 'Store Categories'; tabIcon = 'category'; }
+    else if (url.includes('/store/console/transactions')) { tabTitle = 'Transactions & Refunds'; tabIcon = 'receipt_long'; }
+    else if (url.includes('/store/console/products')) { tabTitle = 'Products & Inventory'; tabIcon = 'inventory_2'; }
+    else if (url.includes('/store/console')) { tabTitle = 'Live Overview'; tabIcon = 'bolt'; }
     else if (url.includes('/workforce/console/staff')) { tabTitle = `${this.userTermSingular} Manager`; tabIcon = 'badge'; }
     else if (url.includes('/workforce/console/messages')) { tabTitle = `${this.userTermSingular} Message Pool`; tabIcon = 'forum'; }
     else if (url.includes('/users/console') || url.includes('/admin/users')) { tabTitle = `${this.userTermSingular} Directory`; tabIcon = 'groups'; }

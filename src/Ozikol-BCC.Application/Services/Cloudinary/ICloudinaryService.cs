@@ -20,6 +20,11 @@ namespace Ozikol_BCC.Application.Services.Cloudinary
         Task<(string Url, string PublicId)> UploadImageWithPublicIdAsync(IFormFile file, string folderName = "templates", string? customCloudName = null, string? customApiKey = null, string? customApiSecret = null);
 
         /// <summary>
+        /// Uploads a video asset (e.g. MP4, WebM, MOV) and returns both the secure URL and public ID.
+        /// </summary>
+        Task<(string Url, string PublicId)> UploadVideoWithPublicIdAsync(IFormFile file, string folderName = "videos", string? customCloudName = null, string? customApiKey = null, string? customApiSecret = null);
+
+        /// <summary>
         /// Uploads a raw document/file (e.g. PDF, DOCX, ZIP) to Cloudinary and returns the secure URL.
         /// </summary>
         Task<string> UploadRawDocumentAsync(IFormFile file, string folderName = "documents", string? customCloudName = null, string? customApiKey = null, string? customApiSecret = null);

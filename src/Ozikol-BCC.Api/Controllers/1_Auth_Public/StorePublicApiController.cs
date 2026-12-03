@@ -1,0 +1,1155 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Claims;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.EntityFrameworkCore;
+using Ozikol_BCC.Api.Authorization;
+using Ozikol_BCC.Api.Models;
+using Ozikol_BCC.Api.Services;
+using Ozikol_BCC.Application.Hubs;
+using Ozikol_BCC.Domain.Models;
+using Ozikol_BCC.Infrastructure.TenantSupport;
+using Ozikol_BCC.Persistence.EF.SQL;
+using static Ozikol_BCC.Domain.Enum.Enum;
+
+namespace Ozikol_BCC.Api.Controllers
+{
+    /// <summary>
+    /// Public &amp; Customer-facing Storefront API controller gated at the tenant level by <c>bcp-store-ecommerce</c>.
+    /// Serves Store bootstrap config, catalog browsing, delivery fee quotes, server-validated checkout,
+    /// live order tracking, and authenticated Customer order history.
+    /// </summary>
+    [ApiController]
+    [Route("api/[controller]")]
+    [RequireFeature("bcp-store-ecommerce")]
+    [Tags("Storefront Public & Customer API")]
+    public class StorePublicApiController : ControllerBase
+    {
+        private readonly DashboardDbContext _db;
+        private readonly IHubContext<NotificationHub>? _hub;
+        private readonly ITenantProvider? _tenantProvider;
+        private readonly FreeDistanceDeliveryService? _distanceService;
+        private readonly StoreLivePresenceService? _presenceService;
+        private readonly UserManager<Profile>? _userManager;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="StorePublicApiController"/> class.
+        /// </summary>
+        public StorePublicApiController(
+            DashboardDbContext db,
+            IHubContext<NotificationHub>? hub = null,
+            ITenantProvider? tenantProvider = null,
+            FreeDistanceDeliveryService? distanceService = null,
+            StoreLivePresenceService? presenceService = null,
+            UserManager<Profile>? userManager = null)
+        {
+            _db = db;
+            _hub = hub;
+            _tenantProvider = tenantProvider;
+            _distanceService = distanceService;
+            _presenceService = presenceService;
+            _userManager = userManager;
+        }
+
+        private async Task<(string Code, string Symbol)> GetTenantCurrencyAsync()
+        {
+            var cfg = await _db.MisConfigurationSettings.AsNoTracking().FirstOrDefaultAsync();
+            var code = string.IsNullOrWhiteSpace(cfg?.CurrencyCode) ? string.Empty : cfg.CurrencyCode.Trim().ToUpperInvariant();
+            var symbol = string.IsNullOrWhiteSpace(cfg?.CurrencySymbol) ? string.Empty : cfg.CurrencySymbol.Trim();
+            return (code, symbol);
+        }
+
+        private static string GeneratePickupCode()
+        {
+            const string letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+            var rng = Random.Shared;
+            return $"{letters[rng.Next(letters.Length)]}{rng.Next(10, 99)}";
+        }
+
+        /// <summary>
+        /// Retrieves public Storefront bootstrap configuration (mode, open/pause state, currency, enabled fulfillment &amp; public payment keys only).
+        /// </summary>
+        [HttpGet("bootstrap")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetBootstrap()
+        {
+            var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            var site = await _db.MisWebsiteSettings.AsNoTracking().FirstOrDefaultAsync();
+            BcpTenantDeliverySetting? delivery = null;
+            BcpTenantPaymentSetting? payment = null;
+
+            try
+            {
+                delivery = await _db.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync();
+                payment = await _db.BcpTenantPaymentSettings.AsNoTracking().FirstOrDefaultAsync();
+            }
+            catch { }
+
+            delivery ??= new BcpTenantDeliverySetting();
+            payment ??= new BcpTenantPaymentSetting();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                brandName = !string.IsNullOrWhiteSpace(site?.BrandName) ? site.BrandName : (site?.CompanyName ?? "Store"),
+                logoUrl = site?.CompanyLogoUrl ?? site?.LogoUrl,
+                currencyCode = currCode,
+                currencySymbol = currSymbol,
+                storefrontEnabled = delivery.StorefrontEnabled,
+                storeOperatingMode = delivery.StoreOperatingMode,
+                storeDisplayName = delivery.StoreDisplayName,
+                averagePrepTimeMinutes = delivery.AveragePrepTimeMinutes,
+                temporarilyPaused = delivery.TemporarilyPaused,
+                pauseNoticeMessage = delivery.PauseNoticeMessage,
+                fulfillment = new
+                {
+                    delivery.EnableClickAndCollect,
+                    delivery.PickupAddressLine1,
+                    delivery.PickupCity,
+                    delivery.PickupPostalCode,
+                    delivery.PickupCountry,
+                    delivery.PickupContactPhone,
+                    delivery.PickupInstructions,
+                    delivery.EnableInHouseDelivery,
+                    delivery.InHouseFlatFee,
+                    delivery.InHouseMinOrderAmount,
+                    delivery.FreeDeliveryThreshold,
+                    delivery.EnableThirdPartyDelivery,
+                    delivery.ActiveCourierProvider
+                },
+                paymentMethods = new
+                {
+                    stripe = new { enabled = payment.StripeEnabled && !string.IsNullOrWhiteSpace(payment.StripePublishableKey), publishableKey = payment.StripePublishableKey },
+                    paypal = new { enabled = payment.PayPalEnabled && !string.IsNullOrWhiteSpace(payment.PayPalClientId), clientId = payment.PayPalClientId },
+                    paystack = new { enabled = payment.PaystackEnabled && !string.IsNullOrWhiteSpace(payment.PaystackPublicKey), publicKey = payment.PaystackPublicKey },
+                    flutterwave = new { enabled = payment.FlutterwaveEnabled && !string.IsNullOrWhiteSpace(payment.FlutterwavePublicKey), publicKey = payment.FlutterwavePublicKey },
+                    payAtCounter = payment.EnablePayAtCounter,
+                    bankTransfer = new { enabled = payment.EnableBankTransfer, instructions = payment.BankTransferInstructions }
+                },
+                tax = new
+                {
+                    delivery.TaxEnabled,
+                    delivery.TaxLabel,
+                    delivery.DefaultTaxRatePercent,
+                    delivery.PricesIncludeTax
+                },
+                refunds = new
+                {
+                    delivery.RefundWindowDays,
+                    delivery.RefundPolicyText
+                }
+            }, "Storefront configuration retrieved."));
+        }
+
+        /// <summary>
+        /// Calculates local delivery eligibility, fee, and ETA for a buyer's postal code and cart subtotal.
+        /// </summary>
+        [HttpPost("delivery-quote")]
+        [AllowAnonymous]
+        public async Task<IActionResult> GetDeliveryQuote([FromBody] StoreDeliveryQuoteRequestDto dto)
+        {
+            var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            BcpTenantDeliverySetting? cfg = null;
+            try
+            {
+                cfg = await _db.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync();
+            }
+            catch { }
+            cfg ??= new BcpTenantDeliverySetting();
+
+            if (!cfg.EnableInHouseDelivery && !cfg.EnableThirdPartyDelivery)
+            {
+                return Ok(ApiResponse<object>.SuccessResponse(new
+                {
+                    eligible = false,
+                    message = "Delivery is currently unavailable. Please choose Click & Collect.",
+                    currencyCode = currCode,
+                    currencySymbol = currSymbol
+                }, "Delivery quote evaluated."));
+            }
+
+            if (cfg.InHouseMinOrderAmount > 0 && dto.Subtotal < cfg.InHouseMinOrderAmount)
+            {
+                return Ok(ApiResponse<object>.SuccessResponse(new
+                {
+                    eligible = false,
+                    message = $"Minimum order for delivery is {currSymbol}{cfg.InHouseMinOrderAmount:N2}.",
+                    currencyCode = currCode,
+                    currencySymbol = currSymbol
+                }, "Minimum order not met."));
+            }
+
+            // Evaluate optional postal/ZIP prefix restrictions
+            if (!string.IsNullOrWhiteSpace(cfg.InHouseAllowedPostalCodes) && !cfg.EnableThirdPartyDelivery)
+            {
+                var postal = (dto.PostalCode ?? string.Empty).Trim().ToUpperInvariant().Replace(" ", "");
+                var allowed = cfg.InHouseAllowedPostalCodes
+                    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(p => p.ToUpperInvariant().Replace(" ", ""))
+                    .ToList();
+
+                if (allowed.Count > 0 && !allowed.Any(prefix => postal.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return Ok(ApiResponse<object>.SuccessResponse(new
+                    {
+                        eligible = false,
+                        message = $"Sorry, local delivery is currently limited to: {cfg.InHouseAllowedPostalCodes}. Click & Collect is available.",
+                        currencyCode = currCode,
+                        currencySymbol = currSymbol
+                    }, "Address outside local zone."));
+                }
+            }
+
+            var isFree = cfg.FreeDeliveryThreshold.HasValue && dto.Subtotal >= cfg.FreeDeliveryThreshold.Value;
+            decimal fee = isFree ? 0m : cfg.InHouseFlatFee;
+            int transitMins = 20;
+            double? distanceInUnit = null;
+            string distanceUnit = string.Equals(cfg.DistanceUnit, "mi", StringComparison.OrdinalIgnoreCase) ? "mi" : "km";
+            string? routingSource = null;
+
+            // Compute real road distance (OSRM + Haversine fallback) when store & customer coordinates are available
+            if (_distanceService != null && !cfg.EnableThirdPartyDelivery)
+            {
+                double? storeLat = cfg.StoreLatitude;
+                double? storeLng = cfg.StoreLongitude;
+                if ((!storeLat.HasValue || !storeLng.HasValue) &&
+                    (!string.IsNullOrWhiteSpace(cfg.PickupPostalCode) || !string.IsNullOrWhiteSpace(cfg.PickupAddressLine1)))
+                {
+                    var storeGeo = await _distanceService.GeocodeAddressAsync(cfg.PickupAddressLine1, cfg.PickupCity, cfg.PickupPostalCode, cfg.PickupCountry);
+                    if (storeGeo != null) { storeLat = storeGeo.Latitude; storeLng = storeGeo.Longitude; }
+                }
+
+                double? custLat = dto.CustomerLatitude;
+                double? custLng = dto.CustomerLongitude;
+                if ((!custLat.HasValue || !custLng.HasValue) &&
+                    (!string.IsNullOrWhiteSpace(dto.PostalCode) || !string.IsNullOrWhiteSpace(dto.AddressLine1)))
+                {
+                    var custGeo = await _distanceService.GeocodeAddressAsync(dto.AddressLine1, dto.City, dto.PostalCode, dto.Country ?? cfg.PickupCountry);
+                    if (custGeo != null) { custLat = custGeo.Latitude; custLng = custGeo.Longitude; }
+                }
+
+                if (storeLat.HasValue && storeLng.HasValue && custLat.HasValue && custLng.HasValue)
+                {
+                    var route = await _distanceService.CalculateRouteAsync(storeLat.Value, storeLng.Value, custLat.Value, custLng.Value, distanceUnit);
+                    distanceInUnit = route.DistanceInUnit;
+                    transitMins = route.EstimatedTransitMinutes;
+                    routingSource = route.RoutingSource;
+
+                    if (cfg.InHouseMaxDeliveryDistance.HasValue &&
+                        cfg.InHouseMaxDeliveryDistance.Value > 0 &&
+                        (decimal)route.DistanceInUnit > cfg.InHouseMaxDeliveryDistance.Value)
+                    {
+                        return Ok(ApiResponse<object>.SuccessResponse(new
+                        {
+                            eligible = false,
+                            distance = route.DistanceInUnit,
+                            distanceUnit,
+                            maxDistance = cfg.InHouseMaxDeliveryDistance.Value,
+                            routingSource,
+                            message = $"Location is {route.DistanceInUnit:0.0} {distanceUnit} away (outside our {cfg.InHouseMaxDeliveryDistance.Value:0.##} {distanceUnit} delivery radius). Click & Collect is available.",
+                            currencyCode = currCode,
+                            currencySymbol = currSymbol
+                        }, "Outside delivery radius."));
+                    }
+
+                    if (!isFree && cfg.InHousePerDistanceUnitFee > 0)
+                    {
+                        fee = cfg.InHouseFlatFee + Math.Round((decimal)route.DistanceInUnit * cfg.InHousePerDistanceUnitFee, 2);
+                    }
+                }
+            }
+
+            var provider = cfg.EnableThirdPartyDelivery && cfg.ActiveCourierProvider != "None"
+                ? cfg.ActiveCourierProvider
+                : "InHouse";
+
+            var distLabel = distanceInUnit.HasValue ? $" ({distanceInUnit.Value:0.1} {distanceUnit})" : string.Empty;
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                eligible = true,
+                provider,
+                fee,
+                isFree,
+                distance = distanceInUnit,
+                distanceUnit,
+                routingSource,
+                estimatedMinutes = cfg.AveragePrepTimeMinutes + transitMins,
+                currencyCode = currCode,
+                currencySymbol = currSymbol,
+                message = isFree
+                    ? $"Free delivery unlocked!{distLabel}"
+                    : $"Local delivery available{distLabel} — {currSymbol}{fee:N2}."
+            }, "Delivery quote calculated."));
+        }
+
+        /// <summary>
+        /// Validates a promotional coupon code against the current basket subtotal, delivery fee,
+        /// fulfillment mode, usage caps, and customer email before placing the order.
+        /// </summary>
+        [HttpPost("validate-coupon")]
+        [AllowAnonymous]
+        public async Task<IActionResult> ValidateCoupon([FromBody] StoreValidateCouponRequestDto dto)
+        {
+            var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            if (dto == null || string.IsNullOrWhiteSpace(dto.CouponCode))
+                return BadRequest(ApiResponse<object>.FailureResponse("Please enter a coupon code."));
+
+            var isDelivery = string.Equals(dto.FulfillmentType, "LocalDelivery", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dto.FulfillmentType, "ThirdPartyCourier", StringComparison.OrdinalIgnoreCase);
+
+            var eval = await EvaluateStoreCouponAsync(
+                dto.CouponCode,
+                dto.Subtotal,
+                isDelivery ? dto.DeliveryFee : 0m,
+                dto.TaxAmount,
+                isDelivery,
+                dto.CustomerEmail,
+                currSymbol);
+
+            if (!eval.IsValid || eval.Coupon == null)
+                return BadRequest(ApiResponse<object>.FailureResponse(eval.ErrorMessage ?? "Invalid or expired coupon code."));
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                valid = true,
+                couponId = eval.Coupon.Id,
+                code = eval.Coupon.Code,
+                title = eval.Coupon.Title,
+                couponScope = eval.Coupon.CouponScope,
+                discountType = eval.Coupon.DiscountType,
+                discountValue = eval.Coupon.DiscountValue,
+                discountAmount = eval.DiscountAmount,
+                currencyCode = currCode,
+                currencySymbol = currSymbol,
+                message = eval.SuccessMessage
+            }, eval.SuccessMessage));
+        }
+
+        private async Task<(bool IsValid, BcpStoreCoupon? Coupon, decimal DiscountAmount, string? ErrorMessage, string SuccessMessage)> EvaluateStoreCouponAsync(
+            string rawCode,
+            decimal subtotal,
+            decimal shippingFee,
+            decimal addedTax,
+            bool isDelivery,
+            string? customerEmail,
+            string currencySymbol)
+        {
+            var normalizedCode = rawCode.Trim().ToUpperInvariant();
+            var coupon = await _db.BcpStoreCoupons.FirstOrDefaultAsync(c => c.Code.ToUpper() == normalizedCode);
+            if (coupon == null)
+                return (false, null, 0m, $"Coupon code '{normalizedCode}' was not found.", string.Empty);
+
+            var now = DateTime.UtcNow;
+            if (!coupon.IsActive)
+                return (false, null, 0m, $"Coupon '{coupon.Code}' is currently inactive.", string.Empty);
+            if (coupon.StartsAtUtc.HasValue && coupon.StartsAtUtc.Value > now)
+                return (false, null, 0m, $"Coupon '{coupon.Code}' is not active yet.", string.Empty);
+            if (coupon.ExpiresAtUtc.HasValue && coupon.ExpiresAtUtc.Value <= now)
+                return (false, null, 0m, $"Coupon '{coupon.Code}' has expired.", string.Empty);
+            if (coupon.MaxTotalUses.HasValue && coupon.UsedCount >= coupon.MaxTotalUses.Value)
+                return (false, null, 0m, $"Coupon '{coupon.Code}' has reached its maximum redemption limit.", string.Empty);
+            if (coupon.MinimumOrderAmount.HasValue && subtotal < coupon.MinimumOrderAmount.Value)
+                return (false, null, 0m, $"Minimum order of {currencySymbol}{coupon.MinimumOrderAmount.Value:N2} is required to use '{coupon.Code}'.", string.Empty);
+
+            if (coupon.MaxUsesPerCustomer.HasValue && !string.IsNullOrWhiteSpace(customerEmail))
+            {
+                var normEmail = customerEmail.Trim().ToLowerInvariant();
+                int customerUses = await _db.BcpStoreCouponRedemptions
+                    .CountAsync(r => r.BcpStoreCouponId == coupon.Id && r.CustomerEmail.ToLower() == normEmail);
+                if (customerUses >= coupon.MaxUsesPerCustomer.Value)
+                    return (false, null, 0m, $"You have already used coupon '{coupon.Code}' the maximum number of times.", string.Empty);
+            }
+
+            decimal targetAmount;
+            string scopeLabel;
+            if (string.Equals(coupon.CouponScope, "DeliveryFee", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!isDelivery)
+                    return (false, null, 0m, $"Coupon '{coupon.Code}' is a delivery coupon and only applies to delivery orders.", string.Empty);
+                if (shippingFee <= 0m)
+                    return (false, null, 0m, "Delivery is already free on this order.", string.Empty);
+
+                targetAmount = shippingFee;
+                scopeLabel = "delivery fee";
+            }
+            else if (string.Equals(coupon.CouponScope, "OrderItems", StringComparison.OrdinalIgnoreCase))
+            {
+                targetAmount = subtotal;
+                scopeLabel = "order items";
+            }
+            else
+            {
+                targetAmount = subtotal + shippingFee + addedTax;
+                scopeLabel = "overall order";
+            }
+
+            decimal rawDiscount = string.Equals(coupon.DiscountType, "FixedAmount", StringComparison.OrdinalIgnoreCase)
+                ? coupon.DiscountValue
+                : Math.Round(targetAmount * (coupon.DiscountValue / 100m), 2);
+
+            if (coupon.MaxDiscountCap.HasValue && coupon.MaxDiscountCap.Value > 0m)
+                rawDiscount = Math.Min(rawDiscount, coupon.MaxDiscountCap.Value);
+
+            decimal appliedDiscount = Math.Round(Math.Min(targetAmount, Math.Max(0m, rawDiscount)), 2);
+            if (appliedDiscount <= 0m)
+                return (false, null, 0m, $"Coupon '{coupon.Code}' does not yield a discount for this order.", string.Empty);
+
+            string successMsg = string.Equals(coupon.CouponScope, "DeliveryFee", StringComparison.OrdinalIgnoreCase) && appliedDiscount >= shippingFee
+                ? $"Free delivery applied with '{coupon.Code}' (-{currencySymbol}{appliedDiscount:N2})!"
+                : $"Coupon '{coupon.Code}' applied to {scopeLabel}: -{currencySymbol}{appliedDiscount:N2}.";
+
+            return (true, coupon, appliedDiscount, null, successMsg);
+        }
+
+        /// <summary>
+        /// Places a server-validated Storefront order (supports Guest checkout or logged-in Customer, Click &amp; Collect or Delivery).
+        /// </summary>
+        [HttpPost("checkout")]
+        [AllowAnonymous]
+        public async Task<IActionResult> Checkout([FromBody] StorePublicCheckoutDto dto)
+        {
+            if (dto == null || dto.Items == null || dto.Items.Count == 0)
+                return BadRequest(ApiResponse<object>.FailureResponse("Your cart is empty."));
+            if (string.IsNullOrWhiteSpace(dto.CustomerName) || string.IsNullOrWhiteSpace(dto.CustomerEmail))
+                return BadRequest(ApiResponse<object>.FailureResponse("Customer name and email address are required."));
+
+            var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            BcpTenantDeliverySetting? delCfg = null;
+            try { delCfg = await _db.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync(); } catch { }
+            delCfg ??= new BcpTenantDeliverySetting();
+
+            if (!delCfg.StorefrontEnabled || delCfg.TemporarilyPaused)
+                return BadRequest(ApiResponse<object>.FailureResponse(delCfg.PauseNoticeMessage ?? "Store is currently not accepting online orders."));
+
+            var productIds = dto.Items.Select(i => i.ProductId).Distinct().ToList();
+            var products = await _db.BcpProducts.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+
+            decimal subtotal = 0m;
+            var orderItems = new List<BcpProductOrderItem>();
+
+            foreach (var item in dto.Items)
+            {
+                if (item.Quantity <= 0) continue;
+                if (!products.TryGetValue(item.ProductId, out var prod))
+                    return BadRequest(ApiResponse<object>.FailureResponse("A product in your cart is no longer available."));
+                if (prod.TrackInventory && prod.StockQuantity < item.Quantity)
+                    return BadRequest(ApiResponse<object>.FailureResponse($"Only {prod.StockQuantity} left in stock for '{prod.Title}'."));
+
+                var lineTotal = prod.Price * item.Quantity;
+                subtotal += lineTotal;
+
+                if (prod.TrackInventory)
+                {
+                    prod.StockQuantity = Math.Max(0, prod.StockQuantity - item.Quantity);
+                }
+
+                orderItems.Add(new BcpProductOrderItem
+                {
+                    BcpProductId = prod.Id,
+                    ProductTitle = prod.Title,
+                    ProductType = prod.Type,
+                    Quantity = item.Quantity,
+                    UnitPrice = prod.Price,
+                    TotalPrice = lineTotal
+                });
+            }
+
+            if (orderItems.Count == 0)
+                return BadRequest(ApiResponse<object>.FailureResponse("No valid items in order."));
+
+            var isDelivery = string.Equals(dto.FulfillmentType, "LocalDelivery", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(dto.FulfillmentType, "ThirdPartyCourier", StringComparison.OrdinalIgnoreCase);
+
+            decimal shippingFee = 0m;
+            if (isDelivery)
+            {
+                var isFree = delCfg.FreeDeliveryThreshold.HasValue && subtotal >= delCfg.FreeDeliveryThreshold.Value;
+                shippingFee = isFree ? 0m : delCfg.InHouseFlatFee;
+
+                if (_distanceService != null && !delCfg.EnableThirdPartyDelivery)
+                {
+                    double? storeLat = delCfg.StoreLatitude;
+                    double? storeLng = delCfg.StoreLongitude;
+                    double? custLat = dto.CustomerLatitude;
+                    double? custLng = dto.CustomerLongitude;
+                    if ((!custLat.HasValue || !custLng.HasValue) &&
+                        (!string.IsNullOrWhiteSpace(dto.ShippingPostalCode) || !string.IsNullOrWhiteSpace(dto.ShippingAddressLine1)))
+                    {
+                        var custGeo = await _distanceService.GeocodeAddressAsync(
+                            dto.ShippingAddressLine1, dto.ShippingCity, dto.ShippingPostalCode, dto.ShippingCountry ?? delCfg.PickupCountry);
+                        if (custGeo != null) { custLat = custGeo.Latitude; custLng = custGeo.Longitude; }
+                    }
+
+                    if (storeLat.HasValue && storeLng.HasValue && custLat.HasValue && custLng.HasValue)
+                    {
+                        var route = await _distanceService.CalculateRouteAsync(
+                            storeLat.Value, storeLng.Value, custLat.Value, custLng.Value, delCfg.DistanceUnit);
+                        if (delCfg.InHouseMaxDeliveryDistance.HasValue &&
+                            delCfg.InHouseMaxDeliveryDistance.Value > 0 &&
+                            (decimal)route.DistanceInUnit > delCfg.InHouseMaxDeliveryDistance.Value)
+                        {
+                            return BadRequest(ApiResponse<object>.FailureResponse(
+                                $"Delivery address is {route.DistanceInUnit:0.1} {route.Unit} away, exceeding the {delCfg.InHouseMaxDeliveryDistance.Value:0.##} {route.Unit} delivery radius."));
+                        }
+
+                        if (!isFree && delCfg.InHousePerDistanceUnitFee > 0)
+                        {
+                            shippingFee = delCfg.InHouseFlatFee + Math.Round((decimal)route.DistanceInUnit * delCfg.InHousePerDistanceUnitFee, 2);
+                        }
+                    }
+                }
+            }
+
+            decimal taxAmount = 0m;
+            if (delCfg.TaxEnabled && delCfg.DefaultTaxRatePercent > 0)
+            {
+                taxAmount = delCfg.PricesIncludeTax
+                    ? Math.Round(subtotal - (subtotal / (1m + (delCfg.DefaultTaxRatePercent / 100m))), 2)
+                    : Math.Round(subtotal * (delCfg.DefaultTaxRatePercent / 100m), 2);
+            }
+
+            decimal addedTax = delCfg.TaxEnabled && !delCfg.PricesIncludeTax ? taxAmount : 0m;
+            decimal preDiscountTotal = subtotal + shippingFee + addedTax;
+
+            decimal discountAmount = 0m;
+            BcpStoreCoupon? appliedCoupon = null;
+            if (!string.IsNullOrWhiteSpace(dto.CouponCode))
+            {
+                var couponEval = await EvaluateStoreCouponAsync(
+                    dto.CouponCode,
+                    subtotal,
+                    shippingFee,
+                    addedTax,
+                    isDelivery,
+                    dto.CustomerEmail,
+                    currSymbol);
+
+                if (!couponEval.IsValid || couponEval.Coupon == null)
+                    return BadRequest(ApiResponse<object>.FailureResponse(couponEval.ErrorMessage ?? "Invalid coupon code."));
+
+                appliedCoupon = couponEval.Coupon;
+                discountAmount = couponEval.DiscountAmount;
+            }
+
+            var totalAmount = Math.Max(0m, Math.Round(preDiscountTotal - discountAmount, 2));
+
+            var userId = User?.FindFirstValue(ClaimTypes.NameIdentifier);
+            var orderNumber = $"STR-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+            var pickupCode = GeneratePickupCode();
+
+            var order = new BcpProductOrder
+            {
+                OrderNumber = orderNumber,
+                PickupCode = pickupCode,
+                OrderChannel = "Online",
+                FulfillmentType = isDelivery ? (delCfg.EnableThirdPartyDelivery ? "ThirdPartyCourier" : "LocalDelivery") : "ClickAndCollect",
+                CustomerUserId = userId,
+                CustomerName = dto.CustomerName.Trim(),
+                CustomerEmail = dto.CustomerEmail.Trim().ToLowerInvariant(),
+                CustomerPhone = dto.CustomerPhone?.Trim(),
+                CustomerOrderNotes = dto.CustomerOrderNotes?.Trim(),
+                ShippingAddressLine1 = isDelivery ? dto.ShippingAddressLine1?.Trim() : null,
+                ShippingAddressLine2 = isDelivery ? dto.ShippingAddressLine2?.Trim() : null,
+                ShippingCity = isDelivery ? dto.ShippingCity?.Trim() : null,
+                ShippingState = isDelivery ? dto.ShippingState?.Trim() : null,
+                ShippingPostalCode = isDelivery ? dto.ShippingPostalCode?.Trim() : null,
+                ShippingCountry = isDelivery ? dto.ShippingCountry?.Trim() : null,
+                Subtotal = subtotal,
+                DiscountAmount = discountAmount,
+                CouponId = appliedCoupon?.Id,
+                CouponCode = appliedCoupon?.Code,
+                CouponScope = appliedCoupon?.CouponScope,
+                ShippingFee = shippingFee,
+                TaxAmount = taxAmount,
+                TotalAmount = totalAmount,
+                Currency = currCode,
+                PaymentMethod = string.IsNullOrWhiteSpace(dto.PaymentProvider) ? "CashAtCounter" : dto.PaymentProvider.Trim(),
+                PaymentProvider = string.IsNullOrWhiteSpace(dto.PaymentProvider) ? "CashAtCounter" : dto.PaymentProvider.Trim(),
+                PaymentStatus = PaymentStatus.Pending,
+                OrderStatus = ProductOrderStatus.Pending,
+                CreatedAtUtc = DateTime.UtcNow,
+                Items = orderItems
+            };
+
+            _db.BcpProductOrders.Add(order);
+
+            // Record coupon consumption atomically in the same transaction
+            if (appliedCoupon != null && discountAmount > 0m)
+            {
+                appliedCoupon.UsedCount += 1;
+                appliedCoupon.TotalDiscountGranted += discountAmount;
+                appliedCoupon.UpdatedAtUtc = DateTime.UtcNow;
+
+                _db.BcpStoreCouponRedemptions.Add(new BcpStoreCouponRedemption
+                {
+                    Id = Guid.CreateVersion7(),
+                    BcpStoreCouponId = appliedCoupon.Id,
+                    BcpProductOrderId = order.Id,
+                    OrderNumber = order.OrderNumber,
+                    CouponCode = appliedCoupon.Code,
+                    CouponScope = appliedCoupon.CouponScope,
+                    CustomerName = order.CustomerName,
+                    CustomerEmail = order.CustomerEmail,
+                    OrderSubtotal = subtotal,
+                    ShippingFee = shippingFee,
+                    DiscountApplied = discountAmount,
+                    RedeemedAtUtc = DateTime.UtcNow
+                });
+            }
+
+            await _db.SaveChangesAsync();
+
+            try
+            {
+                var tenantKey = _tenantProvider?.CurrentTenant ?? HttpContext.Request.Headers["X-Tenant-Key"].ToString();
+                if (_presenceService != null && !string.IsNullOrWhiteSpace(dto.SessionId))
+                {
+                    await _presenceService.MarkOrderCompletedAsync(_db, dto.SessionId, order.OrderNumber, order.CustomerName);
+                }
+                if (!string.IsNullOrWhiteSpace(tenantKey) && _hub != null)
+                {
+                    await _hub.Clients.Group($"tenant_{tenantKey.Trim().ToLowerInvariant()}").SendAsync("StoreNewOrderReceived", new
+                    {
+                        order.Id,
+                        order.OrderNumber,
+                        order.PickupCode,
+                        order.CustomerName,
+                        order.FulfillmentType,
+                        order.TotalAmount,
+                        currencySymbol = currSymbol
+                    });
+                }
+            }
+            catch { }
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                order.Id,
+                order.OrderNumber,
+                order.PickupCode,
+                order.FulfillmentType,
+                order.Subtotal,
+                order.DiscountAmount,
+                order.CouponCode,
+                order.CouponScope,
+                order.ShippingFee,
+                order.TaxAmount,
+                order.TotalAmount,
+                currencyCode = currCode,
+                currencySymbol = currSymbol,
+                orderStatus = order.OrderStatus.ToString(),
+                paymentStatus = order.PaymentStatus.ToString(),
+                items = order.Items.Select(i => new { i.ProductTitle, i.Quantity, i.UnitPrice, lineTotal = i.TotalPrice })
+            }, "Order placed successfully."));
+        }
+
+        /// <summary>
+        /// Public live order tracker by OrderNumber or PaymentReference (returns pickup code, status stepper, discount/refund details, items, and live courier link).
+        /// </summary>
+        [HttpGet("track/{orderNumber}")]
+        [AllowAnonymous]
+        public async Task<IActionResult> TrackOrder(string orderNumber)
+        {
+            if (string.IsNullOrWhiteSpace(orderNumber))
+                return BadRequest(ApiResponse<object>.FailureResponse("Please enter an order number or payment reference."));
+
+            var q = orderNumber.Trim().ToLower();
+            var order = await _db.BcpProductOrders
+                .AsNoTracking()
+                .Include(o => o.Items)
+                .FirstOrDefaultAsync(o =>
+                    o.OrderNumber.ToLower() == q ||
+                    (o.PaymentReference != null && o.PaymentReference.ToLower() == q));
+
+            if (order == null)
+                return NotFound(ApiResponse<object>.FailureResponse("No order matched that order number or payment reference."));
+
+            return Ok(ApiResponse<object>.SuccessResponse(await BuildPublicTrackPayloadAsync(order), "Order tracking retrieved."));
+        }
+
+        /// <summary>
+        /// Secure public lookup by short PickupCode (e.g. "U44") verified with the buyer's email or phone number.
+        /// </summary>
+        [HttpGet("track-lookup")]
+        [AllowAnonymous]
+        public async Task<IActionResult> TrackOrderByPickupCode([FromQuery] string? pickupCode, [FromQuery] string? contact)
+        {
+            var cleanCode = (pickupCode ?? string.Empty).Trim().TrimStart('#').ToLower();
+            var cleanContact = (contact ?? string.Empty).Trim().ToLower();
+
+            if (string.IsNullOrWhiteSpace(cleanCode) || string.IsNullOrWhiteSpace(cleanContact))
+                return BadRequest(ApiResponse<object>.FailureResponse("Please enter both your pickup code and your email or phone number."));
+
+            var candidates = await _db.BcpProductOrders
+                .AsNoTracking()
+                .Include(o => o.Items)
+                .Where(o => o.PickupCode != null && o.PickupCode.ToLower() == cleanCode)
+                .OrderByDescending(o => o.CreatedAtUtc)
+                .Take(10)
+                .ToListAsync();
+
+            var cleanDigits = new string(cleanContact.Where(char.IsDigit).ToArray());
+            var match = candidates.FirstOrDefault(o =>
+                (!string.IsNullOrWhiteSpace(o.CustomerEmail) && o.CustomerEmail.Trim().ToLower() == cleanContact) ||
+                (!string.IsNullOrWhiteSpace(o.CustomerPhone) && cleanDigits.Length >= 4 &&
+                 new string(o.CustomerPhone.Where(char.IsDigit).ToArray()).EndsWith(cleanDigits, StringComparison.Ordinal)));
+
+            if (match == null)
+                return NotFound(ApiResponse<object>.FailureResponse("No order matched that pickup code and contact details."));
+
+            return Ok(ApiResponse<object>.SuccessResponse(await BuildPublicTrackPayloadAsync(match), "Order tracking retrieved."));
+        }
+
+        private async Task<object> BuildPublicTrackPayloadAsync(BcpProductOrder order)
+        {
+            var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            return new
+            {
+                order.OrderNumber,
+                order.PickupCode,
+                order.PaymentReference,
+                order.FulfillmentType,
+                order.CustomerName,
+                order.Subtotal,
+                order.DiscountAmount,
+                order.CouponCode,
+                order.ShippingFee,
+                order.TaxAmount,
+                order.TotalAmount,
+                order.RefundedAmount,
+                order.RefundReason,
+                currencyCode = string.IsNullOrWhiteSpace(order.Currency) ? currCode : order.Currency,
+                currencySymbol = currSymbol,
+                orderStatus = order.OrderStatus.ToString(),
+                paymentStatus = order.PaymentStatus.ToString(),
+                order.PaymentProvider,
+                order.CourierProvider,
+                order.CourierStatus,
+                order.CourierTrackingUrl,
+                order.CreatedAtUtc,
+                order.FulfilledAtUtc,
+                items = order.Items.Select(i => new { i.ProductTitle, i.Quantity, i.UnitPrice, lineTotal = i.TotalPrice })
+            };
+        }
+
+        /// <summary>
+        /// Retrieves order history for the currently authenticated Customer or User.
+        /// </summary>
+        [HttpGet("my-orders")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> GetMyOrders()
+        {
+            var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var userEmail = User.FindFirstValue(ClaimTypes.Email)?.ToLowerInvariant();
+
+            var orders = await _db.BcpProductOrders
+                .AsNoTracking()
+                .Include(o => o.Items)
+                .Where(o => (userId != null && o.CustomerUserId == userId)
+                         || (userEmail != null && o.CustomerEmail.ToLower() == userEmail))
+                .OrderByDescending(o => o.CreatedAtUtc)
+                .Take(50)
+                .ToListAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                currencyCode = currCode,
+                currencySymbol = currSymbol,
+                orders = orders.Select(o => new
+                {
+                    o.OrderNumber,
+                    o.PickupCode,
+                    o.FulfillmentType,
+                    o.TotalAmount,
+                    o.RefundedAmount,
+                    orderStatus = o.OrderStatus.ToString(),
+                    paymentStatus = o.PaymentStatus.ToString(),
+                    o.CourierTrackingUrl,
+                    o.CreatedAtUtc,
+                    items = o.Items.Select(i => new { i.ProductTitle, i.Quantity, i.UnitPrice, lineTotal = i.TotalPrice })
+                })
+            }, "Customer orders retrieved."));
+        }
+
+        /// <summary>
+        /// Retrieves the signed-in Store Customer's profile details and latest saved delivery address.
+        /// </summary>
+        [HttpGet("my-profile")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> GetMyProfile()
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+
+            Profile? user = null;
+            if (!string.IsNullOrWhiteSpace(userId))
+                user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId);
+            if (user == null && !string.IsNullOrWhiteSpace(userEmail))
+                user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == userEmail.ToLower());
+
+            if (user == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Customer profile not found."));
+
+            var latestDeliveryOrder = await _db.BcpProductOrders
+                .AsNoTracking()
+                .Where(o => (o.CustomerUserId == user.Id || (user.Email != null && o.CustomerEmail.ToLower() == user.Email.ToLower()))
+                         && !string.IsNullOrWhiteSpace(o.ShippingAddressLine1))
+                .OrderByDescending(o => o.CreatedAtUtc)
+                .FirstOrDefaultAsync();
+
+            var fullName = $"{user.FirstName} {user.LastName}".Trim();
+            if (string.IsNullOrWhiteSpace(fullName)) fullName = user.Email ?? user.UserName ?? "Customer";
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                id = user.Id,
+                firstName = user.FirstName ?? string.Empty,
+                lastName = user.LastName ?? string.Empty,
+                fullName,
+                email = user.Email ?? string.Empty,
+                phoneNumber = user.PhoneNumber ?? string.Empty,
+                lastLoginUtc = user.LastLogin,
+                lastDeliveryAddress = latestDeliveryOrder == null ? null : new
+                {
+                    addressLine1 = latestDeliveryOrder.ShippingAddressLine1,
+                    addressLine2 = latestDeliveryOrder.ShippingAddressLine2,
+                    city = latestDeliveryOrder.ShippingCity,
+                    state = latestDeliveryOrder.ShippingState,
+                    postalCode = latestDeliveryOrder.ShippingPostalCode,
+                    country = latestDeliveryOrder.ShippingCountry
+                }
+            }, "Customer profile retrieved."));
+        }
+
+        /// <summary>
+        /// Updates the signed-in Store Customer's name and phone number.
+        /// </summary>
+        [HttpPut("my-profile")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> UpdateMyProfile([FromBody] StoreCustomerProfileUpdateDto dto)
+        {
+            if (dto == null)
+                return BadRequest(ApiResponse<object>.FailureResponse("Profile data is required."));
+
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            if (string.IsNullOrWhiteSpace(userId))
+                return Unauthorized(ApiResponse<object>.FailureResponse("Please sign in to update your profile."));
+
+            var user = await _db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+            if (user == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Customer profile not found."));
+
+            user.FirstName = dto.FirstName?.Trim();
+            user.LastName = dto.LastName?.Trim();
+            user.PhoneNumber = dto.PhoneNumber?.Trim();
+
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                firstName = user.FirstName ?? string.Empty,
+                lastName = user.LastName ?? string.Empty,
+                phoneNumber = user.PhoneNumber ?? string.Empty
+            }, "Profile updated successfully."));
+        }
+
+        /// <summary>
+        /// Retrieves the signed-in Store Customer's coupon redemption history and total savings.
+        /// </summary>
+        [HttpGet("my-coupons")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> GetMyCouponHistory()
+        {
+            var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var userEmail = User.FindFirstValue(ClaimTypes.Email)?.ToLowerInvariant();
+
+            var customerOrderIds = await _db.BcpProductOrders
+                .AsNoTracking()
+                .Where(o => (userId != null && o.CustomerUserId == userId)
+                         || (userEmail != null && o.CustomerEmail.ToLower() == userEmail))
+                .Select(o => o.Id)
+                .ToListAsync();
+
+            var redemptions = await _db.BcpStoreCouponRedemptions
+                .AsNoTracking()
+                .Include(r => r.Coupon)
+                .Where(r => (userEmail != null && r.CustomerEmail.ToLower() == userEmail)
+                         || (r.BcpProductOrderId.HasValue && customerOrderIds.Contains(r.BcpProductOrderId.Value)))
+                .OrderByDescending(r => r.RedeemedAtUtc)
+                .Take(100)
+                .ToListAsync();
+
+            var totalSavings = redemptions.Sum(r => r.DiscountApplied);
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                currencyCode = currCode,
+                currencySymbol = currSymbol,
+                totalSavings,
+                redemptions = redemptions.Select(r => new
+                {
+                    id = r.Id,
+                    couponCode = r.CouponCode,
+                    couponTitle = r.Coupon?.Title ?? r.CouponCode,
+                    couponScope = r.Coupon?.CouponScope ?? "OverallOrder",
+                    orderNumber = r.OrderNumber,
+                    discountApplied = r.DiscountApplied,
+                    redeemedAtUtc = r.RedeemedAtUtc
+                })
+            }, "Customer coupon history retrieved."));
+        }
+
+        /// <summary>
+        /// Retrieves the signed-in Store Customer's payment and refund transaction history.
+        /// </summary>
+        [HttpGet("my-transactions")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> GetMyTransactions()
+        {
+            var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var userEmail = User.FindFirstValue(ClaimTypes.Email)?.ToLowerInvariant();
+
+            var orders = await _db.BcpProductOrders
+                .AsNoTracking()
+                .Where(o => (userId != null && o.CustomerUserId == userId)
+                         || (userEmail != null && o.CustomerEmail.ToLower() == userEmail))
+                .OrderByDescending(o => o.CreatedAtUtc)
+                .Take(100)
+                .ToListAsync();
+
+            var totalSpent = orders
+                .Where(o => o.OrderStatus != ProductOrderStatus.Cancelled)
+                .Sum(o => Math.Max(0m, o.TotalAmount - o.RefundedAmount));
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                currencyCode = currCode,
+                currencySymbol = currSymbol,
+                totalSpent,
+                transactions = orders.Select(o => new
+                {
+                    orderNumber = o.OrderNumber,
+                    paymentReference = o.PaymentReference,
+                    paymentProvider = o.PaymentProvider,
+                    paymentStatus = o.PaymentStatus.ToString(),
+                    orderStatus = o.OrderStatus.ToString(),
+                    subtotal = o.Subtotal,
+                    shippingFee = o.ShippingFee,
+                    discountAmount = o.DiscountAmount,
+                    couponCode = o.CouponCode,
+                    taxAmount = o.TaxAmount,
+                    totalAmount = o.TotalAmount,
+                    refundedAmount = o.RefundedAmount,
+                    netPaid = Math.Max(0m, o.TotalAmount - o.RefundedAmount),
+                    createdAtUtc = o.CreatedAtUtc
+                })
+            }, "Customer transactions retrieved."));
+        }
+
+        /// <summary>
+        /// Changes the password for the signed-in Store Customer directly within the Storefront UI.
+        /// </summary>
+        [HttpPost("change-password")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> ChangeMyPassword([FromBody] StoreCustomerChangePasswordDto dto)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.CurrentPassword) || string.IsNullOrWhiteSpace(dto.NewPassword))
+                return BadRequest(ApiResponse<object>.FailureResponse("Current password and new password are required."));
+
+            if (dto.NewPassword.Length < 6)
+                return BadRequest(ApiResponse<object>.FailureResponse("New password must be at least 6 characters long."));
+
+            if (_userManager == null)
+                return StatusCode(500, ApiResponse<object>.FailureResponse("Identity service is unavailable."));
+
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var user = !string.IsNullOrWhiteSpace(userId) ? await _userManager.FindByIdAsync(userId) : null;
+            if (user == null)
+                return Unauthorized(ApiResponse<object>.FailureResponse("Customer account not found."));
+
+            var result = await _userManager.ChangePasswordAsync(user, dto.CurrentPassword, dto.NewPassword);
+            if (!result.Succeeded)
+            {
+                var err = string.Join(" ", result.Errors.Select(e => e.Description));
+                return BadRequest(ApiResponse<object>.FailureResponse(string.IsNullOrWhiteSpace(err) ? "Failed to change password." : err));
+            }
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { changed = true }, "Password changed successfully."));
+        }
+
+        /// <summary>
+        /// Lightweight in-memory storefront visitor heartbeat (zero SQL writes).
+        /// Tracks live shoppers, current page, cart items/value, and daily visit->cart->checkout funnel.
+        /// </summary>
+        [HttpPost("heartbeat")]
+        [AllowAnonymous]
+        public async Task<IActionResult> Heartbeat([FromBody] StoreVisitorHeartbeatDto dto)
+        {
+            var tenantKey = _tenantProvider?.CurrentTenant ?? HttpContext.Request.Headers["X-Tenant-Key"].ToString();
+            if (_presenceService != null && !string.IsNullOrWhiteSpace(tenantKey) && dto != null && !string.IsNullOrWhiteSpace(dto.SessionId))
+            {
+                var isAuth = User?.Identity?.IsAuthenticated == true;
+                var userName = isAuth
+                    ? (User?.FindFirstValue(ClaimTypes.Name) ?? User?.FindFirstValue(ClaimTypes.Email))
+                    : dto.VisitorName;
+
+                var req = HttpContext.Request;
+                string? cityHdr = req.Headers["CF-IPCity"].FirstOrDefault()
+                               ?? req.Headers["X-AppEngine-City"].FirstOrDefault()
+                               ?? req.Headers["CloudFront-Viewer-City"].FirstOrDefault();
+                string? regionHdr = req.Headers["CF-Region"].FirstOrDefault()
+                                 ?? req.Headers["CloudFront-Viewer-Country-Region-Name"].FirstOrDefault();
+                string? countryHdr = req.Headers["CF-IPCountry"].FirstOrDefault()
+                                  ?? req.Headers["CloudFront-Viewer-Country"].FirstOrDefault()
+                                  ?? req.Headers["X-Country-Code"].FirstOrDefault();
+                string? clientIp = req.Headers["CF-Connecting-IP"].FirstOrDefault()
+                                ?? req.Headers["X-Forwarded-For"].FirstOrDefault()
+                                ?? HttpContext.Connection.RemoteIpAddress?.ToString();
+                string? ua = req.Headers["User-Agent"].FirstOrDefault();
+
+                await _presenceService.RecordHeartbeatAsync(
+                    _db,
+                    dto.SessionId,
+                    userName,
+                    dto.CurrentPath,
+                    dto.PageTitle,
+                    dto.CartItemCount,
+                    dto.CartValue,
+                    isAuth,
+                    cityHdr,
+                    regionHdr,
+                    countryHdr,
+                    clientIp,
+                    ua,
+                    dto.TimeZone,
+                    dto.Locale,
+                    dto.Referrer,
+                    dto.CartSummary);
+
+                if (_hub != null)
+                {
+                    try
+                    {
+                        var today = DateTime.UtcNow.Date;
+                        var snap = await _presenceService.GetRangeSnapshotAsync(_db, today, today.AddDays(1).AddTicks(-1));
+                        await _hub.Clients.Group($"tenant_{tenantKey.Trim().ToLowerInvariant()}").SendAsync("StorePresenceUpdated", new
+                        {
+                            activeVisitors = snap.ActiveVisitors,
+                            todaySessions = snap.RangeSessions,
+                            todayVisits = snap.RangeVisits,
+                            todayAddedToCart = snap.RangeAddedToCart,
+                            todayReachedCheckout = snap.RangeReachedCheckout
+                        });
+                    }
+                    catch { }
+                }
+            }
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { ok = true }));
+        }
+    }
+
+    /// <summary>Request DTO for public Store delivery quote lookup.</summary>
+    public class StoreDeliveryQuoteRequestDto
+    {
+        public string? AddressLine1 { get; set; }
+        public string? City { get; set; }
+        public string? PostalCode { get; set; }
+        public string? Country { get; set; }
+        public double? CustomerLatitude { get; set; }
+        public double? CustomerLongitude { get; set; }
+        public decimal Subtotal { get; set; }
+    }
+
+    /// <summary>Request DTO for validating a store coupon at checkout.</summary>
+    public class StoreValidateCouponRequestDto
+    {
+        public string CouponCode { get; set; } = string.Empty;
+        public decimal Subtotal { get; set; }
+        public decimal DeliveryFee { get; set; }
+        public decimal TaxAmount { get; set; }
+        public string FulfillmentType { get; set; } = "ClickAndCollect";
+        public string? CustomerEmail { get; set; }
+    }
+
+    /// <summary>Request DTO for public Storefront checkout.</summary>
+    public class StorePublicCheckoutDto
+    {
+        public string CustomerName { get; set; } = string.Empty;
+        public string CustomerEmail { get; set; } = string.Empty;
+        public string? CustomerPhone { get; set; }
+        public string? CustomerOrderNotes { get; set; }
+        public string FulfillmentType { get; set; } = "ClickAndCollect";
+        public string? ShippingAddressLine1 { get; set; }
+        public string? ShippingAddressLine2 { get; set; }
+        public string? ShippingCity { get; set; }
+        public string? ShippingState { get; set; }
+        public string? ShippingPostalCode { get; set; }
+        public string? ShippingCountry { get; set; }
+        public double? CustomerLatitude { get; set; }
+        public double? CustomerLongitude { get; set; }
+        public string? SessionId { get; set; }
+        public string? CouponCode { get; set; }
+        public string PaymentProvider { get; set; } = "CashAtCounter";
+        public List<PosSaleItemDto> Items { get; set; } = new();
+    }
+
+    /// <summary>Lightweight heartbeat payload sent by storefront pages for real-time live visitor presence.</summary>
+    public class StoreVisitorHeartbeatDto
+    {
+        /// <summary>Client-generated browser session ID.</summary>
+        public string SessionId { get; set; } = string.Empty;
+        /// <summary>Optional authenticated or locally remembered buyer display name.</summary>
+        public string? VisitorName { get; set; }
+        /// <summary>Active route path on the storefront.</summary>
+        public string? CurrentPath { get; set; }
+        /// <summary>Human-friendly page or product title.</summary>
+        public string? PageTitle { get; set; }
+        /// <summary>Total item quantity currently in cart.</summary>
+        public int CartItemCount { get; set; }
+        /// <summary>Total monetary value currently in cart.</summary>
+        public decimal CartValue { get; set; }
+        /// <summary>Browser IANA timezone (e.g. "Europe/London", "Africa/Lagos").</summary>
+        public string? TimeZone { get; set; }
+        /// <summary>Browser locale tag (e.g. "en-GB", "en-NG").</summary>
+        public string? Locale { get; set; }
+        /// <summary>External traffic referrer or UTM source.</summary>
+        public string? Referrer { get; set; }
+        /// <summary>Brief preview of items inside the shopper's cart.</summary>
+        public string? CartSummary { get; set; }
+    }
+
+    /// <summary>Request DTO for updating Store Customer profile information.</summary>
+    public class StoreCustomerProfileUpdateDto
+    {
+        /// <summary>Customer first name.</summary>
+        public string? FirstName { get; set; }
+        /// <summary>Customer last name.</summary>
+        public string? LastName { get; set; }
+        /// <summary>Customer contact phone number.</summary>
+        public string? PhoneNumber { get; set; }
+    }
+
+    /// <summary>Request DTO for Store Customer password change.</summary>
+    public class StoreCustomerChangePasswordDto
+    {
+        /// <summary>Current account password.</summary>
+        public string CurrentPassword { get; set; } = string.Empty;
+        /// <summary>Desired new account password.</summary>
+        public string NewPassword { get; set; } = string.Empty;
+    }
+}

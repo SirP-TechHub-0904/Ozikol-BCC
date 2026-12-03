@@ -7,6 +7,14 @@ import { BodySectionsAiRule } from './body-sections-ai.rules';
 import { FooterAiRule } from './footer-ai.rules';
 import { BlogFeedAiRule } from './blog-feed-ai.rules';
 import { BlogDetailAiRule } from './blog-detail-ai.rules';
+import {
+  StoreNavAiRule,
+  StoreBannerAiRule,
+  StoreCatalogAiRule,
+  StoreProductDetailAiRule,
+  StoreCartAiRule,
+  StoreCheckoutAiRule
+} from './store-ai.rules';
 
 /**
  * Singleton instances of each category AI transformation strategy.
@@ -18,6 +26,12 @@ const bodySectionsRule = new BodySectionsAiRule();
 const footerRule = new FooterAiRule();
 const blogFeedRule = new BlogFeedAiRule();
 const blogDetailRule = new BlogDetailAiRule();
+const storeNavRule = new StoreNavAiRule();
+const storeBannerRule = new StoreBannerAiRule();
+const storeCatalogRule = new StoreCatalogAiRule();
+const storeProductDetailRule = new StoreProductDetailAiRule();
+const storeCartRule = new StoreCartAiRule();
+const storeCheckoutRule = new StoreCheckoutAiRule();
 
 /**
  * Category-to-Strategy lookup map supporting canonical and alias keys.
@@ -62,7 +76,26 @@ const CATEGORY_RULES_MAP: Record<string, ICategoryAiRule> = {
   'article': blogDetailRule,
   'article-detail': blogDetailRule,
   'post_detail': blogDetailRule,
-  'post-detail': blogDetailRule
+  'post-detail': blogDetailRule,
+
+  // Storefront & Commerce Studio Categories
+  'store_nav': storeNavRule,
+  'store-nav': storeNavRule,
+  'store_navigation': storeNavRule,
+  'store_banner': storeBannerRule,
+  'store-banner': storeBannerRule,
+  'store_banners': storeBannerRule,
+  'store_catalog': storeCatalogRule,
+  'store-catalog': storeCatalogRule,
+  'store': storeCatalogRule,
+  'storefront': storeCatalogRule,
+  'store_product_detail': storeProductDetailRule,
+  'store-product-detail': storeProductDetailRule,
+  'product_detail': storeProductDetailRule,
+  'store_cart': storeCartRule,
+  'store-cart': storeCartRule,
+  'store_checkout': storeCheckoutRule,
+  'store-checkout': storeCheckoutRule
 };
 
 /**
@@ -88,6 +121,12 @@ export function getAllCategoryAiRules(): ICategoryAiRule[] {
     bodySectionsRule,
     footerRule,
     blogFeedRule,
-    blogDetailRule
+    blogDetailRule,
+    storeNavRule,
+    storeBannerRule,
+    storeCatalogRule,
+    storeProductDetailRule,
+    storeCartRule,
+    storeCheckoutRule
   ];
 }

@@ -409,8 +409,8 @@ export class ProductMarketingComponent implements OnInit {
   selectedProduct: any = null;
 
   isDispatching = false;
-  currencySymbol = '$';
-  currencyCode = 'USD';
+  currencySymbol = '';
+  currencyCode = '';
   sanitizedPreviewHtml: SafeHtml = '';
 
   headerButtons: PageHeaderButton[] = [
@@ -443,8 +443,8 @@ export class ProductMarketingComponent implements OnInit {
     this.api.get<any>('ProductsApi?pageSize=100').subscribe({
       next: (res) => {
         this.products = res?.data?.items || [];
-        this.currencySymbol = res?.data?.currencySymbol || '$';
-        this.currencyCode = res?.data?.currencyCode || 'USD';
+        this.currencySymbol = res?.data?.currencySymbol || '';
+        this.currencyCode = res?.data?.currencyCode || '';
         if (this.products.length > 0 && !this.selectedProductId) {
           this.selectedProductId = this.products[0].id;
           this.selectedProduct = this.products[0];

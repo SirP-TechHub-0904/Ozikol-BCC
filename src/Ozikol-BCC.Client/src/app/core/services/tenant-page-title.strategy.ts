@@ -86,11 +86,31 @@ export class TenantPageTitleStrategy extends TitleStrategy {
     if (clean.includes('/billing/features') || clean.includes('/billing/plans') || clean.includes('/billing/console')) return 'Features & Capabilities';
     if (clean.includes('/billing/paymentmethod') || clean.includes('/billing/payment-methods')) return 'Payment Methods';
     if (clean.includes('/billing/subscriptions') || clean.includes('/billing/invoices')) return 'Subscriptions & Invoices';
+    if (clean.includes('/store/console/settings')) return 'Store Settings';
+    if (clean.includes('/store/console/statistics')) return 'Statistical Analysis';
+    if (clean.includes('/store/console/product-analytics')) return 'Product Analytics';
+    if (clean.includes('/store/console/customer-analytics')) return 'Customer Statistics';
+    if (clean.includes('/store/console/coupons')) return 'Coupons & Discounts';
+    if (clean.includes('/store/console/categories') || clean.includes('/products/console/categories')) return 'Product Categories';
+    if (clean.includes('/store/console/orders') || clean.includes('/products/console/orders')) return 'Store Orders & POS';
+    if (clean.includes('/store/console/customers')) return 'Store Customers';
+    if (clean.includes('/store/console/transactions') || clean.includes('/products/console/transactions')) return 'Store Transactions';
+    if (clean.includes('/store/console/products') || clean.includes('/products/console')) return 'Products & Inventory';
+    if (clean.includes('/store/console')) return 'Live Overview';
+    if (clean.includes('/store/cart')) return 'Shopping Cart';
+    if (clean.includes('/store/checkout')) return 'Checkout';
+    if (clean.includes('/store/track')) return 'Track Order';
+    if (clean.includes('/store/account')) return 'My Orders & Account';
+    if (clean.includes('/store/product')) return 'Product Details';
+    if (clean === '/store' || clean.startsWith('/store?')) return 'Store';
     if (clean.includes('/settings')) return 'Brand Settings';
     if (clean.includes('/auth/login')) return 'Sign In';
     if (clean.includes('/auth/register')) return 'Member Registration';
     if (clean.includes('/auth/forgot-password')) return 'Forgot Password';
     if (clean.includes('/auth/reset-password')) return 'Reset Password';
+    if (clean.includes('/auth/verify-email')) return 'Verify Email';
+    if (clean.includes('/auth/access-denied')) return 'Access Denied';
+    if (clean.includes('/auth/feature-unavailable') || clean.includes('/auth/feature-not-available')) return 'Not Available';
 
     return 'Workspace';
   }

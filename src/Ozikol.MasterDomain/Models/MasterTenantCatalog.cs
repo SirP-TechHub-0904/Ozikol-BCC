@@ -217,6 +217,30 @@ public class MasterTenantCatalog
     public int MaxStorageQuotaMb { get; set; } = 500;
 
     /// <summary>
+    /// Indicates whether this tenant has connected their own Bring-Your-Own-Storage (BYOS) credentials
+    /// instead of consuming Ozikol Central's platform cloud storage (Cloudflare R2 / Central Cloudinary).
+    /// </summary>
+    public bool UsesCustomStorage { get; set; } = false;
+
+    /// <summary>
+    /// Name of the tenant's active BYOS storage provider when <see cref="UsesCustomStorage"/> is true (e.g. "Cloudinary", "S3", "CloudflareR2").
+    /// </summary>
+    [MaxLength(50)]
+    public string? CustomStorageProvider { get; set; }
+
+    /// <summary>
+    /// Non-secret identifier of the tenant's custom storage destination (e.g. Cloudinary Cloud Name or bucket name) for Central visibility.
+    /// </summary>
+    [MaxLength(150)]
+    public string? CustomStorageLabel { get; set; }
+
+    /// <summary>
+    /// Total cumulative size in bytes of uploaded files tracked for this tenant across CMS, Brand, and Store media.
+    /// Synchronized from tenant <c>CmsMediaFiles</c> on upload, delete, and Central inspection.
+    /// </summary>
+    public long StorageUsedBytes { get; set; } = 0;
+
+    /// <summary>
     /// Singular display label for internal organization users (e.g. "Staff", "Member", "Employee", "Student").
     /// Governed centrally per tenant in Ozikol Central. Defaults to "User".
     /// </summary>

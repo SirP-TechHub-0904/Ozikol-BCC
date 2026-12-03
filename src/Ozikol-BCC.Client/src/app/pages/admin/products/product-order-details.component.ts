@@ -19,7 +19,7 @@ interface AdminNote {
   template: `
     <div class="order-details-page">
       <app-page-header
-        eyebrow="COMMERCE STUDIO"
+        eyebrow="STORE"
         icon="receipt_long"
         [title]="order ? 'Order Details: #' + order.orderNumber : 'Loading Order Details...'"
         subtitle="Manage buyer credentials, product fulfillment, internal review notes, and refund processes."
@@ -370,8 +370,8 @@ export class ProductOrderDetailsComponent implements OnInit {
   order: any = null;
   isLoading = true;
   isSaving = false;
-  currencySymbol = '$';
-  currencyCode = 'USD';
+  currencySymbol = '';
+  currencyCode = '';
   headerButtons: PageHeaderButton[] = [];
 
   adminNotesList: AdminNote[] = [];
@@ -410,8 +410,8 @@ export class ProductOrderDetailsComponent implements OnInit {
         this.isLoading = false;
         if (res?.isSuccess) {
           this.order = res.data.order;
-          this.currencySymbol = res.data.currencySymbol || '$';
-          this.currencyCode = res.data.currencyCode || 'USD';
+          this.currencySymbol = res.data.currencySymbol || '';
+          this.currencyCode = res.data.currencyCode || '';
           this.parseAdminNotes();
         } else {
           this.toast.error(res?.message || 'Failed to fetch order details.');

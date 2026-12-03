@@ -108,6 +108,25 @@ public static class CentralBlueprintLoader
     }
 
     /// <summary>
+    /// Retrieves all 6 Storefront template blueprints (Store Navigation, Store Banners, Storefront &amp; Catalog,
+    /// Product Details, Shopping Cart &amp; Drawer, and Store Checkout &amp; Tracker).
+    /// Provisioned strictly for tenants with the Store feature activated.
+    /// </summary>
+    /// <returns>A read-only collection of <see cref="TemplateBlueprint"/> for the Storefront module.</returns>
+    public static IReadOnlyList<TemplateBlueprint> GetStoreBlueprints()
+    {
+        return new List<TemplateBlueprint>
+        {
+            GetBlueprint("store_nav"),
+            GetBlueprint("store_banner"),
+            GetBlueprint("store_catalog"),
+            GetBlueprint("store_product_detail"),
+            GetBlueprint("store_cart"),
+            GetBlueprint("store_checkout")
+        };
+    }
+
+    /// <summary>
     /// Evicts all cached blueprint and resource entries to force fresh re-reading from disk or embedded manifests.
     /// </summary>
     public static void InvalidateCache()
@@ -279,6 +298,54 @@ public static class CentralBlueprintLoader
                 blueprint.Description = "Two-column editorial article layout with rich typography, author biography card, topic tags, and sidebar widgets.";
                 blueprint.Icon = "article";
                 blueprint.Badge = "Article";
+                break;
+
+            case "store_nav":
+                blueprint.Name = "Modern Commerce Navigation";
+                blueprint.VariantCode = "STORE_NAV_DEFAULT";
+                blueprint.Description = "Sticky storefront header with brand logo, page links (first/middle/last), category strip, category-with-products mega dropdown, search, cart badge, Track Order, and My Orders.";
+                blueprint.Icon = "storefront";
+                blueprint.Badge = "Store Nav";
+                break;
+
+            case "store_banner":
+                blueprint.Name = "Promotional Store Banner (Full, Short & Vertical)";
+                blueprint.VariantCode = "STORE_BANNER_DEFAULT";
+                blueprint.Description = "High-converting promotional banner supporting Full-Width hero placements, Short in-between catalog strips, and Vertical sidebar cards with one-tap coupon code copy.";
+                blueprint.Icon = "campaign";
+                blueprint.Badge = "Store Banner";
+                break;
+
+            case "store_catalog":
+                blueprint.Name = "Modern Grid Storefront & Catalog";
+                blueprint.VariantCode = "STORE_CATALOG_DEFAULT";
+                blueprint.Description = "Complete storefront catalog with full-width promo banner slot, category filter pills, live search, responsive product cards with dual-state Add to Cart / Checkout + Buy Now buttons, and inline/vertical banner slots.";
+                blueprint.Icon = "shopping_bag";
+                blueprint.Badge = "Store Catalog";
+                break;
+
+            case "store_product_detail":
+                blueprint.Name = "Product Detail & Related Items";
+                blueprint.VariantCode = "STORE_PRODUCT_DETAIL_DEFAULT";
+                blueprint.Description = "Split product detail page with gallery slot, pricing, stock status, dual-state Add to Cart + Buy Now buttons, add-ons slot, full description, and Related Products grid.";
+                blueprint.Icon = "inventory_2";
+                blueprint.Badge = "Product Detail";
+                break;
+
+            case "store_cart":
+                blueprint.Name = "Shopping Cart Container & Summary";
+                blueprint.VariantCode = "STORE_CART_DEFAULT";
+                blueprint.Description = "Clean branded shopping cart container hosting the live StoreCartWidgetSlot with item count, subtotal, Continue Shopping link, and Checkout CTA.";
+                blueprint.Icon = "shopping_cart";
+                blueprint.Badge = "Store Cart";
+                break;
+
+            case "store_checkout":
+                blueprint.Name = "Secure Checkout & Order Tracker Shell";
+                blueprint.VariantCode = "STORE_CHECKOUT_DEFAULT";
+                blueprint.Description = "Branded checkout and order tracking layout wrapping the live StoreCheckoutSlot (delivery/pickup address, coupons, payment gateway) and StoreOrderTrackerSlot.";
+                blueprint.Icon = "point_of_sale";
+                blueprint.Badge = "Checkout";
                 break;
 
             case "body":

@@ -7,6 +7,14 @@ import { hydrateFooter } from './hydrators/footer-hydrator';
 import { hydrateBlogFeed } from './hydrators/blog-feed-hydrator';
 import { hydrateBlogDetail } from './hydrators/blog-detail-hydrator';
 import { hydrateBreadcrumb } from './hydrators/breadcrumb-hydrator';
+import {
+  hydrateStoreNav,
+  hydrateStoreBanner,
+  hydrateStoreCatalog,
+  hydrateStoreProductDetail,
+  hydrateStoreCart,
+  hydrateStoreCheckout
+} from './hydrators/store-hydrator';
 
 export type { HydrationContext } from './hydrators/hydration-core.utils';
 
@@ -81,6 +89,34 @@ export class ContentHydrationService {
       case 'article_detail':
       case 'post_detail':
         return hydrateBlogDetail(rawTemplate, ctx);
+
+      case 'store_nav':
+      case 'store-nav':
+      case 'store_navigation':
+        return hydrateStoreNav(rawTemplate, ctx);
+
+      case 'store_banner':
+      case 'store-banner':
+      case 'store_banners':
+        return hydrateStoreBanner(rawTemplate, ctx);
+
+      case 'store_catalog':
+      case 'store-catalog':
+      case 'storefront':
+        return hydrateStoreCatalog(rawTemplate, ctx);
+
+      case 'store_product_detail':
+      case 'store-product-detail':
+      case 'product_detail':
+        return hydrateStoreProductDetail(rawTemplate, ctx);
+
+      case 'store_cart':
+      case 'store-cart':
+        return hydrateStoreCart(rawTemplate, ctx);
+
+      case 'store_checkout':
+      case 'store-checkout':
+        return hydrateStoreCheckout(rawTemplate, ctx);
 
       default:
         // Smart Auto-Detection if category not explicitly provided

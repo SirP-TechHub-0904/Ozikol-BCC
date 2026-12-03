@@ -87,6 +87,41 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
         public string TenantSenderEmail { get; set; } = string.Empty;
 
         /// <summary>
+        /// Indicates whether this tenant has active Bring-Your-Own-Storage (BYOS) credentials configured.
+        /// </summary>
+        public bool TenantUsesCustomStorage { get; set; }
+
+        /// <summary>
+        /// Name of the tenant's BYOS cloud provider when <see cref="TenantUsesCustomStorage"/> is true (e.g. "Cloudinary", "S3").
+        /// </summary>
+        public string? TenantCustomStorageProvider { get; set; }
+
+        /// <summary>
+        /// Non-secret destination label (e.g. Cloudinary cloud name or S3 bucket name) for BYOS visibility.
+        /// </summary>
+        public string? TenantCustomStorageLabel { get; set; }
+
+        /// <summary>
+        /// Active Central platform default storage provider name (e.g. "Cloudflare R2" or "Central Cloud").
+        /// </summary>
+        public string PlatformDefaultStorageName { get; set; } = "Cloudflare R2";
+
+        /// <summary>
+        /// Total cumulative uploaded file bytes recorded for this tenant.
+        /// </summary>
+        public long TenantStorageUsedBytes { get; set; }
+
+        /// <summary>
+        /// Total number of tracked media files in this tenant's repository.
+        /// </summary>
+        public int TenantMediaFileCount { get; set; }
+
+        /// <summary>
+        /// Computed total MB used by this tenant's uploaded files.
+        /// </summary>
+        public double TenantStorageUsedMb => Math.Round(TenantStorageUsedBytes / (1024.0 * 1024.0), 2);
+
+        /// <summary>
         /// Tenant identifier from query string.
         /// </summary>
         [BindProperty(SupportsGet = true)]
@@ -145,8 +180,26 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
 
             Tenant = tenant;
             TenantSenderEmail = $"noreply@{tenant.TenantKey.Trim().ToLowerInvariant()}.ozikol.cloud";
+            TenantUsesCustomStorage = tenant.UsesCustomStorage;
+            TenantCustomStorageProvider = tenant.CustomStorageProvider;
+            TenantCustomStorageLabel = tenant.CustomStorageLabel;
+            TenantStorageUsedBytes = tenant.StorageUsedBytes;
 
-            // Check tenant's Mailcow email configuration status in its dedicated database
+            try
+            {
+                var platformCfg = await _dbContext.MasterPlatformSettings.AsNoTracking().FirstOrDefaultAsync();
+                bool hasR2 = platformCfg != null
+                    && !string.IsNullOrWhiteSpace(platformCfg.CloudflareR2AccountId)
+                    && !string.IsNullOrWhiteSpace(platformCfg.CloudflareR2AccessKeyId)
+                    && !string.IsNullOrWhiteSpace(platformCfg.CloudflareR2SecretAccessKey);
+                PlatformDefaultStorageName = hasR2 ? "Cloudflare R2" : "Central Cloud";
+            }
+            catch
+            {
+                PlatformDefaultStorageName = "Cloudflare R2";
+            }
+
+            // Check tenant's Mailcow email and live Cloud Media Storage (BYOS) status in its dedicated database
             try
             {
                 var connStr = Ozikol.MasterDomain.Security.OzikolDataCipher.DecryptIfNeeded(tenant.ConnectionString) ?? tenant.ConnectionString;
@@ -158,11 +211,49 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
                     using (var tenantDb = new Ozikol_BCC.Persistence.EF.SQL.DashboardDbContext(optBuilder.Options, _tenantProvider, null))
                     {
                         var cfg = await tenantDb.MisConfigurationSettings.AsNoTracking().FirstOrDefaultAsync();
-                        if (cfg != null && !string.IsNullOrWhiteSpace(cfg.SenderEmail))
+                        if (cfg != null)
                         {
-                            TenantSenderEmail = cfg.SenderEmail.Trim();
-                            TenantEmailConfigured = !string.IsNullOrWhiteSpace(cfg.SmtpPassword) ||
-                                                    string.Equals(cfg.EmailProvider, "Mailcow", StringComparison.OrdinalIgnoreCase);
+                            if (!string.IsNullOrWhiteSpace(cfg.SenderEmail))
+                            {
+                                TenantSenderEmail = cfg.SenderEmail.Trim();
+                                TenantEmailConfigured = !string.IsNullOrWhiteSpace(cfg.SmtpPassword) ||
+                                                        string.Equals(cfg.EmailProvider, "Mailcow", StringComparison.OrdinalIgnoreCase);
+                            }
+
+                            bool liveUsesCustom = cfg.UseCustomStorage &&
+                                (!string.IsNullOrWhiteSpace(cfg.CustomCloudinaryCloudName) || !string.IsNullOrWhiteSpace(cfg.CustomS3BucketName));
+                            string? liveProvider = liveUsesCustom
+                                ? (!string.IsNullOrWhiteSpace(cfg.CustomCloudinaryCloudName) ? "Cloudinary" : "S3")
+                                : null;
+                            string? liveLabel = liveUsesCustom
+                                ? (!string.IsNullOrWhiteSpace(cfg.CustomCloudinaryCloudName) ? cfg.CustomCloudinaryCloudName.Trim() : cfg.CustomS3BucketName?.Trim())
+                                : null;
+
+                            TenantUsesCustomStorage = liveUsesCustom;
+                            TenantCustomStorageProvider = liveProvider;
+                            TenantCustomStorageLabel = liveLabel;
+
+                            long liveUsedBytes = await tenantDb.CmsMediaFiles.SumAsync(f => (long?)f.FileSizeBytes) ?? 0;
+                            int liveFileCount = await tenantDb.CmsMediaFiles.CountAsync();
+                            TenantStorageUsedBytes = liveUsedBytes;
+                            TenantMediaFileCount = liveFileCount;
+
+                            // Auto-backfill MasterTenantCatalog if live tenant DB state differs from cached Master status
+                            if (tenant.UsesCustomStorage != liveUsesCustom ||
+                                !string.Equals(tenant.CustomStorageProvider, liveProvider, StringComparison.Ordinal) ||
+                                !string.Equals(tenant.CustomStorageLabel, liveLabel, StringComparison.Ordinal) ||
+                                tenant.StorageUsedBytes != liveUsedBytes)
+                            {
+                                try
+                                {
+                                    tenant.UsesCustomStorage = liveUsesCustom;
+                                    tenant.CustomStorageProvider = liveProvider;
+                                    tenant.CustomStorageLabel = liveLabel;
+                                    tenant.StorageUsedBytes = liveUsedBytes;
+                                    await _dbContext.SaveChangesAsync();
+                                }
+                                catch { }
+                            }
                         }
                     }
                 }

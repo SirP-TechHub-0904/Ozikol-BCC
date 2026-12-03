@@ -66,6 +66,8 @@ namespace Ozikol_BCC.Api // CI trigger comment – no functional change
 
             builder.Services.AddSingleton<Ozikol_BCC.Infrastructure.Services.Recaptcha.IRecaptchaCredentialProvider, Ozikol_BCC.Api.Services.MasterPlatformRecaptchaCredentialProvider>();
             builder.Services.AddSingleton<Ozikol_BCC.Infrastructure.Services.Email.IMailInfrastructureCredentialProvider, Ozikol_BCC.Api.Services.MasterPlatformEmailInfrastructureCredentialProvider>();
+            builder.Services.AddSingleton<Ozikol_BCC.Api.Services.FreeDistanceDeliveryService>();
+            builder.Services.AddSingleton<Ozikol_BCC.Api.Services.StoreLivePresenceService>();
 
             builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<Ozikol_BCC.Application.Configuration.CloudinarySettings>, Ozikol_BCC.Api.Services.MasterPlatformCloudinaryPostConfigure>();
             builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<Ozikol_BCC.Application.Configuration.CloudflareR2Settings>, Ozikol_BCC.Api.Services.MasterPlatformCloudflareR2PostConfigure>();

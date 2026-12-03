@@ -2224,6 +2224,39 @@ class _DashboardShellScreenState extends ConsumerState<DashboardShellScreen>
           ],
         ),
 
+      // 6b. MODULAR FEATURES & EXTENSIONS: STORE (bcp-store-ecommerce)
+      if (activeWs != null && activeWs.isFeatureActive('bcp-store-ecommerce'))
+        AppDrawerSection(
+          title: 'STORE',
+          infoTooltip: 'Storefront Catalog, Counter POS, Orders & Delivery',
+          items: [
+            AppDrawerItem(
+              icon: Icons.storefront_outlined,
+              title: 'Store',
+              isSelected: false,
+              trailing: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF0050E5),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Text(
+                  'LIVE',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              onTap: () {
+                _closeMobileDrawer();
+              },
+            ),
+          ],
+        ),
+
       // 7. BILLING & SUBSCRIPTIONS
       AppDrawerSection(
         title: 'BILLING & SUBSCRIPTIONS',

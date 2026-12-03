@@ -13,7 +13,7 @@ import { ToastService } from '../../../core/services/toast.service';
     <div class="delete-page-container">
       <!-- Breadcrumbs -->
       <nav class="breadcrumb-nav">
-        <a routerLink="/products/console" class="crumb-link">Commerce Studio</a>
+        <a routerLink="/products/console" class="crumb-link">Store</a>
         <span class="crumb-sep">/</span>
         <a routerLink="/products/console" class="crumb-link">Products</a>
         <span class="crumb-sep">/</span>
@@ -228,7 +228,7 @@ export class ProductDeleteComponent implements OnInit {
   isLoading = true;
   isSubmitting = false;
   errorMsg = '';
-  currencySymbol = '$';
+  currencySymbol = '';
 
   constructor(
     private route: ActivatedRoute,
@@ -250,7 +250,7 @@ export class ProductDeleteComponent implements OnInit {
         this.product = res?.data?.product;
         this.orderCount = res?.data?.orderCount || 0;
         this.canDelete = res?.data?.canDelete === true;
-        this.currencySymbol = res?.data?.currencySymbol || '$';
+        this.currencySymbol = res?.data?.currencySymbol || '';
       },
       error: (err) => {
         this.isLoading = false;

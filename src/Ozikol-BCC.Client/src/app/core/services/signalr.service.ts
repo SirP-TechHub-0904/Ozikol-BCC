@@ -82,6 +82,12 @@ export class SignalRService {
   private billingUpdatedSubject = new Subject<any>();
   public billingUpdated$ = this.billingUpdatedSubject.asObservable();
 
+  private storeNewOrderSubject = new Subject<any>();
+  public storeNewOrder$ = this.storeNewOrderSubject.asObservable();
+
+  private storePresenceSubject = new Subject<any>();
+  public storePresence$ = this.storePresenceSubject.asObservable();
+
   private connectionStatusSubject = new Subject<boolean>();
   public connectionStatus$ = this.connectionStatusSubject.asObservable();
 
@@ -166,6 +172,14 @@ export class SignalRService {
 
     this.notificationHubConnection.on('BillingUpdated', (data: any) => {
       this.billingUpdatedSubject.next(data);
+    });
+
+    this.notificationHubConnection.on('StoreNewOrderReceived', (orderData: any) => {
+      this.storeNewOrderSubject.next(orderData);
+    });
+
+    this.notificationHubConnection.on('StorePresenceUpdated', (presenceData: any) => {
+      this.storePresenceSubject.next(presenceData);
     });
 
     this.notificationHubConnection

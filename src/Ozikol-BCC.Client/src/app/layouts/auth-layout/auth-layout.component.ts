@@ -1055,15 +1055,37 @@ export class AuthLayoutComponent implements OnInit, OnDestroy {
    */
   private updateDocumentTitle(): void {
     const url = this.router.url.toLowerCase();
+
+    // Never overwrite the browser tab title when AuthLayout is embedded as a live preview inside Admin Console
+    if (url.includes('/console/') || url.includes('/admin/')) {
+      return;
+    }
+
     let actionTitle = 'Sign In';
 
-    if (url.includes('reset-password')) {
+    if (url.includes('feature-unavailable') || url.includes('feature-not-available')) {
+      actionTitle = 'Not Available';
+    } else if (url.includes('access-denied')) {
+      actionTitle = 'Access Denied';
+    } else if (url.includes('verify-email')) {
+      actionTitle = 'Verify Email';
+    } else if (url.includes('reset-password')) {
       actionTitle = 'Reset Password';
     } else if (url.includes('forgot-password')) {
       actionTitle = 'Forgot Password';
-    } else if (url.includes('access-denied')) {
-      actionTitle = 'Access Denied';
-    } else if (url.includes('register')) {
+    } else if (url.includes('workforce/onboarding') || url.includes('/invite')) {
+      actionTitle = 'Onboarding';
+    } else if (url.includes('workforce/enroll')) {
+      actionTitle = 'Enrollment';
+    } else if (
+      url.includes('register') ||
+      url.includes('signup') ||
+      url.includes('/join') ||
+      url.includes('/apply') ||
+      url.includes('/enroll') ||
+      url.includes('/get-started') ||
+      url.includes('/onboarding')
+    ) {
       actionTitle = 'Member Registration';
     } else {
       actionTitle = this.loginTitle?.trim() || 'Sign In';
