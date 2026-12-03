@@ -1481,6 +1481,65 @@ namespace Ozikol_BCC.Domain.Enum
             Subscription = 3
         }
 
+        /// <summary>
+        /// Bitmask flags specifying which product types a tenant Store is configured to sell.
+        /// </summary>
+        [Flags]
+        public enum StoreSupportedProductTypes
+        {
+            /// <summary>Physical goods with stock tracking, pickup, or delivery.</summary>
+            [Description("Physical Products Only")]
+            Physical = 1,
+
+            /// <summary>Downloadable digital files or license keys.</summary>
+            [Description("Digital Items Only")]
+            Digital = 2,
+
+            /// <summary>Bookable services, appointments, or deliverables.</summary>
+            [Description("Services & Bookings Only")]
+            Service = 4,
+
+            /// <summary>Recurring billing subscription plans.</summary>
+            [Description("Subscriptions Only")]
+            Subscription = 8,
+
+            /// <summary>Food, drinks, prepared meals, cafés, bakeries, and restaurants (simplifies inventory, highlights options/add-ons).</summary>
+            [Description("Food & Beverage / Café & Restaurant")]
+            FoodAndBeverage = 16,
+
+            /// <summary>Food &amp; Beverage combined with retail physical products.</summary>
+            [Description("Food & Beverage + Retail Products")]
+            FoodAndPhysical = FoodAndBeverage | Physical,
+
+            /// <summary>Physical products and digital items.</summary>
+            [Description("Physical Products & Digital Items")]
+            PhysicalAndDigital = Physical | Digital,
+
+            /// <summary>Physical products and services.</summary>
+            [Description("Physical Products & Services")]
+            PhysicalAndService = Physical | Service,
+
+            /// <summary>Physical products and subscriptions.</summary>
+            [Description("Physical Products & Subscriptions")]
+            PhysicalAndSubscription = Physical | Subscription,
+
+            /// <summary>Digital items and services.</summary>
+            [Description("Digital Items & Services")]
+            DigitalAndService = Digital | Service,
+
+            /// <summary>Digital items and subscriptions.</summary>
+            [Description("Digital Items & Subscriptions")]
+            DigitalAndSubscription = Digital | Subscription,
+
+            /// <summary>Services and subscriptions.</summary>
+            [Description("Services & Subscriptions")]
+            ServiceAndSubscription = Service | Subscription,
+
+            /// <summary>All supported product types enabled.</summary>
+            [Description("All Product Types")]
+            All = Physical | Digital | Service | Subscription
+        }
+
         public enum ProductPublishStatus
         {
             [Description("Draft")]

@@ -1839,10 +1839,11 @@ namespace Ozikol.MasterPersistence.EF.MasterSQL.Seeding
                 new MasterFeatureCatalog
                 {
                     FeatureCode = "bcp-store-ecommerce",
-                    Name = "Store & E-Commerce Catalog",
+                    Name = "Store",
+                    MenuTitle = "Store",
                     Category = "Finance & Commercial Revenue",
-                    Description = "Online storefront for merchandise, digital resources, publications, and uniform orders with inventory tracking.",
-                    Icon = "shopping_bag",
+                    Description = "Online storefront, counter POS, plug-and-play payment gateways, click & collect, and local courier delivery with inventory tracking.",
+                    Icon = "storefront",
                     RoutePrefix = "/store",
                     IsCompulsory = false,
                     BillingType = FeatureBillingType.FlatSubscription,

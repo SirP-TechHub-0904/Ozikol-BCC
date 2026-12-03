@@ -2,12 +2,18 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Ozikol.MasterDomain.Security;
+using Ozikol.MasterPersistence.EF.MasterSQL;
 using Ozikol_BCC.Api.Authorization;
 using Ozikol_BCC.Api.Models;
+using Ozikol_BCC.Api.Services;
 using Ozikol_BCC.Application.Interfaces.Services;
+using Ozikol_BCC.Application.Services.Cloudflare;
 using Ozikol_BCC.Application.Services.Cloudinary;
 using Ozikol_BCC.Domain.Constants;
 using Ozikol_BCC.Domain.Models;
+using Ozikol_BCC.Infrastructure.TenantSupport;
 using Ozikol_BCC.Persistence.EF.SQL;
 using System.Security.Claims;
 using System.Text.Json;
@@ -19,12 +25,16 @@ namespace Ozikol_BCC.Api.Controllers
     [ApiController]
     [Route("api/[controller]")]
     [RequireFeature("bcp-store-ecommerce")]
-    [Tags("Commerce Studio - Products, Categories, Orders & Marketing")]
+    [Tags("Store - Products, Categories & Orders")]
     public class ProductsApiController : ControllerBase
     {
         private readonly DashboardDbContext _context;
         private readonly ICloudinaryService _cloudinaryService;
         private readonly ICentralNotificationDispatcher? _notificationDispatcher;
+        private readonly ICloudflareR2StorageService? _r2Storage;
+        private readonly ITenantProvider? _tenantProvider;
+        private readonly ILogger<ProductsApiController>? _logger;
+        private readonly MasterCatalogDbContext? _masterDb;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="ProductsApiController"/> class.
@@ -32,19 +42,61 @@ namespace Ozikol_BCC.Api.Controllers
         public ProductsApiController(
             DashboardDbContext context,
             ICloudinaryService cloudinaryService,
-            ICentralNotificationDispatcher? notificationDispatcher = null)
+            ICentralNotificationDispatcher? notificationDispatcher = null,
+            ICloudflareR2StorageService? r2Storage = null,
+            ITenantProvider? tenantProvider = null,
+            ILogger<ProductsApiController>? logger = null,
+            MasterCatalogDbContext? masterDb = null)
         {
             _context = context;
             _cloudinaryService = cloudinaryService;
             _notificationDispatcher = notificationDispatcher;
+            _r2Storage = r2Storage;
+            _tenantProvider = tenantProvider;
+            _logger = logger;
+            _masterDb = masterDb;
         }
 
         private async Task<(string Code, string Symbol)> GetActiveCurrencyAsync()
         {
             var setting = await _context.MisConfigurationSettings.AsNoTracking().FirstOrDefaultAsync();
-            string code = string.IsNullOrWhiteSpace(setting?.CurrencyCode) ? "USD" : setting.CurrencyCode.Trim().ToUpperInvariant();
-            string symbol = string.IsNullOrWhiteSpace(setting?.CurrencySymbol) ? "$" : setting.CurrencySymbol.Trim();
+            string code = string.IsNullOrWhiteSpace(setting?.CurrencyCode) ? string.Empty : setting.CurrencyCode.Trim().ToUpperInvariant();
+            string symbol = string.IsNullOrWhiteSpace(setting?.CurrencySymbol) ? string.Empty : setting.CurrencySymbol.Trim();
             return (code, symbol);
+        }
+
+        private async Task<(List<int> EnabledTypes, bool EnableProductWeight, bool EnableProductSkuAndBarcode, bool IsFoodAndBeverage, bool EnableDelivery, bool EnablePickup, bool EnableCounterSales)> GetStoreProductCapabilitiesAsync()
+        {
+            try
+            {
+                var delCfg = await _context.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync();
+                var payCfg = await _context.BcpTenantPaymentSettings.AsNoTracking().FirstOrDefaultAsync();
+                if (delCfg != null)
+                {
+                    var types = (int)delCfg.SupportedProductTypes > 0
+                        ? StoreSettingsApiController.ResolveEnabledProductTypes(delCfg.SupportedProductTypes)
+                        : new List<int> { (int)ProductType.Physical };
+                    return (
+                        types,
+                        delCfg.EnableProductWeight,
+                        delCfg.EnableProductSkuAndBarcode,
+                        StoreSettingsApiController.IsFoodAndBeverageMode(delCfg.SupportedProductTypes),
+                        delCfg.EnableInHouseDelivery || delCfg.EnableThirdPartyDelivery,
+                        delCfg.EnableClickAndCollect,
+                        payCfg?.EnablePayAtCounter ?? true);
+                }
+            }
+            catch
+            {
+                // Defensive fallback if store settings migration is pending
+            }
+            return (new List<int> { (int)ProductType.Physical }, false, false, false, true, true, true);
+        }
+
+        private async Task<List<int>> GetEnabledProductTypesAsync()
+        {
+            var (types, _, _, _, _, _, _) = await GetStoreProductCapabilitiesAsync();
+            return types;
         }
 
         private string GenerateSlug(string title)
@@ -56,34 +108,201 @@ namespace Ozikol_BCC.Api.Controllers
         }
 
         // ==========================================
-        // 0. MEDIA UPLOAD (Cloudinary)
+        // 0. MEDIA UPLOAD (Security-Scanned: Tenant BYOS Override -> Cloudflare R2 -> Central Cloudinary)
         // ==========================================
 
+        /// <summary>
+        /// Analyzes an uploaded product image or video for malicious signatures, spoofed headers,
+        /// and embedded scripts, then uploads safely using Tenant Custom Storage (when configured)
+        /// or Cloudflare R2 (primary platform storage).
+        /// </summary>
         [HttpPost("upload-media")]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(55_000_000)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 55_000_000)]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
         public async Task<IActionResult> UploadMedia([FromForm] ProductMediaUploadRequest request)
         {
             var file = request.File;
-            var folder = string.IsNullOrWhiteSpace(request.Folder) ? "bcp-products" : request.Folder;
             if (file == null || file.Length == 0)
                 return BadRequest(ApiResponse<object>.FailureResponse("No file was uploaded."));
 
+            // 1. Deep Security Analysis (Extension allowlist, double-ext, magic bytes, executable/XSS/polyglot scan)
+            var analysis = await MediaUploadSecurityAnalyzer.AnalyzeAsync(file);
+            if (!analysis.IsSafe)
+            {
+                _logger?.LogWarning(
+                    "[StoreUploadSecurity] Blocked unsafe upload '{FileName}' ({ContentType}, {Size} bytes): {Reason}",
+                    file.FileName, file.ContentType, file.Length, analysis.RejectionReason);
+                return BadRequest(ApiResponse<object>.FailureResponse(
+                    analysis.RejectionReason ?? "Uploaded file failed security verification.",
+                    errorCode: "ERR-UNSAFE-FILE"));
+            }
+
+            // Sanitize folder segment strictly to prevent path traversal across buckets/tenants
+            var safeFolder = Regex.Replace(request.Folder ?? "store-products", @"[^a-zA-Z0-9\-_]", "").Trim();
+            if (string.IsNullOrWhiteSpace(safeFolder)) safeFolder = "store-products";
+
+            var tenantKey = (_tenantProvider?.CurrentTenant ?? HttpContext.Request.Headers["X-Tenant-Key"].ToString() ?? "default")
+                .Trim().ToLowerInvariant();
+            var safeTenantKey = Regex.Replace(tenantKey, @"[^a-z0-9\-_]", "");
+            if (string.IsNullOrWhiteSpace(safeTenantKey)) safeTenantKey = "default";
+
+            bool isVideo = analysis.MediaType == "video";
+
             try
             {
-                var (secureUrl, publicId) = await _cloudinaryService.UploadImageWithPublicIdAsync(file, folder);
-                return Ok(ApiResponse<object>.SuccessResponse(new
+                // 2. Priority 1: Tenant BYOS Override (Custom Cloudinary credentials in MisConfigurationSettings)
+                var config = await _context.MisConfigurationSettings.AsNoTracking().FirstOrDefaultAsync();
+                if (config?.UseCustomStorage == true &&
+                    !string.IsNullOrWhiteSpace(config.CustomCloudinaryCloudName) &&
+                    !string.IsNullOrWhiteSpace(config.CustomCloudinaryApiKey) &&
+                    !string.IsNullOrWhiteSpace(config.CustomCloudinaryApiSecret))
                 {
-                    url = secureUrl,
-                    key = publicId,
-                    fileName = file.FileName,
-                    fileSize = file.Length,
-                    contentType = file.ContentType
-                }, "Product media uploaded successfully."));
+                    var customCloud = config.CustomCloudinaryCloudName.Trim();
+                    var customKey = OzikolDataCipher.DecryptIfNeeded(config.CustomCloudinaryApiKey)?.Trim();
+                    var customSecret = OzikolDataCipher.DecryptIfNeeded(config.CustomCloudinaryApiSecret)?.Trim();
+
+                    var (secureUrl, publicId) = isVideo
+                        ? await _cloudinaryService.UploadVideoWithPublicIdAsync(file, safeFolder, customCloud, customKey, customSecret)
+                        : await _cloudinaryService.UploadImageWithPublicIdAsync(file, safeFolder, customCloud, customKey, customSecret);
+
+                    await RecordStoreMediaUsageAsync(file, secureUrl, publicId, analysis.VerifiedContentType, "TenantCloudinary", safeTenantKey);
+
+                    return Ok(ApiResponse<object>.SuccessResponse(new
+                    {
+                        url = secureUrl,
+                        key = publicId,
+                        fileName = file.FileName,
+                        fileSize = file.Length,
+                        contentType = analysis.VerifiedContentType,
+                        mediaType = analysis.MediaType,
+                        storageProvider = "tenant_custom_cloudinary"
+                    }, "Product media uploaded to tenant custom cloud storage."));
+                }
+
+                // Enforce platform storage quota when using Ozikol Central's shared storage
+                try
+                {
+                    long currentUsedBytes = await _context.CmsMediaFiles.SumAsync(f => (long?)f.FileSizeBytes) ?? 0;
+                    int quotaMb = 500;
+                    if (_masterDb != null && !string.IsNullOrWhiteSpace(safeTenantKey))
+                    {
+                        var mt = await _masterDb.MasterTenantCatalogs.AsNoTracking()
+                            .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == safeTenantKey);
+                        if (mt != null && mt.MaxStorageQuotaMb > 0) quotaMb = mt.MaxStorageQuotaMb;
+                    }
+                    if (currentUsedBytes + file.Length > quotaMb * 1024L * 1024L)
+                    {
+                        return BadRequest(ApiResponse<object>.FailureResponse(
+                            $"Platform storage quota ({quotaMb} MB) reached. Connect your own cloud storage in System Settings or free up space.",
+                            errorCode: "ERR-STORAGE-QUOTA"));
+                    }
+                }
+                catch { }
+
+                var safeFileName = Path.GetFileName((file.FileName ?? "upload").Replace('\\', '/'));
+                string? r2FailureReason = null;
+
+                // 3. Priority 2: Central Cloudflare R2 Storage (Primary Platform CDN, $0 egress, supports image & video)
+                if (_r2Storage != null && _r2Storage.IsConfigured())
+                {
+                    var r2Folder = $"tenants/{safeTenantKey}/{safeFolder}";
+                    await using var stream = file.OpenReadStream();
+                    var r2Result = await _r2Storage.UploadAssetAsync(stream, safeFileName, analysis.VerifiedContentType, r2Folder);
+                    if (r2Result.Success && !string.IsNullOrWhiteSpace(r2Result.Url))
+                    {
+                        await RecordStoreMediaUsageAsync(file, r2Result.Url, r2Result.Key ?? string.Empty, analysis.VerifiedContentType, "CloudflareR2", safeTenantKey);
+
+                        return Ok(ApiResponse<object>.SuccessResponse(new
+                        {
+                            url = r2Result.Url,
+                            key = r2Result.Key,
+                            fileName = safeFileName,
+                            fileSize = file.Length,
+                            contentType = analysis.VerifiedContentType,
+                            mediaType = analysis.MediaType,
+                            storageProvider = "cloudflare_r2"
+                        }, "Product media uploaded to Cloudflare R2 storage."));
+                    }
+
+                    r2FailureReason = r2Result.Message;
+                    _logger?.LogWarning("[StoreUpload] Cloudflare R2 upload failed for '{FileName}': {Msg}", safeFileName, r2Result.Message);
+                }
+
+                // 4. Priority 3: Central Platform Cloudinary Fallback (only when R2 is unavailable/unconfigured)
+                try
+                {
+                    var (fallbackUrl, fallbackId) = isVideo
+                        ? await _cloudinaryService.UploadVideoWithPublicIdAsync(file, $"{safeTenantKey}/{safeFolder}")
+                        : await _cloudinaryService.UploadImageWithPublicIdAsync(file, $"{safeTenantKey}/{safeFolder}");
+
+                    await RecordStoreMediaUsageAsync(file, fallbackUrl, fallbackId, analysis.VerifiedContentType, "Cloudinary", safeTenantKey);
+
+                    return Ok(ApiResponse<object>.SuccessResponse(new
+                    {
+                        url = fallbackUrl,
+                        key = fallbackId,
+                        fileName = safeFileName,
+                        fileSize = file.Length,
+                        contentType = analysis.VerifiedContentType,
+                        mediaType = analysis.MediaType,
+                        storageProvider = "platform_cloudinary"
+                    }, "Product media uploaded successfully."));
+                }
+                catch (Exception fallbackEx) when (!string.IsNullOrWhiteSpace(r2FailureReason))
+                {
+                    throw new InvalidOperationException($"R2 error: {r2FailureReason} | Cloudinary fallback error: {fallbackEx.Message}", fallbackEx);
+                }
             }
             catch (Exception ex)
             {
-                return StatusCode(500, ApiResponse<object>.FailureResponse($"Cloudinary upload failed: {ex.Message}"));
+                _logger?.LogError(ex, "[StoreUpload] Failed to upload verified media '{FileName}'", file.FileName);
+                return StatusCode(500, ApiResponse<object>.FailureResponse($"Cloud storage upload failed: {ex.Message}"));
+            }
+        }
+
+        private async Task RecordStoreMediaUsageAsync(
+            IFormFile file,
+            string url,
+            string storageKey,
+            string contentType,
+            string storageProvider,
+            string tenantKey)
+        {
+            try
+            {
+                var ext = Path.GetExtension(file.FileName).TrimStart('.').ToUpperInvariant();
+                _context.CmsMediaFiles.Add(new CmsMediaFile
+                {
+                    Id = Guid.NewGuid(),
+                    FileName = Path.GetFileName(file.FileName),
+                    FileUrl = url,
+                    StorageKey = storageKey,
+                    FileType = string.IsNullOrWhiteSpace(ext) ? "MEDIA" : ext,
+                    ContentType = contentType,
+                    FileSizeBytes = file.Length,
+                    StorageProvider = storageProvider,
+                    UploadedBy = User?.Identity?.Name ?? User?.FindFirst(ClaimTypes.Email)?.Value,
+                    CreatedAtUtc = DateTime.UtcNow
+                });
+                await _context.SaveChangesAsync();
+
+                long totalBytes = await _context.CmsMediaFiles.SumAsync(f => (long?)f.FileSizeBytes) ?? 0;
+                if (_masterDb != null && !string.IsNullOrWhiteSpace(tenantKey))
+                {
+                    var mt = await _masterDb.MasterTenantCatalogs
+                        .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tenantKey);
+                    if (mt != null)
+                    {
+                        mt.StorageUsedBytes = totalBytes;
+                        await _masterDb.SaveChangesAsync();
+                    }
+                }
+            }
+            catch
+            {
+                // Storage telemetry failures never block successful media uploads
             }
         }
 
@@ -96,6 +315,8 @@ namespace Ozikol_BCC.Api.Controllers
         public async Task<IActionResult> GetProducts(
             [FromQuery] string? search,
             [FromQuery] Guid? categoryId,
+            [FromQuery] string? categoryName,
+            [FromQuery] string? stockFilter,
             [FromQuery] ProductType? type,
             [FromQuery] ProductPublishStatus? status,
             [FromQuery] int page = 1,
@@ -111,6 +332,39 @@ namespace Ozikol_BCC.Api.Controllers
 
             if (categoryId.HasValue && categoryId.Value != Guid.Empty)
                 query = query.Where(p => p.BcpProductCategoryId == categoryId.Value);
+            else if (!string.IsNullOrWhiteSpace(categoryName))
+            {
+                string cn = categoryName.Trim().ToLower();
+                if (cn == "uncategorized")
+                    query = query.Where(p => p.BcpProductCategoryId == null);
+                else
+                    query = query.Where(p => p.Category != null && p.Category.Title.ToLower() == cn);
+            }
+
+            if (!string.IsNullOrWhiteSpace(stockFilter))
+            {
+                var sf = stockFilter.Trim().ToLowerInvariant();
+                if (sf == "low-stock")
+                {
+                    query = query.Where(p => p.TrackInventory && p.StockQuantity <= p.LowStockThreshold);
+                }
+                else if (sf == "zero-sale")
+                {
+                    query = query.Where(p => !_context.BcpProductOrderItems.Any(i =>
+                        i.BcpProductId == p.Id &&
+                        i.Order != null &&
+                        i.Order.OrderStatus != ProductOrderStatus.Cancelled &&
+                        i.Order.OrderStatus != ProductOrderStatus.Refunded));
+                }
+                else if (sf == "selling")
+                {
+                    query = query.Where(p => _context.BcpProductOrderItems.Any(i =>
+                        i.BcpProductId == p.Id &&
+                        i.Order != null &&
+                        i.Order.OrderStatus != ProductOrderStatus.Cancelled &&
+                        i.Order.OrderStatus != ProductOrderStatus.Refunded));
+                }
+            }
 
             if (type.HasValue)
                 query = query.Where(p => p.Type == type.Value);
@@ -151,16 +405,224 @@ namespace Ozikol_BCC.Api.Controllers
                 .ToListAsync();
 
             var (currCode, currSymbol) = await GetActiveCurrencyAsync();
+            var categories = await _context.BcpProductCategories
+                .AsNoTracking()
+                .Where(c => c.Publish)
+                .OrderBy(c => c.SortOrder)
+                .ThenBy(c => c.Title)
+                .Select(c => new
+                {
+                    c.Id,
+                    c.Title,
+                    c.Slug,
+                    c.Icon,
+                    ProductCount = _context.BcpProducts.Count(p => p.BcpProductCategoryId == c.Id && p.PublishStatus == ProductPublishStatus.Published)
+                })
+                .ToListAsync();
+
+            var enabledProductTypes = await GetEnabledProductTypesAsync();
 
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
                 items,
+                categories,
+                enabledProductTypes,
                 totalCount,
                 page,
                 pageSize,
                 currencyCode = currCode,
                 currencySymbol = currSymbol
             }));
+        }
+
+        /// <summary>
+        /// Sanitizes and normalizes a JSON array of related product GUIDs, removing duplicates and self-references.
+        /// </summary>
+        private static string? NormalizeRelatedProductIdsJson(string? rawJson, Guid selfId)
+        {
+            if (string.IsNullOrWhiteSpace(rawJson)) return null;
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<string>>(rawJson);
+                if (parsed == null || parsed.Count == 0) return null;
+
+                var clean = new List<string>();
+                var seen = new HashSet<Guid>();
+                foreach (var entry in parsed)
+                {
+                    if (Guid.TryParse(entry, out var g) && g != Guid.Empty && g != selfId && seen.Add(g))
+                    {
+                        clean.Add(g.ToString());
+                        if (clean.Count >= 12) break;
+                    }
+                }
+                return clean.Count > 0 ? JsonSerializer.Serialize(clean) : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Resolves only the manually curated related / add-on products linked to an item,
+        /// preserving the merchant's selected order so unrelated products are never shown.
+        /// </summary>
+        private async Task<(List<object> Items, bool HasManualPicks)> ResolveRelatedProductsAsync(
+            BcpProduct product,
+            bool publishedOnly,
+            int maxCount = 12)
+        {
+            var manualIds = new List<Guid>();
+            if (!string.IsNullOrWhiteSpace(product.RelatedProductIdsJson))
+            {
+                try
+                {
+                    var rawIds = JsonSerializer.Deserialize<List<string>>(product.RelatedProductIdsJson);
+                    if (rawIds != null)
+                    {
+                        foreach (var raw in rawIds)
+                        {
+                            if (Guid.TryParse(raw, out var gid) && gid != Guid.Empty && gid != product.Id && !manualIds.Contains(gid))
+                            {
+                                manualIds.Add(gid);
+                                if (manualIds.Count >= maxCount) break;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            var results = new List<object>();
+            var usedIds = new HashSet<Guid> { product.Id };
+
+            if (manualIds.Count > 0)
+            {
+                var manualQuery = _context.BcpProducts
+                    .Include(p => p.Category)
+                    .AsNoTracking()
+                    .Where(p => manualIds.Contains(p.Id));
+
+                if (publishedOnly)
+                    manualQuery = manualQuery.Where(p => p.PublishStatus == ProductPublishStatus.Published);
+
+                var manualMap = (await manualQuery.ToListAsync()).ToDictionary(p => p.Id);
+                foreach (var mid in manualIds)
+                {
+                    if (manualMap.TryGetValue(mid, out var rp) && usedIds.Add(rp.Id))
+                    {
+                        results.Add(new
+                        {
+                            rp.Id,
+                            rp.Title,
+                            rp.Slug,
+                            rp.ShortDescription,
+                            rp.Price,
+                            rp.CompareAtPrice,
+                            rp.CoverImageUrl,
+                            rp.Type,
+                            rp.PublishStatus,
+                            rp.StockQuantity,
+                            rp.TrackInventory,
+                            CategoryTitle = rp.Category != null ? rp.Category.Title : "General",
+                            IsManual = true
+                        });
+                    }
+                }
+            }
+
+            return (results, results.Count > 0);
+        }
+
+        /// <summary>
+        /// Request payload for updating manually linked related / add-on products from Product Details.
+        /// </summary>
+        public sealed class UpdateRelatedProductsRequest
+        {
+            /// <summary>Ordered list of related product IDs to link to the target product.</summary>
+            public List<Guid>? RelatedProductIds { get; set; }
+        }
+
+        /// <summary>
+        /// Saves the manually curated related / add-on products for a specific product directly from Admin Details.
+        /// </summary>
+        [HttpPut("{id:guid}/related-products")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        public async Task<IActionResult> UpdateRelatedProducts(Guid id, [FromBody] UpdateRelatedProductsRequest request)
+        {
+            var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
+            if (product == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Product not found."));
+
+            var cleanIds = (request?.RelatedProductIds ?? new List<Guid>())
+                .Where(g => g != Guid.Empty && g != id)
+                .Distinct()
+                .Take(12)
+                .Select(g => g.ToString())
+                .ToList();
+
+            product.RelatedProductIdsJson = cleanIds.Count > 0 ? JsonSerializer.Serialize(cleanIds) : null;
+            product.UpdatedAtUtc = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            var (relatedProducts, hasManualRelated) = await ResolveRelatedProductsAsync(product, publishedOnly: false, maxCount: 12);
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                relatedProductIds = cleanIds,
+                relatedProducts,
+                hasManualRelated
+            }, cleanIds.Count > 0 ? $"{cleanIds.Count} related product(s) saved." : "Related products cleared."));
+        }
+
+        /// <summary>
+        /// Request payload for updating a product's cover image, gallery images, and demo video directly from Admin Product Details.
+        /// </summary>
+        public sealed class UpdateProductMediaRequest
+        {
+            /// <summary>Primary/default cover image URL.</summary>
+            public string? CoverImageUrl { get; set; }
+
+            /// <summary>Optional storage key of the primary cover image.</summary>
+            public string? CoverImageKey { get; set; }
+
+            /// <summary>JSON array of additional gallery image URLs.</summary>
+            public string? GalleryImagesJson { get; set; }
+
+            /// <summary>Optional product demo video URL.</summary>
+            public string? DemoVideoUrl { get; set; }
+        }
+
+        /// <summary>
+        /// Updates a product's default cover image, gallery images, and video directly from the Admin Product Details view.
+        /// </summary>
+        [HttpPut("{id:guid}/media")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        public async Task<IActionResult> UpdateProductMedia(Guid id, [FromBody] UpdateProductMediaRequest request)
+        {
+            var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
+            if (product == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Product not found."));
+
+            product.CoverImageUrl = string.IsNullOrWhiteSpace(request?.CoverImageUrl) ? null : request.CoverImageUrl.Trim();
+            if (request?.CoverImageKey != null)
+            {
+                product.CoverImageKey = string.IsNullOrWhiteSpace(request.CoverImageKey) ? null : request.CoverImageKey.Trim();
+            }
+            product.GalleryImagesJson = string.IsNullOrWhiteSpace(request?.GalleryImagesJson) ? null : request.GalleryImagesJson.Trim();
+            product.DemoVideoUrl = string.IsNullOrWhiteSpace(request?.DemoVideoUrl) ? null : request.DemoVideoUrl.Trim();
+            product.UpdatedAtUtc = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                product.CoverImageUrl,
+                product.CoverImageKey,
+                product.GalleryImagesJson,
+                product.DemoVideoUrl
+            }, "Product media updated."));
         }
 
         [HttpGet("{id:guid}")]
@@ -173,18 +635,30 @@ namespace Ozikol_BCC.Api.Controllers
 
             int orderCount = await _context.BcpProductOrderItems.CountAsync(i => i.BcpProductId == id);
             var (currCode, currSymbol) = await GetActiveCurrencyAsync();
+            var (enabledProductTypes, enableProductWeight, enableProductSkuAndBarcode, isFoodAndBeverage, enableDelivery, enablePickup, enableCounterSales) = await GetStoreProductCapabilitiesAsync();
+            var (relatedProducts, hasManualRelated) = await ResolveRelatedProductsAsync(product, publishedOnly: false, maxCount: 12);
 
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
                 product,
                 orderCount,
                 canDelete = orderCount == 0,
+                relatedProducts,
+                hasManualRelated,
+                enabledProductTypes,
+                enableProductWeight,
+                enableProductSkuAndBarcode,
+                isFoodAndBeverage,
+                enableDelivery,
+                enablePickup,
+                enableCounterSales,
                 currencyCode = currCode,
                 currencySymbol = currSymbol
             }));
         }
 
         [HttpGet("by-slug/{slug}")]
+        [HttpGet("public/{slug}")]
         [AllowAnonymous]
         public async Task<IActionResult> GetProductBySlug(string slug)
         {
@@ -197,6 +671,8 @@ namespace Ozikol_BCC.Api.Controllers
                 return NotFound(ApiResponse<object>.FailureResponse("Product not found or unavailable."));
 
             var (currCode, currSymbol) = await GetActiveCurrencyAsync();
+            var (relatedProducts, _) = await ResolveRelatedProductsAsync(product, publishedOnly: true, maxCount: 12);
+            var enabledProductTypes = await GetEnabledProductTypesAsync();
 
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
@@ -216,6 +692,12 @@ namespace Ozikol_BCC.Api.Controllers
                     product.CoverImageUrl,
                     product.GalleryImagesJson,
                     product.DemoVideoUrl,
+                    product.ProductOptionsJson,
+                    product.ProductAttributesJson,
+                    product.RelatedProductIdsJson,
+                    product.AvailableForDelivery,
+                    product.AvailableForPickup,
+                    product.AvailableForPos,
                     product.StockQuantity,
                     product.TrackInventory,
                     product.RequiresShipping,
@@ -235,6 +717,8 @@ namespace Ozikol_BCC.Api.Controllers
                     product.MetaDescription,
                     product.CreatedAtUtc
                 },
+                relatedProducts,
+                enabledProductTypes,
                 currencyCode = currCode,
                 currencySymbol = currSymbol
             }));
@@ -291,10 +775,28 @@ namespace Ozikol_BCC.Api.Controllers
                 .ToListAsync();
 
             var (currCode, currSymbol) = await GetActiveCurrencyAsync();
+            var categories = await _context.BcpProductCategories
+                .AsNoTracking()
+                .Where(c => c.Publish)
+                .OrderBy(c => c.SortOrder)
+                .ThenBy(c => c.Title)
+                .Select(c => new
+                {
+                    c.Id,
+                    c.Title,
+                    c.Slug,
+                    c.Icon,
+                    ProductCount = _context.BcpProducts.Count(p => p.BcpProductCategoryId == c.Id && p.PublishStatus == ProductPublishStatus.Published)
+                })
+                .ToListAsync();
+
+            var enabledProductTypes = await GetEnabledProductTypesAsync();
 
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
                 items,
+                categories,
+                enabledProductTypes,
                 totalCount,
                 page,
                 pageSize,
@@ -354,7 +856,13 @@ namespace Ozikol_BCC.Api.Controllers
                 StockQuantity = dto.StockQuantity,
                 LowStockThreshold = dto.LowStockThreshold,
                 WeightKg = dto.WeightKg,
-                RequiresShipping = dto.RequiresShipping,
+                RequiresShipping = dto.AvailableForDelivery || dto.AvailableForPickup,
+                AvailableForDelivery = dto.AvailableForDelivery,
+                AvailableForPickup = dto.AvailableForPickup,
+                AvailableForPos = dto.AvailableForPos,
+                ProductOptionsJson = dto.ProductOptionsJson,
+                ProductAttributesJson = dto.ProductAttributesJson,
+                RelatedProductIdsJson = NormalizeRelatedProductIdsJson(dto.RelatedProductIdsJson, Guid.Empty),
                 BillingInterval = dto.BillingInterval,
                 TrialPeriodDays = dto.TrialPeriodDays,
                 AutoRenew = dto.AutoRenew,
@@ -437,7 +945,13 @@ namespace Ozikol_BCC.Api.Controllers
             product.StockQuantity = dto.StockQuantity;
             product.LowStockThreshold = dto.LowStockThreshold;
             product.WeightKg = dto.WeightKg;
-            product.RequiresShipping = dto.RequiresShipping;
+            product.RequiresShipping = dto.AvailableForDelivery || dto.AvailableForPickup;
+            product.AvailableForDelivery = dto.AvailableForDelivery;
+            product.AvailableForPickup = dto.AvailableForPickup;
+            product.AvailableForPos = dto.AvailableForPos;
+            product.ProductOptionsJson = dto.ProductOptionsJson;
+            product.ProductAttributesJson = dto.ProductAttributesJson;
+            product.RelatedProductIdsJson = NormalizeRelatedProductIdsJson(dto.RelatedProductIdsJson, product.Id);
             product.BillingInterval = dto.BillingInterval;
             product.TrialPeriodDays = dto.TrialPeriodDays;
             product.AutoRenew = dto.AutoRenew;
@@ -547,6 +1061,16 @@ namespace Ozikol_BCC.Api.Controllers
                 finalSlug = $"{baseSlug}-{counter++}";
             }
 
+            int sortOrder = dto.SortOrder;
+            if (sortOrder <= 0)
+            {
+                var maxSortOrder = await _context.BcpProductCategories
+                    .AsNoTracking()
+                    .Select(c => (int?)c.SortOrder)
+                    .MaxAsync() ?? 0;
+                sortOrder = maxSortOrder + 1;
+            }
+
             var category = new BcpProductCategory
             {
                 Id = Guid.CreateVersion7(),
@@ -557,7 +1081,7 @@ namespace Ozikol_BCC.Api.Controllers
                 BannerUrl = dto.BannerUrl,
                 BannerKey = dto.BannerKey,
                 ParentId = dto.ParentId != Guid.Empty ? dto.ParentId : null,
-                SortOrder = dto.SortOrder,
+                SortOrder = sortOrder,
                 Publish = dto.Publish,
                 CreatedAtUtc = DateTime.UtcNow
             };
@@ -1232,11 +1756,301 @@ namespace Ozikol_BCC.Api.Controllers
                 jobQueue = new { pending = pendingJobs, failed = failedJobs, completed = completedJobs, recent = recentJobQueue }
             }));
         }
+
+        // ==========================================
+        // 7. DUPLICATE-SAFE CATALOG BULK IMPORT
+        // ==========================================
+
+        /// <summary>
+        /// Bulk imports Store categories and products from structured JSON with strict duplicate checking.
+        /// Existing categories are matched case-insensitively by Title or Slug and reused;
+        /// existing products are matched by (Category + Title), Slug, or SKU and either skipped or updated based on <c>DuplicateMode</c>.
+        /// </summary>
+        [HttpPost("bulk-import")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        public async Task<IActionResult> BulkImportCatalog([FromBody] StoreBulkImportRequestDto request)
+        {
+            if (request == null || ((request.Categories == null || request.Categories.Count == 0) && (request.Products == null || request.Products.Count == 0)))
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse("Import payload must contain at least one category or product."));
+            }
+
+            bool updateDuplicates = string.Equals(request.DuplicateMode, "update", StringComparison.OrdinalIgnoreCase);
+            var (currCode, _) = await GetActiveCurrencyAsync();
+            var (_, _, _, isFoodAndBeverage, enableDelivery, enablePickup, enableCounterSales) = await GetStoreProductCapabilitiesAsync();
+
+            // 1. Load existing categories for duplicate detection & reuse
+            var existingCategories = await _context.BcpProductCategories.ToListAsync();
+            var categoryByTitle = new Dictionary<string, BcpProductCategory>(StringComparer.OrdinalIgnoreCase);
+            var categoryBySlug = new Dictionary<string, BcpProductCategory>(StringComparer.OrdinalIgnoreCase);
+            int nextSortOrder = 0;
+
+            foreach (var c in existingCategories)
+            {
+                if (!string.IsNullOrWhiteSpace(c.Title)) categoryByTitle[c.Title.Trim()] = c;
+                if (!string.IsNullOrWhiteSpace(c.Slug)) categoryBySlug[c.Slug.Trim()] = c;
+                if (c.SortOrder > nextSortOrder) nextSortOrder = c.SortOrder;
+            }
+
+            int categoriesCreated = 0;
+            int categoriesReused = 0;
+            var warnings = new List<string>();
+            var skippedItems = new List<string>();
+
+            BcpProductCategory EnsureCategory(string title, string? description, string? icon, int? sortOrder, bool publish)
+            {
+                var cleanTitle = title.Trim();
+                var baseSlug = GenerateSlug(cleanTitle);
+
+                if (categoryByTitle.TryGetValue(cleanTitle, out var byTitle))
+                {
+                    categoriesReused++;
+                    return byTitle;
+                }
+                if (categoryBySlug.TryGetValue(baseSlug, out var bySlug))
+                {
+                    categoriesReused++;
+                    return bySlug;
+                }
+
+                string finalSlug = baseSlug;
+                int counter = 1;
+                while (categoryBySlug.ContainsKey(finalSlug))
+                {
+                    finalSlug = $"{baseSlug}-{counter++}";
+                }
+
+                int resolvedSort = (sortOrder.HasValue && sortOrder.Value > 0) ? sortOrder.Value : ++nextSortOrder;
+                if (resolvedSort > nextSortOrder) nextSortOrder = resolvedSort;
+
+                var cat = new BcpProductCategory
+                {
+                    Id = Guid.CreateVersion7(),
+                    Title = cleanTitle,
+                    Slug = finalSlug,
+                    Description = description?.Trim(),
+                    Icon = string.IsNullOrWhiteSpace(icon) ? "category" : icon.Trim(),
+                    SortOrder = resolvedSort,
+                    Publish = publish,
+                    CreatedAtUtc = DateTime.UtcNow
+                };
+
+                _context.BcpProductCategories.Add(cat);
+                categoryByTitle[cleanTitle] = cat;
+                categoryBySlug[finalSlug] = cat;
+                categoriesCreated++;
+                return cat;
+            }
+
+            if (request.Categories != null)
+            {
+                foreach (var cDto in request.Categories)
+                {
+                    if (string.IsNullOrWhiteSpace(cDto.Title)) continue;
+                    EnsureCategory(cDto.Title, cDto.Description, cDto.Icon, cDto.SortOrder, cDto.Publish);
+                }
+            }
+
+            // 2. Load existing products for duplicate detection
+            var existingProducts = await _context.BcpProducts.ToListAsync();
+            var productByCatTitle = new Dictionary<string, BcpProduct>(StringComparer.OrdinalIgnoreCase);
+            var productBySlug = new Dictionary<string, BcpProduct>(StringComparer.OrdinalIgnoreCase);
+            var productBySku = new Dictionary<string, BcpProduct>(StringComparer.OrdinalIgnoreCase);
+
+            static string CatTitleKey(Guid? catId, string title) => $"{catId?.ToString() ?? "none"}::{title.Trim().ToLowerInvariant()}";
+
+            foreach (var p in existingProducts)
+            {
+                productByCatTitle[CatTitleKey(p.BcpProductCategoryId, p.Title)] = p;
+                if (!string.IsNullOrWhiteSpace(p.Slug)) productBySlug[p.Slug.Trim()] = p;
+                if (!string.IsNullOrWhiteSpace(p.Sku)) productBySku[p.Sku.Trim()] = p;
+            }
+
+            int productsCreated = 0;
+            int productsUpdated = 0;
+            int productsSkipped = 0;
+            var batchSeenKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            if (request.Products != null)
+            {
+                foreach (var pDto in request.Products)
+                {
+                    var cleanTitle = (pDto.Title ?? string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(cleanTitle))
+                    {
+                        warnings.Add("Skipped a product entry with an empty title.");
+                        continue;
+                    }
+
+                    if (pDto.Price < 0)
+                    {
+                        warnings.Add($"Skipped '{cleanTitle}' due to invalid negative price ({pDto.Price}).");
+                        continue;
+                    }
+
+                    Guid? categoryId = null;
+                    if (!string.IsNullOrWhiteSpace(pDto.Category))
+                    {
+                        var catKey = pDto.Category.Trim();
+                        if (categoryByTitle.TryGetValue(catKey, out var foundCat))
+                        {
+                            categoryId = foundCat.Id;
+                        }
+                        else
+                        {
+                            var createdCat = EnsureCategory(catKey, null, null, null, true);
+                            categoryId = createdCat.Id;
+                        }
+                    }
+
+                    var ctKey = CatTitleKey(categoryId, cleanTitle);
+                    if (!batchSeenKeys.Add(ctKey))
+                    {
+                        productsSkipped++;
+                        skippedItems.Add($"{cleanTitle} (duplicate inside upload file)");
+                        continue;
+                    }
+
+                    var baseSlug = GenerateSlug(cleanTitle);
+                    BcpProduct? existingMatch = null;
+                    if (productByCatTitle.TryGetValue(ctKey, out var m1)) existingMatch = m1;
+                    else if (!string.IsNullOrWhiteSpace(pDto.Sku) && productBySku.TryGetValue(pDto.Sku.Trim(), out var m2)) existingMatch = m2;
+                    else if (productBySlug.TryGetValue(baseSlug, out var m3) && m3.BcpProductCategoryId == categoryId) existingMatch = m3;
+
+                    var optionsJson = pDto.Options != null && pDto.Options.Count > 0
+                        ? JsonSerializer.Serialize(pDto.Options)
+                        : null;
+                    var attributesJson = pDto.Attributes != null && pDto.Attributes.Count > 0
+                        ? JsonSerializer.Serialize(pDto.Attributes.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+                        : null;
+
+                    if (existingMatch != null)
+                    {
+                        if (!updateDuplicates)
+                        {
+                            productsSkipped++;
+                            skippedItems.Add(cleanTitle);
+                            continue;
+                        }
+
+                        existingMatch.Price = Math.Round(pDto.Price, 2);
+                        if (pDto.CompareAtPrice.HasValue) existingMatch.CompareAtPrice = Math.Round(pDto.CompareAtPrice.Value, 2);
+                        if (!string.IsNullOrWhiteSpace(pDto.ShortDescription)) existingMatch.ShortDescription = pDto.ShortDescription.Trim();
+                        if (!string.IsNullOrWhiteSpace(pDto.FullDescription)) existingMatch.FullDescription = pDto.FullDescription.Trim();
+                        if (!string.IsNullOrWhiteSpace(pDto.CoverImageUrl))
+                        {
+                            existingMatch.CoverImageUrl = pDto.CoverImageUrl.Trim();
+                            existingMatch.CoverImageKey = pDto.CoverImageKey?.Trim();
+                        }
+                        if (!string.IsNullOrWhiteSpace(optionsJson)) existingMatch.ProductOptionsJson = optionsJson;
+                        if (!string.IsNullOrWhiteSpace(attributesJson)) existingMatch.ProductAttributesJson = attributesJson;
+                        existingMatch.UpdatedAtUtc = DateTime.UtcNow;
+                        productsUpdated++;
+                        continue;
+                    }
+
+                    string finalSlug = baseSlug;
+                    int slugSuffix = 1;
+                    while (productBySlug.ContainsKey(finalSlug))
+                    {
+                        finalSlug = $"{baseSlug}-{slugSuffix++}";
+                    }
+
+                    var product = new BcpProduct
+                    {
+                        Id = Guid.CreateVersion7(),
+                        Title = cleanTitle,
+                        Slug = finalSlug,
+                        ShortDescription = pDto.ShortDescription?.Trim(),
+                        FullDescription = pDto.FullDescription?.Trim(),
+                        Type = pDto.ProductType.HasValue ? (ProductType)pDto.ProductType.Value : ProductType.Physical,
+                        PublishStatus = pDto.Publish ? ProductPublishStatus.Published : ProductPublishStatus.Draft,
+                        Price = Math.Round(pDto.Price, 2),
+                        CompareAtPrice = pDto.CompareAtPrice.HasValue ? Math.Round(pDto.CompareAtPrice.Value, 2) : null,
+                        Currency = currCode,
+                        Sku = pDto.Sku?.Trim(),
+                        CoverImageUrl = pDto.CoverImageUrl?.Trim(),
+                        CoverImageKey = pDto.CoverImageKey?.Trim(),
+                        TrackInventory = pDto.TrackInventory ?? !isFoodAndBeverage,
+                        StockQuantity = pDto.StockQuantity ?? 0,
+                        LowStockThreshold = 5,
+                        RequiresShipping = enableDelivery || enablePickup,
+                        AvailableForDelivery = enableDelivery,
+                        AvailableForPickup = enablePickup,
+                        AvailableForPos = enableCounterSales,
+                        ProductOptionsJson = optionsJson,
+                        ProductAttributesJson = attributesJson,
+                        BcpProductCategoryId = categoryId,
+                        PublishedAtUtc = pDto.Publish ? DateTime.UtcNow : null,
+                        CreatedAtUtc = DateTime.UtcNow
+                    };
+
+                    _context.BcpProducts.Add(product);
+                    productByCatTitle[ctKey] = product;
+                    productBySlug[finalSlug] = product;
+                    if (!string.IsNullOrWhiteSpace(product.Sku)) productBySku[product.Sku] = product;
+                    productsCreated++;
+                }
+            }
+
+            await _context.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                categoriesCreated,
+                categoriesReused,
+                productsCreated,
+                productsUpdated,
+                productsSkipped,
+                warnings,
+                skippedItems
+            }, $"Import complete: {categoriesCreated} categories created, {productsCreated} products created, {productsUpdated} updated, {productsSkipped} skipped."));
+        }
     }
 
+    /// <summary>Multipart request model for product media uploads.</summary>
     public class ProductMediaUploadRequest
     {
         public IFormFile File { get; set; } = null!;
-        public string Folder { get; set; } = "bcp-products";
+        public string Folder { get; set; } = "store-products";
+    }
+
+    /// <summary>Request payload for duplicate-safe bulk importing Store categories and products.</summary>
+    public class StoreBulkImportRequestDto
+    {
+        /// <summary>Duplicate handling policy: "skip" (default) or "update".</summary>
+        public string DuplicateMode { get; set; } = "skip";
+        public List<StoreBulkCategoryItemDto> Categories { get; set; } = new();
+        public List<StoreBulkProductItemDto> Products { get; set; } = new();
+    }
+
+    /// <summary>Category entry inside a Store bulk import payload.</summary>
+    public class StoreBulkCategoryItemDto
+    {
+        public string Title { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string? Icon { get; set; }
+        public int? SortOrder { get; set; }
+        public bool Publish { get; set; } = true;
+    }
+
+    /// <summary>Product entry inside a Store bulk import payload.</summary>
+    public class StoreBulkProductItemDto
+    {
+        public string? Category { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string? ShortDescription { get; set; }
+        public string? FullDescription { get; set; }
+        public decimal Price { get; set; }
+        public decimal? CompareAtPrice { get; set; }
+        public string? Sku { get; set; }
+        public string? CoverImageUrl { get; set; }
+        public string? CoverImageKey { get; set; }
+        public bool? TrackInventory { get; set; }
+        public int? StockQuantity { get; set; }
+        public int? ProductType { get; set; }
+        public List<string>? Attributes { get; set; }
+        public List<object>? Options { get; set; }
+        public bool Publish { get; set; } = true;
     }
 }

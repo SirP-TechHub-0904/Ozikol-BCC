@@ -13,7 +13,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
   template: `
     <div class="category-form-page">
       <app-page-header
-        eyebrow="COMMERCE STUDIO"
+        eyebrow="STORE"
         icon="category"
         [title]="isEditMode ? 'Edit Category: ' + (model.title || '') : 'Create Product Category'"
         subtitle="Configure catalog hierarchy, icon badge, description, and storefront visibility."
@@ -34,7 +34,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               [(ngModel)]="model.title"
               name="title"
               required
-              placeholder="e.g. Enterprise Cloud Software"
+              placeholder="Enter category name"
               class="form-control"
             />
           </div>
@@ -80,8 +80,10 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               <label class="form-label">Sort Order (Menu Priority)</label>
               <input
                 type="number"
+                min="1"
                 [(ngModel)]="model.sortOrder"
                 name="sortOrder"
+                [placeholder]="isEditMode ? '' : ('Auto (next: ' + nextAutoSortOrder + ')')"
                 class="form-control"
               />
             </div>
@@ -147,13 +149,14 @@ export class ProductCategoryEditComponent implements OnInit {
   isEditMode = false;
   isLoading = false;
   isSubmitting = false;
+  nextAutoSortOrder = 1;
 
   model: any = {
     title: '',
     slug: '',
     description: '',
     icon: 'category',
-    sortOrder: 0,
+    sortOrder: null,
     publish: true
   };
 
@@ -177,7 +180,19 @@ export class ProductCategoryEditComponent implements OnInit {
     if (this.categoryId) {
       this.isEditMode = true;
       this.loadCategory();
+    } else {
+      this.loadNextSortOrder();
     }
+  }
+
+  loadNextSortOrder(): void {
+    this.api.get<any>('ProductsApi/categories').subscribe({
+      next: (res) => {
+        const list: any[] = Array.isArray(res?.data) ? res.data : [];
+        const maxOrder = list.reduce((max, c) => Math.max(max, Number(c?.sortOrder) || 0), 0);
+        this.nextAutoSortOrder = maxOrder + 1;
+      }
+    });
   }
 
   loadCategory(): void {
@@ -202,9 +217,15 @@ export class ProductCategoryEditComponent implements OnInit {
     }
 
     this.isSubmitting = true;
+    const payload = {
+      ...this.model,
+      sortOrder: this.model.sortOrder === null || this.model.sortOrder === '' || this.model.sortOrder === undefined
+        ? 0
+        : Number(this.model.sortOrder)
+    };
     const req$ = this.isEditMode
-      ? this.api.put<any>(`ProductsApi/categories/${this.categoryId}`, this.model)
-      : this.api.post<any>('ProductsApi/categories', this.model);
+      ? this.api.put<any>(`ProductsApi/categories/${this.categoryId}`, payload)
+      : this.api.post<any>('ProductsApi/categories', payload);
 
     req$.subscribe({
       next: () => {

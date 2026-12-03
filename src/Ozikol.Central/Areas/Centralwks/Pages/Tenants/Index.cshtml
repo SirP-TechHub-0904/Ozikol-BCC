@@ -70,6 +70,12 @@
                 <option value="deleted" selected="@(Model.Status == "deleted")">Deactivated (Soft Deleted)</option>
             </select>
 
+            <select name="storage" class="form-select" style="width: 195px; padding: 8px 12px; font-size: 13px;">
+                <option value="all" selected="@(Model.Storage == "all" || string.IsNullOrEmpty(Model.Storage))">All Storage (@Model.PlatformStorageCount Ours / @Model.CustomStorageCount BYOS)</option>
+                <option value="platform" selected="@(Model.Storage == "platform")">Platform Storage (@Model.PlatformStorageCount)</option>
+                <option value="custom" selected="@(Model.Storage == "custom")">Own Storage / BYOS (@Model.CustomStorageCount)</option>
+            </select>
+
             <select name="pageSize" class="form-select" style="width: 130px; padding: 8px 12px; font-size: 13px;">
                 <option value="10" selected="@(Model.PageSize == 10)">10 per page</option>
                 <option value="25" selected="@(Model.PageSize == 25)">25 per page</option>
@@ -82,7 +88,7 @@
                 Filter
             </button>
 
-            @if (!string.IsNullOrEmpty(Model.Search) || (Model.Status != "all" && !string.IsNullOrEmpty(Model.Status)) || Model.PageSize != 10)
+            @if (!string.IsNullOrEmpty(Model.Search) || (Model.Status != "all" && !string.IsNullOrEmpty(Model.Status)) || (Model.Storage != "all" && !string.IsNullOrEmpty(Model.Storage)) || Model.PageSize != 10)
             {
                 <a href="/centralwks/tenants" class="btn-admin btn-admin-secondary btn-admin-sm" style="color: var(--admin-danger);">
                     <span class="material-symbols-outlined" style="font-size: 16px;">close</span>
@@ -91,9 +97,15 @@
             }
         </form>
 
-        <div style="font-size: 12.5px; color: var(--admin-text-muted); display: flex; align-items: center; gap: 6px;">
-            <span class="material-symbols-outlined" style="font-size: 16px;">format_list_bulleted</span>
-            Showing @Model.Tenants.Count of @Model.TotalFilteredCount.ToString("N0") organizations
+        <div style="font-size: 12.5px; color: var(--admin-text-muted); display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+            <span style="display: inline-flex; align-items: center; gap: 5px;">
+                <span class="material-symbols-outlined" style="font-size: 16px; color: #0050e5;">cloud</span>
+                Platform Files: <strong style="color: var(--admin-text);">@Model.TotalPlatformStorageUsedMb.ToString("0.00") MB</strong>
+            </span>
+            <span style="display: inline-flex; align-items: center; gap: 5px;">
+                <span class="material-symbols-outlined" style="font-size: 16px;">format_list_bulleted</span>
+                Showing @Model.Tenants.Count of @Model.TotalFilteredCount.ToString("N0") organizations
+            </span>
         </div>
     </div>
 
@@ -106,6 +118,7 @@
                     <th>Domains &amp; URLs</th>
                     <th>Currency</th>
                     <th>Modules</th>
+                    <th>Storage</th>
                     <th>Status</th>
                     <th>Date Registered</th>
                     <th>Last Accessed Website</th>
@@ -169,6 +182,42 @@
                                     <span class="material-symbols-outlined" style="font-size: 12px; margin-right: 3px;">toggle_on</span>
                                     @(tenant.FeatureSubscriptions?.Count(s => s.IsActive) ?? 0) Active
                                 </span>
+                            </td>
+                            <td>
+                                @{
+                                    var usedMb = tenant.StorageUsedBytes / (1024.0 * 1024.0);
+                                    var quotaMb = tenant.MaxStorageQuotaMb > 0 ? tenant.MaxStorageQuotaMb : 500;
+                                    var pct = quotaMb > 0 ? Math.Min(100, (int)Math.Round((usedMb / quotaMb) * 100)) : 0;
+                                    var barColor = pct >= 90 ? "#dc2626" : (pct >= 75 ? "#d97706" : "#0050e5");
+                                }
+                                @if (tenant.UsesCustomStorage)
+                                {
+                                    var providerName = string.IsNullOrWhiteSpace(tenant.CustomStorageProvider) ? "BYOS" : tenant.CustomStorageProvider;
+                                    <span class="badge badge-success" style="font-size: 11px;" title="Tenant uses their own storage (@providerName@(string.IsNullOrWhiteSpace(tenant.CustomStorageLabel) ? "" : $": {tenant.CustomStorageLabel}"))">
+                                        <span class="material-symbols-outlined" style="font-size: 13px; margin-right: 3px;">cloud_done</span>
+                                        Own (@providerName)
+                                    </span>
+                                    <div style="font-size: 11px; color: var(--admin-text); font-weight: 600; margin-top: 3px;">
+                                        @usedMb.ToString("0.00") MB used
+                                        @if (!string.IsNullOrWhiteSpace(tenant.CustomStorageLabel))
+                                        {
+                                            <span style="color: var(--admin-text-dim); font-weight: 400;">• @tenant.CustomStorageLabel</span>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="badge" style="background: rgba(0, 80, 229, 0.10); color: #0050e5; border: 1px solid rgba(0, 80, 229, 0.22); font-weight: 600; font-size: 11px;" title="Consuming Ozikol platform cloud storage">
+                                        <span class="material-symbols-outlined" style="font-size: 13px; margin-right: 3px;">cloud</span>
+                                        Platform (@Model.PlatformDefaultStorageName)
+                                    </span>
+                                    <div style="font-size: 11px; color: var(--admin-text); font-weight: 600; margin-top: 3px;">
+                                        @usedMb.ToString("0.00") MB <span style="color: var(--admin-text-dim); font-weight: 400;">/ @quotaMb MB</span>
+                                    </div>
+                                    <div style="width: 110px; height: 4px; background: var(--admin-border); border-radius: 999px; overflow: hidden; margin-top: 3px;">
+                                        <div style="width: @(pct)%; height: 100%; background: @barColor; border-radius: 999px;"></div>
+                                    </div>
+                                }
                             </td>
                             <td>
                                 @if (tenant.IsDeleted)
@@ -258,7 +307,7 @@
                 else
                 {
                     <tr>
-                        <td colspan="9" style="text-align: center; padding: 48px 20px; color: var(--admin-text-muted);">
+                        <td colspan="10" style="text-align: center; padding: 48px 20px; color: var(--admin-text-muted);">
                             <span class="material-symbols-outlined" style="font-size: 40px; color: var(--admin-text-dim); display: block; margin-bottom: 8px;">domain_disabled</span>
                             <div style="font-weight: 600; font-size: 15px; color: var(--admin-text);">No organizations found</div>
                             <div style="font-size: 13px; margin-top: 4px;">Try adjusting your search terms or status filters.</div>
@@ -280,10 +329,10 @@
             <nav class="pagination-nav" aria-label="Tenant Pagination" style="display: flex; align-items: center; gap: 6px;">
                 @if (Model.PageNumber > 1)
                 {
-                    <a href="?pageNumber=1&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status" class="btn-admin btn-admin-secondary btn-admin-sm" title="First Page">
+                    <a href="?pageNumber=1&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status&storage=@Model.Storage" class="btn-admin btn-admin-secondary btn-admin-sm" title="First Page">
                         <span class="material-symbols-outlined" style="font-size: 16px;">first_page</span>
                     </a>
-                    <a href="?pageNumber=@(Model.PageNumber - 1)&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status" class="btn-admin btn-admin-secondary btn-admin-sm" title="Previous Page">
+                    <a href="?pageNumber=@(Model.PageNumber - 1)&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status&storage=@Model.Storage" class="btn-admin btn-admin-secondary btn-admin-sm" title="Previous Page">
                         <span class="material-symbols-outlined" style="font-size: 16px;">chevron_left</span>
                     </a>
                 }
@@ -296,16 +345,16 @@
                     }
                     else
                     {
-                        <a href="?pageNumber=@p&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status" class="btn-admin btn-admin-secondary btn-admin-sm" style="min-width: 32px; justify-content: center;">@p</a>
+                        <a href="?pageNumber=@p&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status&storage=@Model.Storage" class="btn-admin btn-admin-secondary btn-admin-sm" style="min-width: 32px; justify-content: center;">@p</a>
                     }
                 }
 
                 @if (Model.PageNumber < Model.TotalPages)
                 {
-                    <a href="?pageNumber=@(Model.PageNumber + 1)&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status" class="btn-admin btn-admin-secondary btn-admin-sm" title="Next Page">
+                    <a href="?pageNumber=@(Model.PageNumber + 1)&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status&storage=@Model.Storage" class="btn-admin btn-admin-secondary btn-admin-sm" title="Next Page">
                         <span class="material-symbols-outlined" style="font-size: 16px;">chevron_right</span>
                     </a>
-                    <a href="?pageNumber=@Model.TotalPages&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status" class="btn-admin btn-admin-secondary btn-admin-sm" title="Last Page">
+                    <a href="?pageNumber=@Model.TotalPages&pageSize=@Model.PageSize&search=@Model.Search&status=@Model.Status&storage=@Model.Storage" class="btn-admin btn-admin-secondary btn-admin-sm" title="Last Page">
                         <span class="material-symbols-outlined" style="font-size: 16px;">last_page</span>
                     </a>
                 }

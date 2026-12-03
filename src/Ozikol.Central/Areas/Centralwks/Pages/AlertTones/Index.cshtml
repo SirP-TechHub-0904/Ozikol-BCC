@@ -1,0 +1,226 @@
+@page "/centralwks/alert-tones"
+@model Ozikol.Central.Areas.Centralwks.Pages.AlertTones.IndexModel
+@{
+    ViewData["Title"] = "Platform Alert Tones & Ringtones";
+    ViewData["BreadcrumbSection"] = "System";
+}
+
+<div class="admin-page-header">
+    <div class="admin-title-group">
+        <h1 class="admin-title">Platform Alert Tones &amp; Ringtones</h1>
+        <p class="admin-subtitle">
+            Upload audio alert tones once to Cloudflare R2 and share them across every tenant for <strong>Store Orders</strong>, <strong>Shifts</strong>, <strong>Chat</strong>, and <strong>Support</strong>.
+        </p>
+    </div>
+    <div class="admin-actions" style="display:flex; gap:10px; align-items:center;">
+        <span style="font-size:12px; font-weight:700; padding:6px 12px; border-radius:999px; background:@(Model.IsR2Configured ? "#ecfdf5" : "#fffbeb"); color:@(Model.IsR2Configured ? "#047857" : "#b45309"); border:1px solid @(Model.IsR2Configured ? "#bbf7d0" : "#fde68a");">
+            @(Model.IsR2Configured ? "Storage: Cloudflare R2 CDN" : "Storage: Local Fallback (Configure R2 in Settings)")
+        </span>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(Model.StatusMessage))
+{
+    <div style="background:#ecfdf5; border:1px solid #bbf7d0; color:#047857; padding:12px 16px; border-radius:10px; margin-bottom:18px; font-weight:600; font-size:13.5px;">
+        @Model.StatusMessage
+    </div>
+}
+@if (!string.IsNullOrEmpty(Model.ErrorMessage))
+{
+    <div style="background:#fef2f2; border:1px solid #fecaca; color:#b91c1c; padding:12px 16px; border-radius:10px; margin-bottom:18px; font-weight:600; font-size:13.5px;">
+        @Model.ErrorMessage
+    </div>
+}
+
+<!-- Upload New Alert Tone Card -->
+<div class="admin-card" style="margin-bottom: 22px;">
+    <div style="display:flex; align-items:center; gap:8px; margin-bottom:14px; padding-bottom:10px; border-bottom:1px solid var(--admin-border, #e2e8f0);">
+        <span class="material-symbols-outlined" style="color:#0050E5;">upload_file</span>
+        <h2 style="margin:0; font-size:15px; font-weight:700;">Upload New Alert Tone</h2>
+    </div>
+
+    <form method="post" asp-page-handler="Upload" enctype="multipart/form-data">
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap:14px; align-items:end;">
+            <div>
+                <label style="display:block; font-size:12px; font-weight:700; margin-bottom:5px;">Tone Name *</label>
+                <input type="text" name="name" required placeholder="e.g. Kitchen Bell, Cash Register" style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:13.5px; box-sizing:border-box;" />
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:700; margin-bottom:5px;">Primary Category *</label>
+                <select name="category" style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:13.5px; background:#fff;">
+                    <option value="Order">Order Alerts (Store / POS)</option>
+                    <option value="Shift">Shift &amp; Workforce Alerts</option>
+                    <option value="Chat">Chat &amp; Messaging</option>
+                    <option value="Support">Support &amp; Helpdesk</option>
+                    <option value="General">General Notifications</option>
+                </select>
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:700; margin-bottom:5px;">Audio File (.mp3, .wav, .ogg, .m4a · Max 3 MB) *</label>
+                <input type="file" name="audioFile" required accept=".mp3,.wav,.ogg,.m4a,audio/mpeg,audio/wav,audio/ogg,audio/mp4" style="width:100%; padding:7px 10px; border:1px solid #cbd5e1; border-radius:8px; font-size:13px; background:#fff; box-sizing:border-box;" />
+            </div>
+            <div>
+                <label style="display:block; font-size:12px; font-weight:700; margin-bottom:5px;">Description (Optional)</label>
+                <input type="text" name="description" placeholder="e.g. Crisp high-volume bell for busy kitchens" style="width:100%; padding:9px 12px; border:1px solid #cbd5e1; border-radius:8px; font-size:13.5px; box-sizing:border-box;" />
+            </div>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-top:14px;">
+            <label style="display:inline-flex; align-items:center; gap:8px; font-size:13px; font-weight:600; cursor:pointer;">
+                <input type="checkbox" name="isDefaultForCategory" value="true" />
+                <span>Set as Platform Default tone for this category</span>
+            </label>
+            <button type="submit" class="btn-admin btn-admin-primary">
+                <span class="material-symbols-outlined" style="font-size:18px;">cloud_upload</span>
+                <span>Upload &amp; Publish Tone</span>
+            </button>
+        </div>
+    </form>
+</div>
+
+<!-- Category Filter Pills -->
+<div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+    @{
+        var activeCat = string.IsNullOrWhiteSpace(Model.CategoryFilter) ? "all" : Model.CategoryFilter;
+    }
+    <a href="/centralwks/alert-tones" style="padding:6px 14px; border-radius:999px; font-size:12.5px; font-weight:700; text-decoration:none; background:@(activeCat == "all" ? "#0050E5" : "#fff"); color:@(activeCat == "all" ? "#fff" : "#475569"); border:1px solid @(activeCat == "all" ? "#0050E5" : "#cbd5e1");">All Categories</a>
+    @foreach (var cat in Ozikol.Central.Areas.Centralwks.Pages.AlertTones.IndexModel.AllowedCategories)
+    {
+        var isSel = activeCat.Equals(cat, StringComparison.OrdinalIgnoreCase);
+        <a href="/centralwks/alert-tones?CategoryFilter=@cat" style="padding:6px 14px; border-radius:999px; font-size:12.5px; font-weight:700; text-decoration:none; background:@(isSel ? "#0050E5" : "#fff"); color:@(isSel ? "#fff" : "#475569"); border:1px solid @(isSel ? "#0050E5" : "#cbd5e1");">@cat</a>
+    }
+</div>
+
+<!-- Uploaded Tones Library Table -->
+<div class="admin-card" style="padding:0; overflow:hidden;">
+    <div style="overflow-x:auto;">
+        <table style="width:100%; border-collapse:collapse; text-align:left;">
+            <thead>
+                <tr style="background:#f8fafc; border-bottom:1px solid #e2e8f0; font-size:11.5px; text-transform:uppercase; color:#475569;">
+                    <th style="padding:12px 14px; width:50px; text-align:center;">S/N</th>
+                    <th style="padding:12px 14px; width:90px;">Preview</th>
+                    <th style="padding:12px 14px;">Tone Name</th>
+                    <th style="padding:12px 14px;">Category</th>
+                    <th style="padding:12px 14px;">Size / Format</th>
+                    <th style="padding:12px 14px; text-align:center;">Status</th>
+                    <th style="padding:12px 14px; text-align:right;">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (!Model.Tones.Any())
+                {
+                    <tr>
+                        <td colspan="7" style="padding:42px 16px; text-align:center; color:#64748b;">
+                            <span class="material-symbols-outlined" style="font-size:40px; color:#94a3b8; display:block; margin-bottom:6px;">notifications_active</span>
+                            <strong>No platform alert tones uploaded yet.</strong>
+                            <div style="font-size:12.5px; margin-top:4px;">Upload an MP3 or WAV above — every tenant will be able to pick it immediately.</div>
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    int idx = 0;
+                    foreach (var tone in Model.Tones)
+                    {
+                        idx++;
+                        var kb = Math.Max(1, Math.Round(tone.FileSizeBytes / 1024.0, 1));
+                        <tr style="border-bottom:1px solid #f1f5f9; font-size:13.5px;">
+                            <td style="padding:12px 14px; text-align:center; font-weight:600; color:#64748b;">@idx</td>
+                            <td style="padding:12px 14px;">
+                                <button type="button" class="btn-tone-play" data-url="@tone.FileUrl" onclick="togglePreviewTone(this)"
+                                        style="display:inline-flex; align-items:center; gap:4px; padding:6px 11px; border-radius:999px; border:1px solid #0050E5; background:rgba(0,80,229,0.07); color:#0050E5; font-size:12px; font-weight:700; cursor:pointer;">
+                                    <span class="material-symbols-outlined" style="font-size:16px;">play_arrow</span>
+                                    <span>Play</span>
+                                </button>
+                            </td>
+                            <td style="padding:12px 14px;">
+                                <div style="font-weight:700; color:#0f172a; display:flex; align-items:center; gap:8px;">
+                                    <span>@tone.Name</span>
+                                    @if (tone.IsDefaultForCategory)
+                                    {
+                                        <span style="font-size:10.5px; font-weight:700; padding:2px 7px; border-radius:999px; background:#eff6ff; color:#0050E5; border:1px solid #bfdbfe;">Default</span>
+                                    }
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(tone.Description))
+                                {
+                                    <div style="font-size:12px; color:#64748b; margin-top:2px;">@tone.Description</div>
+                                }
+                            </td>
+                            <td style="padding:12px 14px;">
+                                <span style="font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:999px; background:#f1f5f9; color:#334155;">@tone.Category</span>
+                            </td>
+                            <td style="padding:12px 14px; font-size:12.5px; color:#64748b;">
+                                @kb KB · @tone.ContentType
+                            </td>
+                            <td style="padding:12px 14px; text-align:center;">
+                                <span style="font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:999px; background:@(tone.IsActive ? "#ecfdf5" : "#f1f5f9"); color:@(tone.IsActive ? "#047857" : "#64748b");">
+                                    @(tone.IsActive ? "Active" : "Paused")
+                                </span>
+                            </td>
+                            <td style="padding:12px 14px; text-align:right; white-space:nowrap;">
+                                @if (!tone.IsDefaultForCategory)
+                                {
+                                    <form method="post" asp-page-handler="SetDefault" style="display:inline;">
+                                        <input type="hidden" name="id" value="@tone.Id" />
+                                        <button type="submit" style="padding:5px 9px; border-radius:6px; border:1px solid #cbd5e1; background:#fff; color:#0050E5; font-size:11.5px; font-weight:600; cursor:pointer; margin-right:4px;">Set Default</button>
+                                    </form>
+                                }
+                                <form method="post" asp-page-handler="ToggleActive" style="display:inline;">
+                                    <input type="hidden" name="id" value="@tone.Id" />
+                                    <button type="submit" style="padding:5px 9px; border-radius:6px; border:1px solid #cbd5e1; background:#fff; color:#334155; font-size:11.5px; font-weight:600; cursor:pointer; margin-right:4px;">@(tone.IsActive ? "Pause" : "Activate")</button>
+                                </form>
+                                <form method="post" asp-page-handler="Delete" style="display:inline;" onsubmit="return confirm('Delete this alert tone?');">
+                                    <input type="hidden" name="id" value="@tone.Id" />
+                                    <button type="submit" style="padding:5px 9px; border-radius:6px; border:1px solid #fecaca; background:#fef2f2; color:#dc2626; font-size:11.5px; font-weight:600; cursor:pointer;">Delete</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@section Scripts {
+<script>
+    let activeAudio = null;
+    let activeBtn = null;
+
+    function resetBtn(btn) {
+        if (!btn) return;
+        btn.querySelector('.material-symbols-outlined').textContent = 'play_arrow';
+        btn.querySelector('span:last-child').textContent = 'Play';
+    }
+
+    function togglePreviewTone(btn) {
+        const url = btn.getAttribute('data-url');
+        if (activeAudio && activeBtn === btn) {
+            activeAudio.pause();
+            activeAudio.currentTime = 0;
+            activeAudio = null;
+            resetBtn(btn);
+            activeBtn = null;
+            return;
+        }
+        if (activeAudio) {
+            activeAudio.pause();
+            resetBtn(activeBtn);
+        }
+        activeAudio = new Audio(url);
+        activeBtn = btn;
+        btn.querySelector('.material-symbols-outlined').textContent = 'stop';
+        btn.querySelector('span:last-child').textContent = 'Stop';
+        activeAudio.onended = () => {
+            resetBtn(btn);
+            activeAudio = null;
+            activeBtn = null;
+        };
+        activeAudio.play().catch(() => {
+            resetBtn(btn);
+            activeAudio = null;
+            activeBtn = null;
+        });
+    }
+</script>
+}

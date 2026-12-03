@@ -18,7 +18,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
         eyebrow="WORKSPACE CONFIGURATION"
         icon="tune"
         title="Workspace Configuration & Branding Studio"
-        subtitle="Manage custom brand assets, website operating modes, interactive widgets, and custom domains."
+        subtitle="Manage custom brand assets, interactive widgets, and custom domains."
         [buttons]="headerButtons"
       ></app-page-header>
 
@@ -45,24 +45,6 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
           <div class="nav-tab-text">
             <span class="tab-title">Brand & Logos</span>
             <span class="tab-sub">Logos, Favicons & Copy</span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          class="studio-nav-btn"
-          [class.active]="activeTab === 'ecommerce'"
-          (click)="setTab('ecommerce')"
-        >
-          <span class="material-symbols-outlined nav-tab-icon">storefront</span>
-          <div class="nav-tab-text">
-            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-              <span class="tab-title">Website Mode & Store</span>
-              <span class="tab-mode-mini-pill" [class.pill-store]="store.storeOperatingMode === 'ecommerce'">
-                {{ store.storeOperatingMode === 'ecommerce' ? 'Store Default' : 'Website Default' }}
-              </span>
-            </div>
-            <span class="tab-sub">Standard Site vs. Online Store</span>
           </div>
         </button>
 
@@ -3458,7 +3440,8 @@ export class SettingsComponent implements OnInit {
   }
 
   setTab(tab: 'brand' | 'colors' | 'templates' | 'ecommerce' | 'storage' | 'domain' | 'widgets'): void {
-    this.activeTab = tab;
+    // Store configuration now lives inside the dedicated Store modular feature (/store/console/settings)
+    this.activeTab = tab === 'ecommerce' ? 'brand' : tab;
     this.updateHeaderButtonText();
   }
 

@@ -113,7 +113,7 @@ namespace Ozikol.MasterDomain.Models
 
             // Suite E: Finance & Commercial Revenue
             ["bcp-invoicing-dues"] = "Invoicing & Dues",
-            ["bcp-store-ecommerce"] = "Commerce Studio",
+            ["bcp-store-ecommerce"] = "Store",
             ["bcp-proposal-pipeline"] = "Proposals & Pipeline",
             ["bcp-grant-ledger"] = "Grants & Donations",
             ["bcp-embedded-banking"] = "Wallets & Treasury",

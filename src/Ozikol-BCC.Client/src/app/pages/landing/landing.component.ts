@@ -15,6 +15,7 @@ import { TemplateHydrationService } from '../admin/content/templates/services/te
 import { ContentHydrationService } from '../admin/content/templates/services/content-hydration.service';
 import { SectionFormCompositorService } from '../admin/content/templates/services/section-form-compositor.service';
 import { HtmlAssemblerService, SectionTemplateUnit, CodeInjectionTag } from '../admin/content/templates/services/html-assembler.service';
+import { StoreCatalogComponent } from '../store/store-catalog.component';
 
 /**
  * Public dynamic website orchestration component.
@@ -28,7 +29,7 @@ import { HtmlAssemblerService, SectionTemplateUnit, CodeInjectionTag } from '../
 @Component({
   selector: 'app-landing',
   standalone: true,
-  imports: [CommonModule, RouterModule, FormsModule],
+  imports: [CommonModule, RouterModule, FormsModule, StoreCatalogComponent],
   encapsulation: ViewEncapsulation.None,
   template: `
     <!-- Top Progress / Loader -->
@@ -54,10 +55,19 @@ import { HtmlAssemblerService, SectionTemplateUnit, CodeInjectionTag } from '../
     <!-- Dynamic Live Hydrated Site -->
     <div *ngIf="!loading && !error" class="public-dynamic-site-wrapper" [class.mobile-menu-active]="mobileMenuOpen" [class.oz-preview-shell]="previewMode" [class.oz-compact-preview]="compactPreview">
       <!-- Rendered HTML Blocks (Menu, Hero/Breadcrumb, Sections, Footer) -->
-      <main *ngIf="!embeddedShellMode" class="dynamic-rendered-content" [innerHTML]="safeRenderedHtml"></main>
+      <main *ngIf="!embeddedShellMode && !isStoreLandingMode" class="dynamic-rendered-content" [innerHTML]="safeRenderedHtml"></main>
+
+      <!-- Default Storefront Landing Mode (/): Renders Storefront directly at / inside Store Navigation + Active Template Footer + Head/Body/Footer Code Injections -->
+      <main *ngIf="isStoreLandingMode" class="dynamic-rendered-content">
+        <div class="oz-embedded-top-shell" [innerHTML]="safeEmbeddedTopHtml"></div>
+        <section class="oz-store-landing-body" style="width: 100%; min-height: 60vh;">
+          <app-store-catalog></app-store-catalog>
+        </section>
+        <div class="oz-embedded-bottom-shell" [innerHTML]="safeEmbeddedBottomHtml"></div>
+      </main>
 
       <!-- When embeddedShellMode is active, inject projected <ng-content> into the exact body section slot between Breadcrumb and Footer -->
-      <main *ngIf="embeddedShellMode" class="dynamic-rendered-content">
+      <main *ngIf="embeddedShellMode && !isStoreLandingMode" class="dynamic-rendered-content">
         <div class="oz-embedded-top-shell" [innerHTML]="safeEmbeddedTopHtml"></div>
         <section class="oz-embedded-body-slot bg-light">
           <div class="container" style="max-width: 720px; margin: 0 auto;">
@@ -739,6 +749,9 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
    * When true, renders the live Website Header/Menu + Breadcrumb above `<ng-content>` and the live Website Footer below `<ng-content>`.
    */
   @Input() embeddedShellMode: boolean = false;
+  isStoreLandingMode: boolean = false;
+  isStoreDefaultSite: boolean = false;
+  storeNavContext: any = null;
 
   /**
    * When true, renders inside an admin preview container without locking/unlocking document body scroll or intercepting clicks.
@@ -1080,6 +1093,9 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
         // Concurrently fetch active ticker items if breaking news ribbon is enabled
         await this.fetchTickerItems();
 
+        // Check Store operating mode so Default Landing Mode uses Store Navigation across all pages and renders Storefront directly at /
+        await this.fetchStoreShellContext();
+
         // Embedded Shell Mode: Wraps projected content (<ng-content>) inside live Website Header/Breadcrumb and Footer
         if (this.embeddedShellMode) {
           await this.composeEmbeddedShell();
@@ -1094,6 +1110,14 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
           this.router.navigate(['/register']);
           return;
         } else if (!this.currentSlug || this.currentSlug === 'home') {
+          // 0. Storefront Default Landing Mode: Render directly at / (no /store redirect) inside Store Navigation + Active Template Footer + Code Injections
+          if (!this.currentSlug && this.isStoreDefaultSite) {
+            this.isStoreLandingMode = true;
+            this.composeEmbeddedShell(true);
+            return;
+          }
+          this.isStoreLandingMode = false;
+
           // 1. Homepage Rendering
           await Promise.all([
             this.fetchHomeSections(),
@@ -4134,10 +4158,12 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       loginText: loginText,
       LoginText: loginText,
       loginUrl: loginUrl,
-      LoginUrl: loginUrl
+      LoginUrl: loginUrl,
+      store: this.storeNavContext
     };
 
-    let html = this.contentHydration.hydrate(rawHtml, menuContext, 'menu');
+    const navCategory = (this.isStoreDefaultSite && this.storeNavContext) ? 'store_nav' : 'menu';
+    let html = this.contentHydration.hydrate(rawHtml, menuContext, navCategory);
 
     // Highlight active link matching activeSlug
     if (activeSlug) {
@@ -4607,8 +4633,46 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
     ).toString().trim();
   }
 
+  private async fetchStoreShellContext(): Promise<void> {
+    try {
+      const boot: any = await new Promise((resolve) => {
+        this.apiService.get<any>('StorePublicApi/bootstrap').subscribe({
+          next: (res) => resolve(res?.isSuccess ? res.data : null),
+          error: () => resolve(null)
+        });
+      });
+      this.isStoreDefaultSite = !!(boot?.storefrontEnabled && boot?.storeOperatingMode === 'landing');
+      if (this.isStoreDefaultSite) {
+        const catRes: any = await new Promise((resolve) => {
+          this.apiService.get<any>('ProductsApi/public/catalog?pageSize=36').subscribe({
+            next: (res) => resolve(res?.isSuccess ? res.data : null),
+            error: () => resolve(null)
+          });
+        });
+        this.storeNavContext = {
+          isDefaultLanding: true,
+          displayName: boot.storeDisplayName || this.brandName || 'Store',
+          currencySymbol: catRes?.currencySymbol || boot.currencySymbol || '',
+          cartCount: this.cartService.getItemCount(),
+          categories: catRes?.categories || [],
+          products: catRes?.items || []
+        };
+      }
+    } catch {
+      this.isStoreDefaultSite = false;
+    }
+  }
+
   private findActiveTemplate(category: string): any {
     const target = (category || '').toLowerCase().replace(/[-_]/g, '');
+    // When Store is the default landing site, prefer active Store Navigation (store_nav) across all pages
+    if (target === 'menu' && this.isStoreDefaultSite) {
+      const storeNav = this.activeTemplates.find(t => {
+        const cat = (t.categoryKey || t.category || '').toLowerCase().replace(/[-_]/g, '');
+        return cat === 'storenav' || cat === 'storenavigation';
+      });
+      if (storeNav) return storeNav;
+    }
     return this.activeTemplates.find(t => {
       const cat = (t.categoryKey || t.category || '').toLowerCase().replace(/[-_]/g, '');
       const key = (t.templateKey || t.variantCode || '').toLowerCase().replace(/[-_]/g, '');
@@ -4915,29 +4979,31 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
    * Composes the embedded page using the exact same `HtmlAssemblerService.assemblePageBundle`
    * and `finalizeRender` pipeline as `composeContentPage()` — zero replica markup.
    */
-  private composeEmbeddedShell(): void {
-    const pageTitle = this.embeddedPageTitle || 'Create Your Account';
-    const pageDesc = this.embeddedPageSubtitle || '';
+  private composeEmbeddedShell(forStoreLanding: boolean = false): void {
+    const pageTitle = forStoreLanding
+      ? (this.storeNavContext?.displayName || this.brandName || 'Store')
+      : (this.embeddedPageTitle || 'Create Your Account');
+    const pageDesc = forStoreLanding ? '' : (this.embeddedPageSubtitle || '');
 
-    // Synchronize browser tab title and OpenGraph / Twitter meta tags for embedded public pages (e.g. /form-success, /register)
+    // Synchronize browser tab title and OpenGraph / Twitter meta tags for embedded public pages (e.g. /form-success, /register, or / default Storefront)
     this.updatePageSeoMeta(
-      this.brandName ? `${pageTitle} | ${this.brandName}` : pageTitle,
+      this.brandName && pageTitle !== this.brandName ? `${pageTitle} | ${this.brandName}` : pageTitle,
       pageDesc || this.brandInfo?.companyDescription
     );
 
-    // 1. Navigation Header Section Unit (exact same active menu template)
+    // 1. Navigation Header Section Unit (Store Navigation when Store is default site, else active menu template)
     const menuTemplate = this.findActiveTemplate('menu');
     const headerSection: SectionTemplateUnit | undefined = menuTemplate ? {
       id: menuTemplate.id,
       name: menuTemplate.name,
       category: 'menu',
-      html: this.hydrateMenu(menuTemplate.htmlTemplate, 'register'),
+      html: this.hydrateMenu(menuTemplate.htmlTemplate, forStoreLanding ? 'home' : 'register'),
       css: menuTemplate.cssStyles,
       js: menuTemplate.jsScript
     } : undefined;
 
-    // 2. Breadcrumb Header Section Unit (exact same active breadcrumb template & tenant page background image)
-    const breadcrumbSection = this.buildFallbackBreadcrumbSection(pageTitle, pageDesc);
+    // 2. Breadcrumb Header Section Unit (omitted when rendering full Storefront at /)
+    const breadcrumbSection = forStoreLanding ? undefined : this.buildFallbackBreadcrumbSection(pageTitle, pageDesc);
 
     // 3. Body Slot Marker (splits top and bottom around <ng-content> in finalizeRender)
     const bodySectionsList: SectionTemplateUnit[] = [{

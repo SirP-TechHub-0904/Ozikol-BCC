@@ -2,6 +2,8 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { ApiService } from '../../core/services/api.service';
+import { StorePresenceService } from '../../core/services/store-presence.service';
 import { CartService, CartItem } from '../../core/services/cart.service';
 
 @Component({
@@ -15,7 +17,7 @@ import { CartService, CartItem } from '../../core/services/cart.service';
       <div *ngIf="items.length === 0" class="empty-cart-card">
         <span class="material-symbols-outlined empty-icon">shopping_cart</span>
         <h2>Your cart is currently empty</h2>
-        <p>Explore software packages, consultation hours, digital licenses, or merchandise.</p>
+        <p>Browse our store catalog to add items to your cart.</p>
         <a routerLink="/store" class="btn btn-primary" style="margin-top: 16px;">
           <span class="material-symbols-outlined">storefront</span>
           <span>Browse Storefront</span>
@@ -46,7 +48,7 @@ import { CartService, CartItem } from '../../core/services/cart.service';
                     </div>
                   </div>
                 </td>
-                <td style="text-align: right;" class="unit-price">\${{ item.price | number:'1.2-2' }}</td>
+                <td style="text-align: right;" class="unit-price">{{ currencySymbol }}{{ item.price | number:'1.2-2' }}</td>
                 <td style="text-align: center;">
                   <div class="qty-control">
                     <button type="button" (click)="cartService.updateQuantity(item.productId, item.quantity - 1)" class="btn-qty">-</button>
@@ -54,7 +56,7 @@ import { CartService, CartItem } from '../../core/services/cart.service';
                     <button type="button" (click)="cartService.updateQuantity(item.productId, item.quantity + 1)" class="btn-qty">+</button>
                   </div>
                 </td>
-                <td style="text-align: right;" class="line-total">\${{ (item.price * item.quantity) | number:'1.2-2' }}</td>
+                <td style="text-align: right;" class="line-total">{{ currencySymbol }}{{ (item.price * item.quantity) | number:'1.2-2' }}</td>
                 <td style="text-align: center;">
                   <button type="button" (click)="cartService.removeItem(item.productId)" class="btn-remove" title="Remove Item">✕</button>
                 </td>
@@ -77,16 +79,16 @@ import { CartService, CartItem } from '../../core/services/cart.service';
 
           <div class="summary-line">
             <span>Items ({{ cartService.getItemCount() }})</span>
-            <span>\${{ cartService.getSubtotal() | number:'1.2-2' }}</span>
+            <span>{{ currencySymbol }}{{ cartService.getSubtotal() | number:'1.2-2' }}</span>
           </div>
           <div class="summary-line">
             <span>Estimated Taxes</span>
-            <span>\${{ 0 | number:'1.2-2' }}</span>
+            <span>{{ currencySymbol }}{{ 0 | number:'1.2-2' }}</span>
           </div>
 
           <div class="summary-total-line">
             <span>Order Total</span>
-            <span class="total-amount">\${{ cartService.getSubtotal() | number:'1.2-2' }}</span>
+            <span class="total-amount">{{ currencySymbol }}{{ cartService.getSubtotal() | number:'1.2-2' }}</span>
           </div>
 
           <a routerLink="/store/checkout" class="btn btn-primary btn-block btn-lg" style="margin-top: 20px;">
@@ -96,14 +98,14 @@ import { CartService, CartItem } from '../../core/services/cart.service';
 
           <div class="security-badge">
             <span class="material-symbols-outlined">verified_user</span>
-            <span>Encrypted SSL Commercial Checkout</span>
+            <span>Encrypted SSL Checkout</span>
           </div>
         </div>
       </div>
     </div>
   `,
   styles: [`
-    .cart-page-container { width: 100%; max-width: 1200px; margin: 0 auto; padding: 32px 20px; box-sizing: border-box; }
+    .cart-page-container { width: 100%; padding: 24px; box-sizing: border-box; }
     .cart-title { font-size: 26px; font-weight: 800; color: #0f172a; margin-bottom: 24px; }
 
     .empty-cart-card {
@@ -153,22 +155,36 @@ import { CartService, CartItem } from '../../core/services/cart.service';
 })
 export class StoreCartComponent implements OnInit {
   items: CartItem[] = [];
+  currencySymbol = '';
+  currencyCode = '';
 
-  constructor(public cartService: CartService, private router: Router) {}
+  constructor(
+    public cartService: CartService,
+    private api: ApiService,
+    private router: Router,
+    private presence: StorePresenceService
+  ) {}
 
   ngOnInit(): void {
+    this.presence.trackPage('Shopping Cart');
     this.cartService.items$.subscribe(items => {
       this.items = items;
+    });
+    this.api.get<any>('StorePublicApi/bootstrap').subscribe({
+      next: (res) => {
+        this.currencySymbol = res?.data?.currencySymbol || '';
+        this.currencyCode = res?.data?.currencyCode || '';
+      }
     });
   }
 
   getTypeName(type: number): string {
     switch (type) {
-      case 0: return 'Software Download';
-      case 1: return 'Professional Service';
-      case 2: return 'Physical Good';
+      case 0: return 'Digital';
+      case 1: return 'Service';
+      case 2: return 'Physical';
       case 3: return 'Subscription';
-      default: return 'Commercial Item';
+      default: return 'Item';
     }
   }
 }

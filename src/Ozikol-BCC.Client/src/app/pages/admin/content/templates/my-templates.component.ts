@@ -3,6 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute, RouterModule } from '@angular/router';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { ToastService } from '../../../../core/services/toast.service';
 import { ApiService } from '../../../../core/services/api.service';
 import { TemplateHydrationService } from './services/template-hydration.service';
@@ -13,6 +15,24 @@ import { UniversalPreviewModalComponent } from './universal-preview-modal/univer
 import { TemplateSecurityModalComponent } from './template-security-modal/template-security-modal.component';
 import { TemplateSecurityScannerService, SecurityScanOverride } from './services/template-security-scanner.service';
 import { MonacoLoaderService } from './services/monaco-loader.service';
+
+const STORE_CATEGORY_IDS: readonly string[] = [
+  'store_nav',
+  'store_banner',
+  'store_catalog',
+  'store_product_detail',
+  'store_cart',
+  'store_checkout'
+];
+
+const STORE_CATEGORY_TABS = [
+  { id: 'store_nav', name: 'Store Navigation', icon: 'storefront' },
+  { id: 'store_banner', name: 'Store Banners', icon: 'campaign' },
+  { id: 'store_catalog', name: 'Storefront & Catalog', icon: 'shopping_bag' },
+  { id: 'store_product_detail', name: 'Product Details', icon: 'inventory_2' },
+  { id: 'store_cart', name: 'Shopping Cart & Drawer', icon: 'shopping_cart' },
+  { id: 'store_checkout', name: 'Store Checkout & Tracker', icon: 'point_of_sale' }
+];
 
 export interface InstalledTemplateItem {
   id: string;
@@ -67,7 +87,7 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
   selectedCategory: string = 'all';
   viewMode: 'grid' | 'table' = 'grid';
 
-  categories = [
+  readonly baseCategories = [
     { id: 'menu', name: 'Navigation', icon: 'menu' },
     { id: 'hero', name: 'Hero Sliders', icon: 'view_carousel' },
     { id: 'breadcrumb', name: 'Breadcrumbs & Page Banner', icon: 'alt_route' },
@@ -76,6 +96,11 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
     { id: 'blog', name: 'Blogs & Articles', icon: 'newspaper' },
     { id: 'blog_detail', name: 'Blog Details', icon: 'article' }
   ];
+
+  isStoreFeatureActive: boolean = false;
+  private storeDefaultsProvisionedOnce: boolean = false;
+
+  categories: Array<{ id: string; name: string; icon: string }> = [...this.baseCategories];
 
   selectedGroup: string = 'all';
   previewActivePageSlug: 'home' | 'about' | 'services' | 'request-service' | 'blog' | 'blog-detail' | 'contact' = 'home';
@@ -106,6 +131,7 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
   reinstallingDefaults: boolean = false;
   reinstallingTemplatesOnly: boolean = false;
   seedingFullSuite: boolean = false;
+  resettingTemplateId: string | null = null;
 
   // Code Injection Modal State
   showTagModal: boolean = false;
@@ -967,7 +993,17 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
   activeBlogId: string = '';
   activeBreadcrumbId: string = '';
   activeEcommerceId: string = 'ecom-01';
-  singletonCategories: string[] = ['menu', 'hero', 'footer', 'blog'];
+  singletonCategories: string[] = [
+    'menu',
+    'hero',
+    'footer',
+    'blog',
+    'store_nav',
+    'store_catalog',
+    'store_product_detail',
+    'store_cart',
+    'store_checkout'
+  ];
 
   /** Flag indicating active background AI navbar analysis and placeholder transformation */
   isAiTransforming: boolean = false;
@@ -1014,10 +1050,95 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
       error: () => {}
     });
 
+    this.resolveStoreFeatureState();
     this.loadInstalledTemplates();
     this.loadAllCodeInjections();
     this.loadAvailablePages();
     this.loadEditorTokens();
+  }
+
+  /**
+   * Resolves whether the Store feature (`bcp-store-ecommerce`) is actively subscribed/installed
+   * for the current tenant. Store template categories are strictly hidden when inactive.
+   */
+  private resolveStoreFeatureState(): void {
+    const syncCategories = (active: boolean) => {
+      this.isStoreFeatureActive = active;
+      this.categories = active
+        ? [...this.baseCategories, ...STORE_CATEGORY_TABS]
+        : [...this.baseCategories];
+      if (!active && STORE_CATEGORY_IDS.includes(this.selectedCategory)) {
+        this.selectedCategory = 'all';
+      }
+      this.applyFilters();
+      if (active) {
+        this.provisionMissingDefaultStoreTemplates();
+      }
+    };
+
+    try {
+      const raw = localStorage.getItem('bcp_active_feature_codes');
+      if (raw) {
+        const list: string[] = JSON.parse(raw);
+        if (Array.isArray(list)) {
+          const hasStore = list.some(c => String(c).toLowerCase() === 'bcp-store-ecommerce');
+          syncCategories(hasStore);
+          return;
+        }
+      }
+    } catch {
+      // Fall through to authoritative Billing API check
+    }
+
+    this.api.get<any>('billing/features').subscribe({
+      next: (res) => {
+        const activeSet = new Set<string>();
+        if (res && (res.success || res.isSuccess) && res.data) {
+          const all: any[] = [...(res.data.included || []), ...(res.data.subscribed || [])];
+          for (const item of all) {
+            if (item && item.featureCode && item.isActive && item.isAvailableForUse !== false) {
+              activeSet.add(String(item.featureCode).toLowerCase());
+            }
+          }
+          localStorage.setItem('bcp_active_feature_codes', JSON.stringify(Array.from(activeSet)));
+        }
+        syncCategories(activeSet.has('bcp-store-ecommerce'));
+      },
+      error: () => {
+        syncCategories(false);
+      }
+    });
+  }
+
+  /**
+   * Requests the backend to seed any missing default Storefront templates from Central MasterDomain blueprints
+   * ONLY when the Store feature (`bcp-store-ecommerce`) is active and installed.
+   */
+  private provisionMissingDefaultStoreTemplates(): void {
+    if (!this.isStoreFeatureActive || this.storeDefaultsProvisionedOnce || this.loadingTemplates) {
+      return;
+    }
+
+    const hasMissingStoreCategory = STORE_CATEGORY_IDS.some(catId =>
+      !this.installedTemplates.some(t => this.matchesCategory(t.category, catId))
+    );
+
+    if (!hasMissingStoreCategory) {
+      this.storeDefaultsProvisionedOnce = true;
+      return;
+    }
+
+    this.storeDefaultsProvisionedOnce = true;
+    this.api.post<any>('ContentApi/templates/seed-store-defaults', {}).subscribe({
+      next: (res) => {
+        if (res?.data?.seededCount > 0) {
+          this.loadInstalledTemplates();
+        }
+      },
+      error: () => {
+        // Non-blocking: backend may still be restarting or Store not yet initialized
+      }
+    });
   }
 
   ngOnDestroy(): void {
@@ -2856,9 +2977,11 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
           }
 
           this.applyFilters();
+          this.provisionMissingDefaultStoreTemplates();
         } else {
           this.installedTemplates = [];
           this.applyFilters();
+          this.provisionMissingDefaultStoreTemplates();
         }
       },
       error: () => {
@@ -2965,6 +3088,18 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
         return { icon: 'article', gradient: 'linear-gradient(135deg, #d97706 0%, #92400e 100%)', badge: 'Editorial', subtitle: 'Article Detail' };
       case 'newsletter':
         return { icon: 'mail', gradient: 'linear-gradient(135deg, #10b981 0%, #047857 100%)', badge: 'Newsletter', subtitle: 'Subscription Bar' };
+      case 'store_nav':
+        return { icon: 'storefront', gradient: 'linear-gradient(135deg, #0050e5 0%, #1d4ed8 100%)', badge: 'Store Nav', subtitle: 'Store Navigation' };
+      case 'store_banner':
+        return { icon: 'campaign', gradient: 'linear-gradient(135deg, #2563eb 0%, #0f172a 100%)', badge: 'Banner', subtitle: 'Store Promo Banner' };
+      case 'store_catalog':
+        return { icon: 'shopping_bag', gradient: 'linear-gradient(135deg, #0ea5e9 0%, #0050e5 100%)', badge: 'Catalog', subtitle: 'Storefront Catalog' };
+      case 'store_product_detail':
+        return { icon: 'inventory_2', gradient: 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)', badge: 'Product', subtitle: 'Product Details' };
+      case 'store_cart':
+        return { icon: 'shopping_cart', gradient: 'linear-gradient(135deg, #059669 0%, #047857 100%)', badge: 'Cart', subtitle: 'Shopping Cart' };
+      case 'store_checkout':
+        return { icon: 'point_of_sale', gradient: 'linear-gradient(135deg, #0f172a 0%, #334155 100%)', badge: 'Checkout', subtitle: 'Checkout & Tracker' };
       default:
         return { icon: 'view_quilt', gradient: 'linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)', badge: 'Section', subtitle: 'Content Block' };
     }
@@ -3371,6 +3506,30 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
   }
 
   /**
+   * Resets any installed template (CMS or Storefront) back to its latest canonical Central Blueprint.
+   */
+  resetTemplateToDefault(item: InstalledTemplateItem): void {
+    const targetId = item.dbId || item.id || item.variantCode;
+    if (!targetId) return;
+    if (!confirm(`Reset "${item.name}" back to the latest factory default blueprint? Your custom HTML/CSS edits on this template will be replaced.`)) {
+      return;
+    }
+
+    this.resettingTemplateId = item.dbId || item.id;
+    this.api.post<any>(`ContentApi/templates/${encodeURIComponent(targetId)}/reset-default`, {}).subscribe({
+      next: (res) => {
+        this.resettingTemplateId = null;
+        this.toast.success(res?.message || `"${item.name}" reset to default blueprint.`);
+        this.loadInstalledTemplates();
+      },
+      error: (err) => {
+        this.resettingTemplateId = null;
+        this.toast.error(err?.error?.message || `Failed to reset "${item.name}" to default.`);
+      }
+    });
+  }
+
+  /**
    * Legacy backward-compatible delegate for reinstalling defaults.
    */
   confirmReinstallDefaults(): void {
@@ -3399,11 +3558,25 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
     if (filter === 'footer') return item === 'footer';
     if (filter === 'blog') return item === 'blog' || item === 'blogfeed' || item === 'articles' || item === 'news';
     if (filter === 'blogdetail') return item === 'blogdetail' || item === 'articledetail';
+    if (filter === 'storenav') return item === 'storenav' || item === 'storenavigation';
+    if (filter === 'storebanner') return item === 'storebanner' || item === 'storebanners';
+    if (filter === 'storecatalog') return item === 'storecatalog' || item === 'storefront';
+    if (filter === 'storeproductdetail') return item === 'storeproductdetail' || item === 'productdetail';
+    if (filter === 'storecart') return item === 'storecart' || item === 'shoppingcart';
+    if (filter === 'storecheckout') return item === 'storecheckout' || item === 'checkout';
     return false;
+  }
+
+  private isStoreCategory(cat: string): boolean {
+    if (!cat) return false;
+    return STORE_CATEGORY_IDS.some(id => this.matchesCategory(cat, id));
   }
 
   applyFilters(): void {
     let list = [...this.installedTemplates];
+    if (!this.isStoreFeatureActive) {
+      list = list.filter(t => !this.isStoreCategory(t.category));
+    }
     if (this.selectedGroup !== 'all') {
       list = list.filter(t => (t.groupCode || 'suite_corporate') === this.selectedGroup);
     }
@@ -3428,10 +3601,13 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
   }
 
   getCategoryCount(catId: string): number {
+    const visible = this.isStoreFeatureActive
+      ? this.installedTemplates
+      : this.installedTemplates.filter(t => !this.isStoreCategory(t.category));
     if (this.selectedGroup === 'all') {
-      return this.installedTemplates.filter(t => this.matchesCategory(t.category, catId)).length;
+      return visible.filter(t => this.matchesCategory(t.category, catId)).length;
     }
-    return this.installedTemplates.filter(t => this.matchesCategory(t.category, catId) && (t.groupCode || 'suite_corporate') === this.selectedGroup).length;
+    return visible.filter(t => this.matchesCategory(t.category, catId) && (t.groupCode || 'suite_corporate') === this.selectedGroup).length;
   }
 
   getCategoryName(catId: string): string {

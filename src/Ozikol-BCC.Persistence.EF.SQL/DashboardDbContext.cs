@@ -171,7 +171,13 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
     public DbSet<BcpProduct> BcpProducts { get; set; }
     public DbSet<BcpProductOrder> BcpProductOrders { get; set; }
     public DbSet<BcpProductOrderItem> BcpProductOrderItems { get; set; }
+    public DbSet<BcpTenantPaymentSetting> BcpTenantPaymentSettings { get; set; }
+    public DbSet<BcpTenantDeliverySetting> BcpTenantDeliverySettings { get; set; }
     public DbSet<BcpMarketingCampaign> BcpMarketingCampaigns { get; set; }
+    public DbSet<BcpStoreCoupon> BcpStoreCoupons { get; set; }
+    public DbSet<BcpStoreCouponRedemption> BcpStoreCouponRedemptions { get; set; }
+    public DbSet<BcpAlertSoundPreference> BcpAlertSoundPreferences { get; set; }
+    public DbSet<BcpStoreVisitorSession> BcpStoreVisitorSessions { get; set; }
 
     // --- BCP: Alumni Feature ---
     public DbSet<BcpAlumniProfile> BcpAlumniProfiles { get; set; }
@@ -1138,8 +1144,15 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
             entity.HasIndex(o => new { o.TenantKey, o.IsActive });
         });
 
+        modelBuilder.HasSequence<int>("Seq_BcpClientSiteCode", "dbo")
+            .StartsAt(101)
+            .IncrementsBy(1);
+
         modelBuilder.Entity<BcpClientSite>(entity =>
         {
+            entity.Property(s => s.SiteCode)
+                .HasDefaultValueSql("'SITE-' + CAST(NEXT VALUE FOR dbo.Seq_BcpClientSiteCode AS NVARCHAR(20))")
+                .ValueGeneratedOnAdd();
             entity.HasIndex(s => new { s.TenantKey, s.SiteCode }).IsUnique();
             entity.HasIndex(s => new { s.TenantKey, s.IsActive });
             entity.HasIndex(s => new { s.TenantKey, s.ClientOrganizationId });
@@ -1293,6 +1306,41 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
             entity.Property(c => c.ZeptoMailSendMailToken).HasConversion(NullableEncryptedStringValueConverter.Instance);
             entity.Property(c => c.CustomCloudinaryApiSecret).HasConversion(NullableEncryptedStringValueConverter.Instance);
             entity.Property(c => c.CustomS3SecretKey).HasConversion(NullableEncryptedStringValueConverter.Instance);
+        });
+
+        // --- Store Coupons & Consumption Redemptions ---
+        modelBuilder.Entity<BcpStoreCoupon>(entity =>
+        {
+            entity.HasIndex(c => c.Code).IsUnique();
+            entity.Property(c => c.DiscountValue).HasPrecision(18, 2);
+            entity.Property(c => c.MaxDiscountCap).HasPrecision(18, 2);
+            entity.Property(c => c.MinimumOrderAmount).HasPrecision(18, 2);
+            entity.Property(c => c.TotalDiscountGranted).HasPrecision(18, 2);
+        });
+
+        modelBuilder.Entity<BcpStoreCouponRedemption>(entity =>
+        {
+            entity.HasIndex(r => new { r.BcpStoreCouponId, r.CustomerEmail });
+            entity.Property(r => r.OrderSubtotal).HasPrecision(18, 2);
+            entity.Property(r => r.ShippingFee).HasPrecision(18, 2);
+            entity.Property(r => r.DiscountApplied).HasPrecision(18, 2);
+            entity.HasOne(r => r.Coupon)
+                  .WithMany(c => c.Redemptions)
+                  .HasForeignKey(r => r.BcpStoreCouponId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BcpAlertSoundPreference>(entity =>
+        {
+            entity.HasIndex(p => p.EventKey).IsUnique();
+        });
+
+        modelBuilder.Entity<BcpStoreVisitorSession>(entity =>
+        {
+            entity.HasIndex(v => new { v.SessionId, v.VisitDateUtc }).IsUnique();
+            entity.HasIndex(v => v.VisitDateUtc);
+            entity.HasIndex(v => v.LastSeenUtc);
+            entity.Property(v => v.CartValue).HasPrecision(18, 2);
         });
 
         // ConfigureCustomer(modelBuilder);

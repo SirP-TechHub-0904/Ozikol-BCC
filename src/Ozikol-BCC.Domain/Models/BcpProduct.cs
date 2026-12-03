@@ -28,7 +28,7 @@ namespace Ozikol_BCC.Domain.Models
         // Pricing & Inventory
         public decimal Price { get; set; }
         public decimal? CompareAtPrice { get; set; } // Strikethrough price
-        public string Currency { get; set; } = "USD";
+        public string Currency { get; set; } = string.Empty;
         public string? Sku { get; set; }
         public string? Barcode { get; set; }
 
@@ -79,6 +79,45 @@ namespace Ozikol_BCC.Domain.Models
         public bool IsFeatured { get; set; }
         public string? MetaTitle { get; set; }
         public string? MetaDescription { get; set; }
+
+        // Universal Store Tax, Variants, Attributes & Fulfillment Channel Extensions (Additive)
+        /// <summary>
+        /// Universal tax classification: "Standard", "ZeroRated", or "Exempt" (supports VAT, GST, or Sales Tax globally).
+        /// </summary>
+        [StringLength(30)]
+        public string TaxCategory { get; set; } = "Standard";
+
+        /// <summary>
+        /// Optional JSON array of structured product attributes, badges, or compliance disclosures
+        /// (e.g. fabric/care, specs, dietary tags, or allergen disclosures depending on business vertical).
+        /// </summary>
+        public string? ProductAttributesJson { get; set; }
+
+        /// <summary>
+        /// Optional JSON array of customizable product variants or add-on options (e.g. Size, Color, Extras).
+        /// </summary>
+        public string? ProductOptionsJson { get; set; }
+
+        /// <summary>
+        /// Optional JSON array of manually curated related / cross-sell product IDs (Guid strings).
+        /// When empty or null, the storefront automatically recommends published products from the same category.
+        /// </summary>
+        public string? RelatedProductIdsJson { get; set; }
+
+        /// <summary>
+        /// Indicates whether this item is eligible for local or courier delivery.
+        /// </summary>
+        public bool AvailableForDelivery { get; set; } = true;
+
+        /// <summary>
+        /// Indicates whether this item is eligible for Click &amp; Collect / in-store pickup.
+        /// </summary>
+        public bool AvailableForPickup { get; set; } = true;
+
+        /// <summary>
+        /// Indicates whether this item appears on the Walk-In Counter POS quick-sale screen.
+        /// </summary>
+        public bool AvailableForPos { get; set; } = true;
 
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAtUtc { get; set; }

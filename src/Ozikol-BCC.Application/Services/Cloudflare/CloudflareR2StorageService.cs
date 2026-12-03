@@ -101,10 +101,14 @@ namespace Ozikol_BCC.Application.Services.Cloudflare
 
                 using var s3Client = new AmazonS3Client(credentials, s3Config);
 
+                // Capture stream length before PutObjectAsync because AWS S3 SDK may close/advance the stream
+                long fileSizeBytes = contentStream.CanSeek ? contentStream.Length : 0;
+
                 // Use PutObjectRequest with DisablePayloadSigning = true to ensure standard S3 payload hashing
                 var putRequest = new PutObjectRequest
                 {
                     InputStream = contentStream,
+                    AutoCloseStream = false,
                     Key = objectKey,
                     BucketName = _settings.BucketName,
                     ContentType = contentType,
@@ -130,7 +134,7 @@ namespace Ozikol_BCC.Application.Services.Cloudflare
                     BucketName = _settings.BucketName,
                     OriginalFileName = fileName,
                     SafeFileName = uniqueFileName,
-                    FileSizeBytes = contentStream.Length,
+                    FileSizeBytes = fileSizeBytes,
                     Message = "Asset uploaded successfully to Cloudflare R2 and distributed via Cloudflare CDN."
                 };
             }

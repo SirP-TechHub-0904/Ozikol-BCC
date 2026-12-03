@@ -118,17 +118,24 @@ import { BlogDeleteComponent } from './pages/admin/cms/blog-delete.component';
 import { UserDeleteComponent } from './pages/admin/users/user-delete.component';
 import { UserCategoryDeleteComponent } from './pages/admin/users/user-category-delete.component';
 import { KpiMetricDeleteComponent } from './pages/admin/users/kpi-metric-delete.component';
+import { StoreDashboardComponent } from './pages/admin/store/store-dashboard.component';
+import { StoreSettingsComponent } from './pages/admin/store/store-settings.component';
+import { StoreOrdersPosComponent } from './pages/admin/store/store-orders-pos.component';
+import { StoreCustomersComponent } from './pages/admin/store/store-customers.component';
+import { StoreCouponsComponent } from './pages/admin/store/store-coupons.component';
+import { StoreOrderTrackComponent } from './pages/store/store-order-track.component';
+import { StoreCustomerAccountComponent } from './pages/store/store-customer-account.component';
 import { WebPageDeleteComponent } from './pages/admin/content/web-page-delete.component';
 
 // Commerce Studio & Storefront Components
 import { ProductsListComponent } from './pages/admin/products/products-list.component';
 import { ProductCreateComponent } from './pages/admin/products/product-create.component';
+import { ProductDetailsComponent } from './pages/admin/products/product-details.component';
 import { ProductEditComponent } from './pages/admin/products/product-edit.component';
 import { ProductDeleteComponent } from './pages/admin/products/product-delete.component';
 import { ProductCategoriesComponent } from './pages/admin/products/product-categories.component';
 import { ProductCategoryEditComponent } from './pages/admin/products/product-category-edit.component';
 import { ProductCategoryDeleteComponent } from './pages/admin/products/product-category-delete.component';
-import { ProductMarketingComponent } from './pages/admin/products/product-marketing.component';
 import { ProductQueuesComponent } from './pages/admin/products/product-queues.component';
 import { ProductOrdersComponent } from './pages/admin/products/product-orders.component';
 import { ProductTransactionsComponent } from './pages/admin/products/product-transactions.component';
@@ -160,12 +167,12 @@ export const routes: Routes = [
     component: AuthLayoutComponent,
     children: [
       { path: '', redirectTo: 'login', pathMatch: 'full' },
-      { path: 'login', component: LoginComponent },
-      { path: 'reset-password', component: ResetPasswordComponent },
-      { path: 'forgot-password', component: ResetPasswordComponent },
-      { path: 'verify-email', component: VerifyEmailComponent },
-      { path: 'access-denied', component: AccessDeniedComponent },
-      { path: 'feature-unavailable', component: FeatureUnavailableComponent },
+      { path: 'login', title: 'Sign In', component: LoginComponent },
+      { path: 'reset-password', title: 'Reset Password', component: ResetPasswordComponent },
+      { path: 'forgot-password', title: 'Forgot Password', component: ResetPasswordComponent },
+      { path: 'verify-email', title: 'Verify Email', component: VerifyEmailComponent },
+      { path: 'access-denied', title: 'Access Denied', component: AccessDeniedComponent },
+      { path: 'feature-unavailable', title: 'Not Available', component: FeatureUnavailableComponent },
       { path: 'feature-not-available', redirectTo: 'feature-unavailable', pathMatch: 'full' },
       { path: 'register', redirectTo: '/register', pathMatch: 'full' }
     ]
@@ -200,11 +207,20 @@ export const routes: Routes = [
   { path: 'feature-unavailable', redirectTo: 'auth/feature-unavailable', pathMatch: 'full' },
   { path: 'feature-not-available', redirectTo: 'auth/feature-unavailable', pathMatch: 'full' },
 
-  // Public Storefront & Commerce Catalog
-  { path: 'store', component: StoreCatalogComponent },
-  { path: 'store/product/:slug', component: StoreProductDetailsComponent },
-  { path: 'store/cart', component: StoreCartComponent },
-  { path: 'store/checkout', component: StoreCheckoutComponent },
+  // Public Storefront & Commerce Catalog (both clean root paths for Default Landing Mode & /store/* aliases)
+  { path: 'store', title: 'Store', component: StoreCatalogComponent },
+  { path: 'store/product/:slug', title: 'Product Details', component: StoreProductDetailsComponent },
+  { path: 'store/cart', title: 'Shopping Cart', component: StoreCartComponent },
+  { path: 'store/checkout', title: 'Checkout', component: StoreCheckoutComponent },
+  { path: 'store/track', title: 'Track Order', component: StoreOrderTrackComponent },
+  { path: 'store/track/:orderNumber', title: 'Track Order', component: StoreOrderTrackComponent },
+  { path: 'store/account', title: 'My Orders & Account', component: StoreCustomerAccountComponent },
+  { path: 'product/:slug', title: 'Product Details', component: StoreProductDetailsComponent },
+  { path: 'cart', title: 'Shopping Cart', component: StoreCartComponent },
+  { path: 'checkout', title: 'Checkout', component: StoreCheckoutComponent },
+  { path: 'track', title: 'Track Order', component: StoreOrderTrackComponent },
+  { path: 'track/:orderNumber', title: 'Track Order', component: StoreOrderTrackComponent },
+  { path: 'my-orders', title: 'My Orders & Account', component: StoreCustomerAccountComponent },
 
   // Unified Application Shell (Console & Workspace)
   {
@@ -432,20 +448,40 @@ export const routes: Routes = [
       { path: 'content/console/files', component: FileManagerComponent, data: { roles: ['SuperAdmin', 'Admin', 'CmsStudioManager', 'CmsManager'] } },
       { path: 'content/console/file-manager', redirectTo: 'content/console/files', pathMatch: 'full' },
 
-      // 6. Commerce & Store Studio Suite (Console Only)
-      { path: 'products/console', component: ProductsListComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/create', component: ProductCreateComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/edit/:id', component: ProductEditComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/delete/:id', component: ProductDeleteComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/categories', component: ProductCategoriesComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/categories/create', component: ProductCategoryEditComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/categories/edit/:id', component: ProductCategoryEditComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/categories/delete/:id', component: ProductCategoryDeleteComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/marketing', component: ProductMarketingComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/queues', component: ProductQueuesComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/orders', component: ProductOrdersComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/orders/details/:id', component: ProductOrderDetailsComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
-      { path: 'products/console/transactions', component: ProductTransactionsComponent, data: { roles: ['SuperAdmin', 'Admin', 'CommerceManager', 'CmsManager'] } },
+      // 6. Store Studio Suite (Console Only, strictly feature-gated by bcp-store-ecommerce)
+      { path: 'store/console', title: 'Live Overview', component: StoreDashboardComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/statistics', title: 'Statistical Analysis', loadComponent: () => import('./pages/admin/store/store-statistics.component').then(m => m.StoreStatisticsComponent), canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/product-analytics', title: 'Product Analytics', loadComponent: () => import('./pages/admin/store/store-product-analytics.component').then(m => m.StoreProductAnalyticsComponent), canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/customer-analytics', title: 'Customer Statistics', loadComponent: () => import('./pages/admin/store/store-customer-analytics.component').then(m => m.StoreCustomerAnalyticsComponent), canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/products', title: 'Products & Inventory', component: ProductsListComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/products/create', title: 'Create Product', component: ProductCreateComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/products/details/:id', title: 'Product Details', component: ProductDetailsComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/products/edit/:id', title: 'Edit Product', component: ProductEditComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/products/delete/:id', title: 'Delete Product', component: ProductDeleteComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/categories', title: 'Product Categories', component: ProductCategoriesComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/categories/create', title: 'Create Category', component: ProductCategoryEditComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/categories/edit/:id', title: 'Edit Category', component: ProductCategoryEditComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/categories/delete/:id', title: 'Delete Category', component: ProductCategoryDeleteComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/orders', title: 'Store Orders & POS', component: StoreOrdersPosComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'StoreCashier', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/orders/details/:id', title: 'Order Details', component: ProductOrderDetailsComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'StoreCashier', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/customers', title: 'Store Customers', component: StoreCustomersComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/coupons', title: 'Coupons & Discounts', component: StoreCouponsComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/transactions', title: 'Store Transactions', component: ProductTransactionsComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'store/console/settings', title: 'Store Settings', component: StoreSettingsComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      // Legacy /products/console aliases (feature-gated for zero regression)
+      { path: 'products/console', title: 'Products & Inventory', component: ProductsListComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/create', title: 'Create Product', component: ProductCreateComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/details/:id', title: 'Product Details', component: ProductDetailsComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/edit/:id', title: 'Edit Product', component: ProductEditComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/delete/:id', title: 'Delete Product', component: ProductDeleteComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/categories', title: 'Product Categories', component: ProductCategoriesComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/categories/create', title: 'Create Category', component: ProductCategoryEditComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/categories/edit/:id', title: 'Edit Category', component: ProductCategoryEditComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/categories/delete/:id', title: 'Delete Category', component: ProductCategoryDeleteComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/queues', title: 'Fulfillment Queues', component: ProductQueuesComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/orders', title: 'Store Orders & POS', component: ProductOrdersComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'StoreCashier', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/orders/details/:id', title: 'Order Details', component: ProductOrderDetailsComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'StoreCashier', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
+      { path: 'products/console/transactions', title: 'Store Transactions', component: ProductTransactionsComponent, canActivate: [featureGuard], data: { roles: ['SuperAdmin', 'Admin', 'StoreManager', 'CommerceManager', 'CmsManager'], feature: 'bcp-store-ecommerce', featureName: 'Store' } },
 
       // 7. Suite 13: Billing, Features & Subscriptions (Console Only)
       { path: 'billing/features', component: BillingConsoleComponent, data: { tab: 'features', roles: ['SuperAdmin', 'Admin'] } },

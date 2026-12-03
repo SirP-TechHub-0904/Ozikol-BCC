@@ -124,6 +124,41 @@ namespace Ozikol_BCC.Api.Controllers
                 var (secureUrl, publicId) = await _cloudinaryService.UploadImageWithPublicIdAsync(
                     file, folder, customCloud, customKey, customSecret);
 
+                try
+                {
+                    var ext = Path.GetExtension(file.FileName).TrimStart('.').ToUpperInvariant();
+                    _db.CmsMediaFiles.Add(new CmsMediaFile
+                    {
+                        Id = Guid.NewGuid(),
+                        FileName = Path.GetFileName(file.FileName),
+                        FileUrl = secureUrl,
+                        StorageKey = publicId,
+                        FileType = string.IsNullOrWhiteSpace(ext) ? "IMG" : ext,
+                        ContentType = file.ContentType,
+                        FileSizeBytes = file.Length,
+                        StorageProvider = customCloud != null ? "TenantCloudinary" : "Cloudinary",
+                        UploadedBy = User?.Identity?.Name,
+                        CreatedAtUtc = DateTime.UtcNow
+                    });
+                    await _db.SaveChangesAsync();
+
+                    if (_master != null)
+                    {
+                        var tk = ResolveCurrentTenantKey();
+                        if (!string.IsNullOrWhiteSpace(tk))
+                        {
+                            long totalBytes = await _db.CmsMediaFiles.SumAsync(f => (long?)f.FileSizeBytes) ?? 0;
+                            var mt = await _master.MasterTenantCatalogs.FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tk.ToLower());
+                            if (mt != null)
+                            {
+                                mt.StorageUsedBytes = totalBytes;
+                                await _master.SaveChangesAsync();
+                            }
+                        }
+                    }
+                }
+                catch { }
+
                 return Ok(ApiResponse<object>.SuccessResponse(new
                 {
                     url = secureUrl,
@@ -210,6 +245,9 @@ namespace Ozikol_BCC.Api.Controllers
 
             await _db.SaveChangesAsync();
 
+            // Mirror BYOS status to Ozikol Central MasterTenantCatalog for platform storage visibility
+            await SyncTenantStorageStatusToMasterAsync(true, "Cloudinary", config.CustomCloudinaryCloudName);
+
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
                 cloudName = config.CustomCloudinaryCloudName,
@@ -232,11 +270,37 @@ namespace Ozikol_BCC.Api.Controllers
                 await _db.SaveChangesAsync();
             }
 
+            // Mirror reversion back to platform storage in Ozikol Central MasterTenantCatalog
+            await SyncTenantStorageStatusToMasterAsync(false, null, null);
+
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
                 useCustomStorage = false,
                 usingPlatformDefault = true
-            }, "Reverted to Platform Default Cloudinary storage successfully."));
+            }, "Reverted to Platform Default storage successfully."));
+        }
+
+        private async Task SyncTenantStorageStatusToMasterAsync(bool usesCustom, string? provider, string? label)
+        {
+            if (_master == null) return;
+            try
+            {
+                var tenantKey = ResolveCurrentTenantKey();
+                if (string.IsNullOrWhiteSpace(tenantKey)) return;
+
+                var tenant = await _master.MasterTenantCatalogs
+                    .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tenantKey.ToLower());
+                if (tenant == null) return;
+
+                tenant.UsesCustomStorage = usesCustom;
+                tenant.CustomStorageProvider = usesCustom ? provider : null;
+                tenant.CustomStorageLabel = usesCustom ? label : null;
+                await _master.SaveChangesAsync();
+            }
+            catch
+            {
+                // Defensive fallback if Master storage tracking migration has not yet been applied
+            }
         }
 
         /// <summary>

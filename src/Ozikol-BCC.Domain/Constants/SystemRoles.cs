@@ -57,6 +57,14 @@ namespace Ozikol_BCC.Domain.Constants
         public const string WorkforceRotaReadRoles = "SuperAdmin,Admin,Staff Rota & Shifts Manager,Global Editor,Feature Editor,Read Only";
         public const string WorkforceRotaMutateRoles = "SuperAdmin,Admin,Staff Rota & Shifts Manager,Global Editor,Feature Editor";
 
+        // Store Feature Specific Roles & Constants
+        public const string StoreManager = "Store Manager";
+        public const string StoreCashier = "Store Staff / Cashier";
+        public const string StoreCustomer = "Customer";
+        public const string StoreReadRoles = "SuperAdmin,Admin,Store Manager,CommerceManager,Global Editor,Feature Editor,Read Only";
+        public const string StoreMutateRoles = "SuperAdmin,Admin,Store Manager,CommerceManager,Global Editor,Feature Editor";
+        public const string StoreFulfillmentPosRoles = "SuperAdmin,Admin,Store Manager,Store Staff / Cashier,StoreCashier,CommerceManager,Global Editor,Feature Editor";
+
         /// <summary>
         /// Builds an authorization role comma-delimited string allowing SuperAdmin, Admin, assigned feature role,
         /// Feature Editor, Global Editor, and Read Only users.
@@ -152,12 +160,15 @@ namespace Ozikol_BCC.Domain.Constants
         };
 
         /// <summary>
-        /// Canonical normalized keys that grant Commerce Studio management access.
+        /// Canonical normalized keys that grant Store management access.
         /// </summary>
         public static readonly HashSet<string> CommerceAccessKeys = new(StringComparer.OrdinalIgnoreCase)
         {
             "superadmin",
             "admin",
+            "storemanager",
+            "storecashier",
+            "storestaffcashier",
             "commercemanager",
             "cmsstudiomanager",
             "cmsmanager",

@@ -516,6 +516,23 @@ namespace Ozikol_BCC.Api.Controllers
             _context.CmsMediaFiles.Add(mediaFile);
             await _context.SaveChangesAsync();
 
+            try
+            {
+                var tenantSlug = _tenantProvider?.CurrentTenant;
+                if (!string.IsNullOrWhiteSpace(tenantSlug) && _masterCatalogDbContext != null)
+                {
+                    long updatedBytes = await _context.CmsMediaFiles.SumAsync(f => (long?)f.FileSizeBytes) ?? 0;
+                    var masterTenant = await _masterCatalogDbContext.MasterTenantCatalogs
+                        .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tenantSlug.ToLower());
+                    if (masterTenant != null)
+                    {
+                        masterTenant.StorageUsedBytes = updatedBytes;
+                        await _masterCatalogDbContext.SaveChangesAsync();
+                    }
+                }
+            }
+            catch { }
+
             return Ok(ApiResponse<object>.SuccessResponse(mediaFile, $"File '{mediaFile.FileName}' uploaded successfully."));
         }
 
@@ -553,6 +570,23 @@ namespace Ozikol_BCC.Api.Controllers
 
             _context.CmsMediaFiles.Remove(mediaFile);
             await _context.SaveChangesAsync();
+
+            try
+            {
+                var tenantSlug = _tenantProvider?.CurrentTenant;
+                if (!string.IsNullOrWhiteSpace(tenantSlug) && _masterCatalogDbContext != null)
+                {
+                    long updatedBytes = await _context.CmsMediaFiles.SumAsync(f => (long?)f.FileSizeBytes) ?? 0;
+                    var masterTenant = await _masterCatalogDbContext.MasterTenantCatalogs
+                        .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tenantSlug.ToLower());
+                    if (masterTenant != null)
+                    {
+                        masterTenant.StorageUsedBytes = updatedBytes;
+                        await _masterCatalogDbContext.SaveChangesAsync();
+                    }
+                }
+            }
+            catch { }
 
             return Ok(ApiResponse<object>.SuccessResponse(null, $"File '{mediaFile.FileName}' deleted successfully."));
         }
@@ -3639,7 +3673,8 @@ Reply ONLY with the valid JSON object.";
             var catKey = template.CategoryKey.Trim().ToLowerInvariant();
             var singletonCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
-                "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce"
+                "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce",
+                "store_nav", "store_catalog", "store_product_detail", "store_cart", "store_checkout"
             };
 
             if (singletonCategories.Contains(catKey))
@@ -3681,7 +3716,8 @@ Reply ONLY with the valid JSON object.";
                 var allTemplates = await _context.TenantInstalledTemplates.ToListAsync();
                 var singletonCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce"
+                    "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce",
+                "store_nav", "store_catalog", "store_product_detail", "store_cart", "store_checkout"
                 };
 
                 // Helper to resolve the canonical theme suite code for any installed template
@@ -4251,6 +4287,137 @@ Reply ONLY with the valid JSON object.";
         }
 
         /// <summary>
+        /// Resets any installed template (CMS or Storefront) back to its latest canonical Central MasterDomain
+        /// blueprint (<c>template.html</c>, <c>styles.css</c>, <c>script.js</c>, <c>sample-content.json</c>)
+        /// directly in the tenant database.
+        /// </summary>
+        /// <param name="id">Installed template GUID, TemplateKey, or VariantCode.</param>
+        /// <returns>The refreshed template record.</returns>
+        [HttpPost("templates/{id}/reset-default")]
+        public async Task<IActionResult> ResetInstalledTemplateToDefault([FromRoute] string id)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+                return BadRequest(ApiResponse<object>.FailureResponse("Template identifier is required."));
+
+            TenantInstalledTemplate? entity = null;
+            if (Guid.TryParse(id, out var guid))
+            {
+                entity = await _context.TenantInstalledTemplates.FirstOrDefaultAsync(t => t.Id == guid);
+            }
+            if (entity == null)
+            {
+                var norm = id.Trim().ToLowerInvariant();
+                entity = await _context.TenantInstalledTemplates.FirstOrDefaultAsync(t =>
+                    (t.TemplateKey != null && t.TemplateKey.ToLower() == norm) ||
+                    (t.VariantCode != null && t.VariantCode.ToLower() == norm));
+            }
+            if (entity == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Installed template not found."));
+
+            try
+            {
+                var cat = (entity.CategoryKey ?? "body").Trim().ToLowerInvariant().Replace('-', '_');
+                string? sectionKey = null;
+
+                if (cat == "body")
+                {
+                    var v = (entity.VariantCode ?? entity.TemplateKey ?? string.Empty).Trim();
+                    if (v.StartsWith("BODY_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sectionKey = v.Substring(5).ToLowerInvariant().Replace('_', '-');
+                    }
+                }
+
+                TemplateBlueprint bp;
+                try
+                {
+                    bp = CentralBlueprintLoader.GetBlueprint(cat, sectionKey, forceReload: true);
+                }
+                catch
+                {
+                    // Fallback to category root blueprint if custom variant code didn't match a specific body preset folder
+                    bp = CentralBlueprintLoader.GetBlueprint(cat, null, forceReload: true);
+                }
+
+                entity.HtmlTemplate = bp.HtmlTemplate;
+                entity.CssStyles = bp.CssStyles;
+                entity.JsScript = bp.JsScript;
+                entity.DefaultContentJson = bp.SampleContentJson;
+                entity.IsCustomized = false;
+
+                await _context.SaveChangesAsync();
+
+                return Ok(ApiResponse<object>.SuccessResponse(new
+                {
+                    id = entity.Id,
+                    name = entity.Name,
+                    categoryKey = entity.CategoryKey,
+                    variantCode = entity.VariantCode
+                }, $"'{entity.Name}' has been reset to the latest default blueprint."));
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse($"Could not reset '{entity.Name}' to default: {ex.Message}"));
+            }
+        }
+
+        /// <summary>
+        /// Retrieves the latest canonical Central MasterDomain blueprint (<c>template.html</c>, <c>styles.css</c>,
+        /// <c>script.js</c>, <c>sample-content.json</c>) for any supported category key so Visual Studio editors
+        /// can reset a template back to its factory default in one click.
+        /// </summary>
+        /// <param name="categoryKey">Canonical category key (e.g. <c>store_nav</c>, <c>store_catalog</c>, <c>menu</c>, <c>footer</c>).</param>
+        /// <returns>The fresh blueprint payload.</returns>
+        [HttpGet("templates/blueprint/{categoryKey}")]
+        public IActionResult GetDefaultTemplateBlueprint([FromRoute] string categoryKey)
+        {
+            if (string.IsNullOrWhiteSpace(categoryKey))
+                return BadRequest(ApiResponse<object>.FailureResponse("Category key is required."));
+
+            try
+            {
+                var bp = CentralBlueprintLoader.GetBlueprint(categoryKey, forceReload: true);
+                return Ok(ApiResponse<object>.SuccessResponse(new
+                {
+                    categoryKey = bp.CategoryKey,
+                    name = bp.Name,
+                    variantCode = bp.VariantCode,
+                    description = bp.Description,
+                    htmlTemplate = bp.HtmlTemplate,
+                    cssStyles = bp.CssStyles,
+                    jsScript = bp.JsScript,
+                    defaultContentJson = bp.SampleContentJson
+                }, "Default template blueprint retrieved."));
+            }
+            catch (Exception ex)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse($"No default blueprint found for category '{categoryKey}': {ex.Message}"));
+            }
+        }
+
+        /// <summary>
+        /// Seeds any missing default Storefront templates (<c>store_nav</c>, <c>store_banner</c>,
+        /// <c>store_catalog</c>, <c>store_product_detail</c>, <c>store_cart</c>, <c>store_checkout</c>)
+        /// from Central MasterDomain blueprints into the tenant database.
+        /// Invoked only when the tenant has the Store feature (<c>bcp-store-ecommerce</c>) activated.
+        /// </summary>
+        /// <param name="overwrite">Optional query flag to refresh existing default Store templates from central blueprints.</param>
+        /// <returns>Confirmation with the number of Store templates installed or updated.</returns>
+        [HttpPost("templates/seed-store-defaults")]
+        public async Task<IActionResult> SeedStoreDefaultTemplates([FromQuery] bool overwrite = false)
+        {
+            var seededCount = await TenantDefaultWebsiteSeeder.SeedStoreSuiteTemplatesAsync(_context, overwrite);
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                seededCount,
+                storeTemplatesReady = true
+            }, seededCount > 0
+                ? $"Installed {seededCount} default Storefront template blueprint(s) from Central Catalog."
+                : "All default Storefront template categories are already installed."));
+        }
+
+        /// <summary>
         /// Restores only the canonical Corporate Theme Suite template blueprints and 3-zone code injection tags into the vault.
         /// Does NOT seed or alter website pages, sections, blogs, or forms.
         /// </summary>
@@ -4259,6 +4426,14 @@ Reply ONLY with the valid JSON object.";
         public async Task<IActionResult> ReinstallTemplatesOnly()
         {
             await TenantDefaultWebsiteSeeder.SeedCorporateSuiteTemplatesAsync(_context);
+
+            // If this tenant already has Storefront templates installed, refresh them from Central Blueprints too
+            bool hasStoreTemplates = await _context.TenantInstalledTemplates
+                .AnyAsync(t => t.CategoryKey != null && t.CategoryKey.ToLower().StartsWith("store_"));
+            if (hasStoreTemplates)
+            {
+                await TenantDefaultWebsiteSeeder.SeedStoreSuiteTemplatesAsync(_context, overwriteExisting: true);
+            }
 
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
@@ -5059,6 +5234,30 @@ CANONICAL OZIKOL TOKENS SPECIFICATION (STRICT RULE: NEVER INVENT NON-EXISTENT TO
        </li>
      {{{{/each}}}}
    - Custom Class: {{{{ CustomClass }}}}
+
+8. Store Navigation (Category: store_nav):
+   - Combines standard CMS nav ({{{{ LogoUrl }}}}, {{{{ BrandName }}}}, {{{{#each NavItems=""first""}}}}, {{{{#each NavItems=""middle""}}}}, {{{{#each NavItems=""last""}}}}, CTA) with:
+   - Category-only links: {{{{#each StoreNavCategories}}}} using {{{{ CategoryTitle }}}}, {{{{ CategoryUrl }}}}, {{{{ CategoryProductCount }}}}
+   - Category-with-Products dropdown: {{{{#each StoreNavCategoryDropdowns}}}} -> {{{{#each CategoryProducts}}}} using {{{{ ProductTitle }}}}, {{{{ ProductUrl }}}}, {{{{ ProductCurrencySymbol }}}}{{{{ ProductPrice }}}}
+   - Commerce controls: {{{{ StoreSearchInput }}}}, {{{{ StoreCartBadgeSlot }}}}, {{{{ StoreTrackOrderUrl }}}}, {{{{ StoreAccountUrl }}}}, {{{{ StoreCheckoutUrl }}}}
+
+9. Store Banners (Category: store_banner):
+   - Supports Full-Width, Short In-Between, and Vertical promotional banners:
+   - {{{{ BannerBadge }}}}, {{{{ BannerTitle }}}}, {{{{ BannerSubtitle }}}}, {{{{ BannerImageUrl }}}}, {{{{ BannerCtaText }}}}, {{{{ BannerCtaUrl }}}}, {{{{#if BannerCouponCode}}}}{{{{ BannerCouponCode }}}}{{{{/if}}}} with data-oz-copy-coupon=""{{{{ BannerCouponCode }}}}""
+
+10. Storefront & Catalog (Category: store_catalog):
+    - Banner slots: {{{{ StoreBannerFull }}}}, {{{{ StoreBannerShort }}}}, {{{{ StoreBannerVertical }}}}
+    - Category filter tabs: {{{{#each StoreCategories}}}} ({{{{ CategoryId }}}}, {{{{ CategoryTitle }}}}, {{{{ CategoryProductCount }}}}, {{{{ CategoryActiveClass }}}})
+    - Product grid: {{{{#each StoreProducts}}}} ({{{{ ProductId }}}}, {{{{ ProductTitle }}}}, {{{{ ProductUrl }}}}, {{{{ ProductImageUrl }}}}, {{{{ ProductCategoryTitle }}}}, {{{{ ProductShortDescription }}}}, {{{{ ProductCurrencySymbol }}}}{{{{ ProductPrice }}}}, {{{{#if ProductCompareAtPrice}}}}{{{{ ProductCurrencySymbol }}}}{{{{ ProductCompareAtPrice }}}}{{{{/if}}}}, {{{{ AddToCartButton }}}}, {{{{ BuyNowButton }}}})
+
+11. Product Details (Category: store_product_detail):
+    - {{{{ ProductGallerySlot }}}}, {{{{ ProductTitle }}}}, {{{{ ProductCategoryTitle }}}}, {{{{ ProductCurrencySymbol }}}}{{{{ ProductPrice }}}}, {{{{ ProductStockLabel }}}}, {{{{ ProductShortSummary }}}}, {{{{{{ ProductFullDescription }}}}}}, {{{{ AddToCartButton }}}}, {{{{ BuyNowButton }}}}, {{{{ RelatedAddOnsSlot }}}}, {{{{#each RelatedProducts}}}}...{{{{/each}}}}
+
+12. Shopping Cart & Drawer (Category: store_cart):
+    - {{{{ StoreCartWidgetSlot }}}}, {{{{ StoreCartCount }}}}, {{{{ StoreCartTotal }}}}, {{{{ StoreUrl }}}}, {{{{ StoreCheckoutUrl }}}}
+
+13. Store Checkout & Tracker (Category: store_checkout):
+    - {{{{ StoreCheckoutSlot }}}}, {{{{ StoreFulfillmentAddressSlot }}}}, {{{{ StoreCouponBoxSlot }}}}, {{{{ StorePaymentFormSlot }}}}, {{{{ StoreOrderTrackerSlot }}}}, {{{{ StoreUrl }}}}
 
 Task:
 1. Provide a 1-sentence friendly confirmation of what you designed.
@@ -6910,7 +7109,8 @@ You MUST respond strictly with a valid JSON object matching this schema without 
 
                 var singletonCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
-                    "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce"
+                    "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce",
+                "store_nav", "store_catalog", "store_product_detail", "store_cart", "store_checkout"
                 };
 
                 // If adopting / overriding, deactivate previous competing singleton templates

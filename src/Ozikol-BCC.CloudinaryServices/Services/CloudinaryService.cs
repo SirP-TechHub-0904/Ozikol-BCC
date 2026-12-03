@@ -191,6 +191,41 @@ namespace Ozikol_BCC.CloudinaryServices.Services
         }
 
         /// <inheritdoc />
+        public async Task<(string Url, string PublicId)> UploadVideoWithPublicIdAsync(
+            IFormFile file,
+            string folderName = "videos",
+            string? customCloudName = null,
+            string? customApiKey = null,
+            string? customApiSecret = null)
+        {
+            if (file == null || file.Length == 0)
+                return (string.Empty, string.Empty);
+
+            var isCustomTenant = !string.IsNullOrWhiteSpace(customCloudName);
+            var client = GetClient(customCloudName, customApiKey, customApiSecret);
+            var targetFolder = ResolveTargetFolder(folderName, isCustomTenant);
+
+            using var stream = file.OpenReadStream();
+            var uploadParams = new VideoUploadParams
+            {
+                File = new FileDescription(file.FileName, stream),
+                Folder = targetFolder,
+                UseFilename = true,
+                UniqueFilename = true,
+                Overwrite = false
+            };
+
+            var uploadResult = await client.UploadAsync(uploadParams);
+
+            if (uploadResult.Error != null)
+            {
+                throw new InvalidOperationException($"Cloudinary video upload failed: {uploadResult.Error.Message}");
+            }
+
+            return (uploadResult.SecureUrl.ToString(), uploadResult.PublicId);
+        }
+
+        /// <inheritdoc />
         public async Task<string> UploadRawDocumentAsync(
             IFormFile file,
             string folderName = "documents",

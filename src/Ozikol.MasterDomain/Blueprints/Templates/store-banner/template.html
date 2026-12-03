@@ -1,0 +1,24 @@
+<section class="oz-sbanner" data-oz-store-banner="true">
+  <div class="oz-sbanner-inner">
+    <div class="oz-sbanner-copy">
+      <span class="oz-sbanner-badge">{{BannerBadge}}</span>
+      <h2 class="oz-sbanner-title">{{BannerTitle}}</h2>
+      <p class="oz-sbanner-sub">{{BannerSubtitle}}</p>
+
+      <div class="oz-sbanner-actions">
+        <a href="{{BannerCtaUrl}}" class="oz-sbanner-cta">{{BannerCtaText}}</a>
+        {{#if BannerCouponCode}}
+        <button type="button" class="oz-sbanner-coupon" data-oz-copy-coupon="{{BannerCouponCode}}">
+          <span class="oz-sbanner-coupon-label">Code:</span>
+          <strong class="oz-sbanner-coupon-code">{{BannerCouponCode}}</strong>
+          <span class="oz-sbanner-coupon-hint">Tap to copy</span>
+        </button>
+        {{/if}}
+      </div>
+    </div>
+
+    <div class="oz-sbanner-media">
+      <img src="{{BannerImageUrl}}" alt="{{BannerTitle}}" class="oz-sbanner-img" />
+    </div>
+  </div>
+</section>

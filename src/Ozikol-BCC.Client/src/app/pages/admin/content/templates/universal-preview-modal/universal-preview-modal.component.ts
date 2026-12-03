@@ -890,6 +890,125 @@ export class UniversalPreviewModalComponent implements OnInit, OnDestroy {
           ]
         };
 
+      case 'store_nav':
+      case 'store_banner':
+      case 'store_catalog':
+      case 'store_product_detail':
+      case 'store_cart':
+      case 'store_checkout': {
+        const sampleSym = localStorage.getItem('tenant_currency_symbol') || '';
+        const sampleCategories = [
+          { id: 'cat-apparel', title: 'Apparel & Essentials', slug: 'apparel', icon: 'checkroom', productCount: 14 },
+          { id: 'cat-tech', title: 'Electronics & Audio', slug: 'electronics', icon: 'headphones', productCount: 9 },
+          { id: 'cat-home', title: 'Home & Living', slug: 'home-living', icon: 'chair', productCount: 11 },
+          { id: 'cat-accessories', title: 'Accessories', slug: 'accessories', icon: 'watch', productCount: 8 }
+        ];
+        const sampleProducts = [
+          {
+            id: 'prod-1',
+            categoryId: 'cat-apparel',
+            categoryTitle: 'Apparel & Essentials',
+            title: 'Signature Merino Everyday Jacket',
+            slug: 'signature-merino-everyday-jacket',
+            shortDescription: 'Breathable tailored outerwear crafted for all-season comfort and effortless layering.',
+            descriptionHtml: '<p>Crafted from lightweight combed merino blend with reinforced seams, interior utility pockets, and a tailored modern silhouette.</p><ul><li>Water-resistant finish</li><li>Breathable inner lining</li><li>Available in all standard sizes</li></ul>',
+            price: 129.00,
+            compareAtPrice: 159.00,
+            stockQuantity: 18,
+            trackInventory: true,
+            isFeatured: true,
+            coverImageUrl: 'https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=800&auto=format&fit=crop&q=80'
+          },
+          {
+            id: 'prod-2',
+            categoryId: 'cat-tech',
+            categoryTitle: 'Electronics & Audio',
+            title: 'Studio Pro Wireless Headphones',
+            slug: 'studio-pro-wireless-headphones',
+            shortDescription: 'Active noise cancellation with 42-hour battery life and crystal-clear spatial acoustics.',
+            descriptionHtml: '<p>Engineered for deep focus and crisp calls with dual-device Bluetooth pairing and plush memory-foam cushions.</p>',
+            price: 185.00,
+            compareAtPrice: 220.00,
+            stockQuantity: 12,
+            trackInventory: true,
+            isFeatured: true,
+            coverImageUrl: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80'
+          },
+          {
+            id: 'prod-3',
+            categoryId: 'cat-home',
+            categoryTitle: 'Home & Living',
+            title: 'Artisan Ceramic Pour-Over Set',
+            slug: 'artisan-ceramic-pour-over-set',
+            shortDescription: 'Hand-glazed stoneware dripper and thermal carafe for clean morning brews.',
+            descriptionHtml: '<p>Precision ribbed ceramic dripper paired with a 600ml serving carafe. Dishwasher safe.</p>',
+            price: 54.00,
+            compareAtPrice: null,
+            stockQuantity: 25,
+            trackInventory: true,
+            isFeatured: false,
+            coverImageUrl: 'https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?w=800&auto=format&fit=crop&q=80'
+          },
+          {
+            id: 'prod-4',
+            categoryId: 'cat-accessories',
+            categoryTitle: 'Accessories',
+            title: 'Minimalist Leather Weekender Bag',
+            slug: 'minimalist-leather-weekender-bag',
+            shortDescription: 'Full-grain cabin-sized carryall with padded laptop sleeve and detachable strap.',
+            descriptionHtml: '<p>Designed for short business trips and weekend escapes with durable brass hardware.</p>',
+            price: 210.00,
+            compareAtPrice: 245.00,
+            stockQuantity: 7,
+            trackInventory: true,
+            isFeatured: true,
+            coverImageUrl: 'https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=800&auto=format&fit=crop&q=80'
+          }
+        ];
+        const sampleBanner = {
+          badge: custom.badge || 'LIMITED SEASONAL OFFER',
+          title: custom.title || 'Save 15% on Featured Collections This Week',
+          subtitle: custom.subtitle || 'Enjoy fast delivery and instant pickup on all in-stock items. Apply the promo code at checkout.',
+          ctaText: custom.ctaText || 'Shop Featured Deals',
+          ctaUrl: custom.ctaUrl || '/store',
+          couponCode: custom.couponCode || 'SAVE15',
+          imageUrl: custom.imageUrl || 'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=900&auto=format&fit=crop&q=80'
+        };
+        const tenantBrand = custom.brandName || localStorage.getItem('tenant_name') || 'Official Store';
+        const sampleStore = {
+          displayName: custom.storeDisplayName || tenantBrand,
+          isDefaultLanding: false,
+          isLoggedIn: true,
+          customerName: 'Jordan Taylor',
+          currencySymbol: sampleSym,
+          cartCount: 2,
+          cartTotal: 314.00,
+          cartQtyMap: { 'prod-1': 1 },
+          activeCategoryId: 'all',
+          categories: sampleCategories,
+          products: sampleProducts,
+          product: sampleProducts[0],
+          relatedProducts: sampleProducts.slice(1, 4),
+          activeBanner: sampleBanner,
+          bannerFullHtml: `<div style="padding:20px 24px;border-radius:14px;background:linear-gradient(135deg,#0f172a,#0050E5);color:#fff;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;"><div><strong style="font-size:18px;display:block;">${sampleBanner.title}</strong><span style="opacity:.85;font-size:13px;">${sampleBanner.subtitle}</span></div><span style="background:#fff;color:#0050E5;padding:8px 16px;border-radius:10px;font-weight:700;font-size:13px;">Code: ${sampleBanner.couponCode}</span></div>`,
+          bannerShortHtml: `<div style="padding:14px 18px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;"><strong style="font-size:14px;">Free express delivery on qualifying orders — use code ${sampleBanner.couponCode}</strong><a href="/store" style="color:#0050E5;font-weight:700;text-decoration:none;font-size:13px;">View Deals &rarr;</a></div>`,
+          bannerVerticalHtml: ''
+        };
+        return {
+          ...custom,
+          companyName: tenantBrand,
+          brandName: tenantBrand,
+          logoUrl: '',
+          navigationMenu: [
+            { title: 'Home', url: '/', zone: 'first', isDropdown: false, sortOrder: 1 },
+            { title: 'About', url: '/about', zone: 'middle', isDropdown: false, sortOrder: 2 },
+            { title: 'Contact', url: '/contact', zone: 'last', isDropdown: false, sortOrder: 3 }
+          ],
+          banner: sampleBanner,
+          store: sampleStore
+        };
+      }
+
       default:
         return {
           ...custom,
@@ -911,6 +1030,12 @@ export class UniversalPreviewModalComponent implements OnInit, OnDestroy {
       case 'body': return 'view_quilt';
       case 'blog': return 'newspaper';
       case 'blog_detail': return 'article';
+      case 'store_nav': return 'storefront';
+      case 'store_banner': return 'campaign';
+      case 'store_catalog': return 'shopping_bag';
+      case 'store_product_detail': return 'inventory_2';
+      case 'store_cart': return 'shopping_cart';
+      case 'store_checkout': return 'point_of_sale';
       default: return 'visibility';
     }
   }
@@ -925,6 +1050,12 @@ export class UniversalPreviewModalComponent implements OnInit, OnDestroy {
       case 'body': return 'Body Section';
       case 'blog': return 'Blog Feed';
       case 'blog_detail': return 'Blog Detail';
+      case 'store_nav': return 'Store Navigation';
+      case 'store_banner': return 'Store Banner';
+      case 'store_catalog': return 'Storefront & Catalog';
+      case 'store_product_detail': return 'Product Details';
+      case 'store_cart': return 'Shopping Cart';
+      case 'store_checkout': return 'Store Checkout & Tracker';
       default: return category ? (category.charAt(0).toUpperCase() + category.slice(1)) : 'Section';
     }
   }

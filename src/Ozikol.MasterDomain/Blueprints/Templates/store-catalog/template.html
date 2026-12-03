@@ -1,0 +1,53 @@
+<section class="oz-scat">
+  <div class="oz-scat-wrap">
+    {{StoreBannerFull}}
+
+    <div class="oz-scat-toolbar">
+      <div class="oz-scat-cats" role="tablist" aria-label="Product Categories">
+        <button type="button" class="oz-scat-pill active" data-oz-cat="all">All Products</button>
+        {{#each StoreCategories}}
+        <button type="button" class="oz-scat-pill {{CategoryActiveClass}}" data-oz-cat="{{CategoryId}}">
+          <span>{{CategoryTitle}}</span>
+          <span class="oz-scat-pill-count">{{CategoryProductCount}}</span>
+        </button>
+        {{/each}}
+      </div>
+      <div class="oz-scat-search">{{StoreSearchInput}}</div>
+    </div>
+
+    <div class="oz-scat-layout">
+      <div class="oz-scat-main">
+        <div class="oz-scat-grid">
+          {{#each StoreProducts}}
+          <article class="oz-pcard {{ProductIsOutOfStockClass}}" data-oz-product-id="{{ProductId}}">
+            <a href="{{ProductUrl}}" class="oz-pcard-media">
+              <img src="{{ProductImageUrl}}" alt="{{ProductTitle}}" class="oz-pcard-img" loading="lazy" />
+              <span class="oz-pcard-cat">{{ProductCategoryTitle}}</span>
+            </a>
+            <div class="oz-pcard-body">
+              <a href="{{ProductUrl}}" class="oz-pcard-title">{{ProductTitle}}</a>
+              <p class="oz-pcard-desc">{{ProductShortDescription}}</p>
+              <div class="oz-pcard-price-row">
+                <span class="oz-pcard-price">{{ProductCurrencySymbol}}{{ProductPrice}}</span>
+                {{#if ProductCompareAtPrice}}
+                <span class="oz-pcard-compare">{{ProductCurrencySymbol}}{{ProductCompareAtPrice}}</span>
+                {{/if}}
+              </div>
+              <div class="oz-pcard-actions">
+                {{AddToCartButton}}
+                {{BuyNowButton}}
+              </div>
+            </div>
+          </article>
+          {{/each}}
+        </div>
+
+        <div class="oz-scat-inline-banner">{{StoreBannerShort}}</div>
+      </div>
+
+      <aside class="oz-scat-aside">
+        {{StoreBannerVertical}}
+      </aside>
+    </div>
+  </div>
+</section>

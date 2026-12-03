@@ -11,7 +11,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
   template: `
     <div class="queues-page">
       <app-page-header
-        eyebrow="COMMERCE STUDIO"
+        eyebrow="STORE"
         icon="sync_alt"
         title="Background Queue & Dispatch Monitor"
         subtitle="Real-time operational status of asynchronous worker pools: EmailQueue, SmsQueue, and Scheduled JobQueue."
@@ -236,14 +236,9 @@ export class ProductQueuesComponent implements OnInit {
 
   headerButtons: PageHeaderButton[] = [
     {
-      text: 'Broadcast Studio',
-      icon: 'campaign',
-      routerLink: '/products/console/marketing'
-    },
-    {
       text: 'Back to Products',
       icon: 'arrow_back',
-      routerLink: '/products/console'
+      routerLink: '/store/console/products'
     }
   ];
 

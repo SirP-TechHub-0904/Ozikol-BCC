@@ -13,7 +13,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
   template: `
     <div class="orders-page">
       <app-page-header
-        eyebrow="COMMERCE STUDIO"
+        eyebrow="STORE"
         icon="local_shipping"
         title="Customer Orders & Fulfillment"
         subtitle="Manage commercial purchases, software license delivery, consultation bookings, and shipment tracking."
@@ -182,7 +182,7 @@ export class ProductOrdersComponent implements OnInit {
   selectedStatus: number | null = null;
   isLoading = true;
   editingOrder: any = null;
-  currencySymbol = '$';
+  currencySymbol = '';
 
   headerButtons: PageHeaderButton[] = [
     {
@@ -213,7 +213,7 @@ export class ProductOrdersComponent implements OnInit {
         this.isLoading = false;
         this.orders = res?.data?.items || [];
         this.totalCount = res?.data?.totalCount || 0;
-        this.currencySymbol = res?.data?.currencySymbol || '$';
+        this.currencySymbol = res?.data?.currencySymbol || '';
       },
       error: () => {
         this.isLoading = false;

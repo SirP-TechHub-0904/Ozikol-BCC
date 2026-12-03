@@ -12,15 +12,26 @@ import { BodyVisualComponent } from './visual-categories/body-visual/body-visual
 import { FooterVisualComponent } from './visual-categories/footer-visual/footer-visual.component';
 import { BlogVisualComponent } from './visual-categories/blog-visual/blog-visual.component';
 import { BlogDetailVisualComponent } from './visual-categories/blog-detail-visual/blog-detail-visual.component';
+import { StoreVisualComponent, StoreCategoryKey } from './visual-categories/store-visual/store-visual.component';
 import { UniversalPreviewModalComponent } from './universal-preview-modal/universal-preview-modal.component';
 import { TemplateSecurityModalComponent } from './template-security-modal/template-security-modal.component';
+
+export type VisualCategoryKey =
+  | 'menu'
+  | 'hero'
+  | 'breadcrumb'
+  | 'body'
+  | 'footer'
+  | 'blog'
+  | 'blog_detail'
+  | StoreCategoryKey;
 
 /**
  * Definition descriptor for supported template categories in CMS Template Visual Studio.
  */
 export interface CategoryPresetItem {
   /** Canonical category identifier. */
-  id: 'menu' | 'hero' | 'breadcrumb' | 'body' | 'footer' | 'blog' | 'blog_detail';
+  id: VisualCategoryKey;
   /** Human-readable category display name. */
   name: string;
   /** Descriptive role or tagline explaining category purpose. */
@@ -46,6 +57,7 @@ export interface CategoryPresetItem {
     FooterVisualComponent,
     BlogVisualComponent,
     BlogDetailVisualComponent,
+    StoreVisualComponent,
     UniversalPreviewModalComponent,
     TemplateSecurityModalComponent
   ],
@@ -198,6 +210,16 @@ export interface CategoryPresetItem {
           [editorTokens]="editorTokens"
           (templateSaved)="onTemplateSaved($event)"
         ></app-blog-detail-visual>
+
+        <!-- Storefront Module Visuals (6 Store Categories) -->
+        <app-store-visual
+          *ngIf="isStoreCategory(selectedCategory)"
+          [storeCategory]="$any(selectedCategory)"
+          [isEditMode]="isEditMode"
+          [existingTemplateId]="currentTemplateId"
+          [editorTokens]="editorTokens"
+          (templateSaved)="onTemplateSaved($event)"
+        ></app-store-visual>
       </div>
 
       <!-- Universal Centralized Template Preview Modal -->
@@ -552,7 +574,7 @@ export interface CategoryPresetItem {
 })
 export class TemplateVisualsComponent implements OnInit {
   /** Taxonomy key of the currently active category. Empty string when no category is selected. */
-  selectedCategory: 'menu' | 'hero' | 'breadcrumb' | 'body' | 'footer' | 'blog' | 'blog_detail' | '' = '';
+  selectedCategory: VisualCategoryKey | '' = '';
 
   /** Whether the active category view is editing an existing template. */
   isEditMode: boolean = false;
@@ -569,7 +591,7 @@ export class TemplateVisualsComponent implements OnInit {
   /**
    * The official system categories supported in CMS Template Visual Studio.
    */
-  readonly categoryPresets: CategoryPresetItem[] = [
+  readonly baseCategoryPresets: CategoryPresetItem[] = [
     {
       id: 'menu',
       name: 'Navigation',
@@ -607,6 +629,41 @@ export class TemplateVisualsComponent implements OnInit {
     }
   ];
 
+  private readonly storeCategoryPresets: CategoryPresetItem[] = [
+    {
+      id: 'store_nav',
+      name: 'Store Navigation',
+      tagline: 'Sticky storefront header with logo, CMS pages, category strip, category-with-products dropdown, search, and live cart badge'
+    },
+    {
+      id: 'store_banner',
+      name: 'Store Banners',
+      tagline: 'Full-width, short in-between, and vertical promotional banners with one-tap coupon copy'
+    },
+    {
+      id: 'store_catalog',
+      name: 'Storefront & Catalog',
+      tagline: 'Product catalog grid with category tabs, banner slots, search, and dual-state Add to Cart / Buy Now buttons'
+    },
+    {
+      id: 'store_product_detail',
+      name: 'Product Details',
+      tagline: 'Split product page with gallery slot, pricing, add-ons, full description, and Related Products grid'
+    },
+    {
+      id: 'store_cart',
+      name: 'Shopping Cart & Drawer',
+      tagline: 'Branded cart container hosting the interactive StoreCartWidgetSlot and checkout summary'
+    },
+    {
+      id: 'store_checkout',
+      name: 'Store Checkout & Tracker',
+      tagline: 'Checkout and order tracker shell wrapping delivery/pickup address, coupons, and payment form slots'
+    }
+  ];
+
+  categoryPresets: CategoryPresetItem[] = [];
+
   constructor(
     private api: ApiService,
     private toast: ToastService,
@@ -619,8 +676,28 @@ export class TemplateVisualsComponent implements OnInit {
    * Loads installed templates, resolves live tenant tokens, and evaluates route parameters.
    */
   ngOnInit(): void {
+    this.initAvailableCategoryPresets();
     this.fetchEditorTokens();
     this.loadInstalledTemplates();
+  }
+
+  private initAvailableCategoryPresets(): void {
+    let hasStore = false;
+    try {
+      const raw = localStorage.getItem('bcp_active_feature_codes');
+      if (raw) {
+        const list: string[] = JSON.parse(raw);
+        hasStore = Array.isArray(list) && list.some(c => String(c).toLowerCase() === 'bcp-store-ecommerce');
+      }
+    } catch { /* ignore */ }
+    this.categoryPresets = hasStore
+      ? [...this.baseCategoryPresets, ...this.storeCategoryPresets]
+      : [...this.baseCategoryPresets];
+  }
+
+  isStoreCategory(cat: string): boolean {
+    return cat === 'store_nav' || cat === 'store_banner' || cat === 'store_catalog' ||
+      cat === 'store_product_detail' || cat === 'store_cart' || cat === 'store_checkout';
   }
 
   /**
@@ -762,12 +839,19 @@ export class TemplateVisualsComponent implements OnInit {
    * @param cat Raw category key or name.
    * @returns Canonical taxonomy key, or empty string if unrecognized.
    */
-  normalizeCategoryKey(cat: string): 'menu' | 'hero' | 'breadcrumb' | 'body' | 'footer' | 'blog' | 'blog_detail' | '' {
+  normalizeCategoryKey(cat: string): VisualCategoryKey | '' {
     const raw = (cat || '').toLowerCase().trim();
     if (!raw) return '';
 
     // Normalize hyphens and spaces to underscores
     const normalized = raw.replace(/[-\s]+/g, '_');
+
+    if (normalized === 'store_nav' || normalized === 'store_navigation') return 'store_nav';
+    if (normalized === 'store_banner' || normalized === 'store_banners') return 'store_banner';
+    if (normalized === 'store_catalog' || normalized === 'storefront') return 'store_catalog';
+    if (normalized === 'store_product_detail' || normalized === 'product_detail') return 'store_product_detail';
+    if (normalized === 'store_cart') return 'store_cart';
+    if (normalized === 'store_checkout') return 'store_checkout';
 
     if (normalized === 'navigation' || normalized === 'nav' || normalized === 'menu') return 'menu';
     if (normalized === 'hero' || normalized === 'heros' || normalized.startsWith('hero_')) return 'hero';

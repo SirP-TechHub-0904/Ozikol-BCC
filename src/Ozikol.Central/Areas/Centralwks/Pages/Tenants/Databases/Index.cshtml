@@ -172,10 +172,20 @@
                 }
                 else if (Model.MasterSummary.Status.HasPendingMigrations)
                 {
-                    <span class="badge badge-warning">
-                        <span class="badge-dot" style="background-color: var(--admin-warning);"></span>
-                        @Model.MasterSummary.Status.PendingMigrations.Count Pending Migrations
-                    </span>
+                    <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                        <span class="badge badge-warning">
+                            <span class="badge-dot" style="background-color: var(--admin-warning);"></span>
+                            @Model.MasterSummary.Status.PendingMigrations.Count Pending Migrations
+                        </span>
+                        <form method="post" asp-page-handler="MigrateMaster" style="margin: 0;">
+                            <button type="submit"
+                                    class="btn-admin btn-admin-primary btn-admin-sm"
+                                    title="Apply @Model.MasterSummary.Status.PendingMigrations.Count pending migration(s) to Master Catalog Database"
+                                    onclick="return confirm('Apply @Model.MasterSummary.Status.PendingMigrations.Count pending migration(s) to @Model.MasterSummary.DatabaseName now?');">
+                                Update Master DB
+                            </button>
+                        </form>
+                    </div>
                 }
                 else
                 {
