@@ -168,7 +168,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                       <div class="preview-file-url" [title]="brand.companyLogoUrl">{{ brand.companyLogoUrl }}</div>
                     </div>
                     <div class="preview-actions-group">
-                      <input type="file" #primaryLogoFile (change)="onFileInputChange($event, 'logo')" accept="image/*" style="display:none;" />
+                      <input type="file" #primaryLogoFile (change)="onFileInputChange($event, 'logo')" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/x-icon,.webp,.png,.jpg,.jpeg,.svg,.gif,.ico" style="display:none;" />
                       <button type="button" class="btn-icon-action" (click)="primaryLogoFile.click()" title="Replace image">
                         <span class="material-symbols-outlined" style="font-size:16px;">upload_file</span> Replace
                       </button>
@@ -185,7 +185,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                        (dragleave)="onAssetDragLeave($event, 'logo')"
                        (drop)="onAssetDrop($event, 'logo')"
                        (click)="primaryLogoFileEmpty.click()">
-                    <input type="file" #primaryLogoFileEmpty (change)="onFileInputChange($event, 'logo')" accept="image/*" style="display:none;" />
+                    <input type="file" #primaryLogoFileEmpty (change)="onFileInputChange($event, 'logo')" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/x-icon,.webp,.png,.jpg,.jpeg,.svg,.gif,.ico" style="display:none;" />
                     <div class="dropzone-content" *ngIf="!uploadingAsset['logo']">
                       <span class="material-symbols-outlined dropzone-icon">cloud_upload</span>
                       <div class="dropzone-text">Click or drag & drop Primary Logo</div>
@@ -222,7 +222,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                       <div class="preview-file-url" [title]="brand.companyWhiteLogoUrl">{{ brand.companyWhiteLogoUrl }}</div>
                     </div>
                     <div class="preview-actions-group">
-                      <input type="file" #whiteLogoFile (change)="onFileInputChange($event, 'whiteLogo')" accept="image/*" style="display:none;" />
+                      <input type="file" #whiteLogoFile (change)="onFileInputChange($event, 'whiteLogo')" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/x-icon,.webp,.png,.jpg,.jpeg,.svg,.gif,.ico" style="display:none;" />
                       <button type="button" class="btn-icon-action" (click)="whiteLogoFile.click()" title="Replace image">
                         <span class="material-symbols-outlined" style="font-size:16px;">upload_file</span> Replace
                       </button>
@@ -239,7 +239,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                        (dragleave)="onAssetDragLeave($event, 'whiteLogo')"
                        (drop)="onAssetDrop($event, 'whiteLogo')"
                        (click)="whiteLogoFileEmpty.click()">
-                    <input type="file" #whiteLogoFileEmpty (change)="onFileInputChange($event, 'whiteLogo')" accept="image/*" style="display:none;" />
+                    <input type="file" #whiteLogoFileEmpty (change)="onFileInputChange($event, 'whiteLogo')" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/x-icon,.webp,.png,.jpg,.jpeg,.svg,.gif,.ico" style="display:none;" />
                     <div class="dropzone-content" *ngIf="!uploadingAsset['whiteLogo']">
                       <span class="material-symbols-outlined dropzone-icon">image</span>
                       <div class="dropzone-text">Click or drag & drop White Logo</div>
@@ -276,7 +276,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                       <div class="preview-file-url" [title]="brand.companyIconUrl">{{ brand.companyIconUrl }}</div>
                     </div>
                     <div class="preview-actions-group">
-                      <input type="file" #iconFile (change)="onFileInputChange($event, 'icon')" accept="image/*" style="display:none;" />
+                      <input type="file" #iconFile (change)="onFileInputChange($event, 'icon')" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/x-icon,.webp,.png,.jpg,.jpeg,.svg,.gif,.ico" style="display:none;" />
                       <button type="button" class="btn-icon-action" (click)="iconFile.click()" title="Replace image">
                         <span class="material-symbols-outlined" style="font-size:16px;">upload_file</span> Replace
                       </button>
@@ -293,7 +293,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                        (dragleave)="onAssetDragLeave($event, 'icon')"
                        (drop)="onAssetDrop($event, 'icon')"
                        (click)="iconFileEmpty.click()">
-                    <input type="file" #iconFileEmpty (change)="onFileInputChange($event, 'icon')" accept="image/*" style="display:none;" />
+                    <input type="file" #iconFileEmpty (change)="onFileInputChange($event, 'icon')" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,image/x-icon,.webp,.png,.jpg,.jpeg,.svg,.gif,.ico" style="display:none;" />
                     <div class="dropzone-content" *ngIf="!uploadingAsset['icon']">
                       <span class="material-symbols-outlined dropzone-icon">crop_original</span>
                       <div class="dropzone-text">Click or drag Favicon Icon</div>
@@ -3888,8 +3888,10 @@ export class SettingsComponent implements OnInit {
   }
 
   handleFileSelected(file: File, assetKey: string): void {
-    if (!file.type.startsWith('image/')) {
-      this.toast.error('Please select a valid image file (PNG, JPG, SVG, WebP).');
+    const hasImageMime = (file.type || '').startsWith('image/');
+    const hasImageExt = /\.(png|jpe?g|webp|svg|gif|ico)$/i.test(file.name || '');
+    if (!hasImageMime && !hasImageExt) {
+      this.toast.error('Please select a valid image file (PNG, JPG, WebP, SVG, GIF, ICO).');
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -3897,9 +3899,22 @@ export class SettingsComponent implements OnInit {
       return;
     }
 
+    // Snapshot previous URL/key so failed uploads never leave raw data:image/... base64 stuck in state
+    const prevUrl =
+      assetKey === 'logo' ? this.brand.companyLogoUrl :
+      assetKey === 'whiteLogo' ? this.brand.companyWhiteLogoUrl :
+      assetKey === 'icon' ? this.brand.companyIconUrl :
+      assetKey === 'bg' ? this.brand.loginBackgroundImageUrl : '';
+    const prevKey =
+      assetKey === 'logo' ? this.brand.companyLogoKey :
+      assetKey === 'whiteLogo' ? this.brand.companyWhiteLogoKey :
+      assetKey === 'icon' ? this.brand.companyIconKey :
+      assetKey === 'bg' ? this.brand.loginBackgroundImageKey : '';
+
     // 1. Instant local preview
     const reader = new FileReader();
     reader.onload = (e: any) => {
+      if (!this.uploadingAsset[assetKey]) return;
       if (assetKey === 'logo') this.brand.companyLogoUrl = e.target.result;
       else if (assetKey === 'whiteLogo') this.brand.companyWhiteLogoUrl = e.target.result;
       else if (assetKey === 'icon') this.brand.companyIconUrl = e.target.result;
@@ -3939,6 +3954,10 @@ export class SettingsComponent implements OnInit {
       },
       error: (err: any) => {
         this.uploadingAsset[assetKey] = false;
+        if (assetKey === 'logo') { this.brand.companyLogoUrl = prevUrl; this.brand.companyLogoKey = prevKey; }
+        else if (assetKey === 'whiteLogo') { this.brand.companyWhiteLogoUrl = prevUrl; this.brand.companyWhiteLogoKey = prevKey; }
+        else if (assetKey === 'icon') { this.brand.companyIconUrl = prevUrl; this.brand.companyIconKey = prevKey; }
+        else if (assetKey === 'bg') { this.brand.loginBackgroundImageUrl = prevUrl; this.brand.loginBackgroundImageKey = prevKey; }
         this.toast.error(err?.error?.message || 'Failed to upload branding asset to cloud. Please try again.');
       }
     });

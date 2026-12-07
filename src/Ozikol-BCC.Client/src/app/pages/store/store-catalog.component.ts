@@ -1,6 +1,6 @@
-import { Component, OnInit, OnDestroy } from '@angular/core';
+import { Component, OnInit, OnDestroy, AfterViewInit, ElementRef, ViewChild, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule, Router } from '@angular/router';
+import { RouterModule, Router, ActivatedRoute } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { Subscription } from 'rxjs';
@@ -21,6 +21,7 @@ import { ContentHydrationService } from '../admin/content/templates/services/con
       class="oz-hydrated-store-catalog"
       [innerHTML]="hydratedCatalogHtml"
       (click)="onHydratedClick($event)"
+      (input)="onHydratedSearchInput($event)"
       (keydown.enter)="onHydratedSearchEnter($event)"
     ></div>
 
@@ -174,6 +175,14 @@ import { ContentHydrationService } from '../admin/content/templates/services/con
         </div>
       </main>
     </div>
+
+    <!-- Infinite Scroll Sentinel & Load-More Indicator (shared by custom & built-in catalog) -->
+    <div #scrollSentinel class="oz-catalog-sentinel" *ngIf="products.length > 0">
+      <div *ngIf="isLoadingMore" class="oz-load-more-indicator">
+        <div class="oz-load-more-spinner"></div>
+        <span>Loading more items...</span>
+      </div>
+    </div>
   `,
   styles: [`
     .store-container { width: 100%; padding: 20px 24px; box-sizing: border-box; }
@@ -308,10 +317,13 @@ import { ContentHydrationService } from '../admin/content/templates/services/con
     .profile-dropdown .logout-item:hover { background: #fef2f2; }
     .profile-dropdown .material-symbols-outlined { font-size: 17px; }
     .spinner { width: 36px; height: 36px; border: 3px solid #e2e8f0; border-top-color: #0050e5; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 12px; }
+    .oz-catalog-sentinel { min-height: 24px; padding: 16px 0 32px; display: flex; justify-content: center; align-items: center; }
+    .oz-load-more-indicator { display: inline-flex; align-items: center; gap: 10px; color: #64748b; font-size: 13.5px; font-weight: 600; }
+    .oz-load-more-spinner { width: 20px; height: 20px; border: 2.5px solid #e2e8f0; border-top-color: #0050e5; border-radius: 50%; animation: spin 0.8s linear infinite; }
     @keyframes spin { to { transform: rotate(360deg); } }
   `]
 })
-export class StoreCatalogComponent implements OnInit, OnDestroy {
+export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
   products: any[] = [];
   categories: any[] = [];
   totalCount = 0;
@@ -342,8 +354,14 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
   // Active DB Template Hydration State
   activeCatalogTemplate: any = null;
   activeBannerTemplate: any = null;
+  activeBannerConfig: any = null;
   hydratedCatalogHtml: SafeHtml | null = null;
+  isLoadingMore = false;
+  @ViewChild('scrollSentinel') scrollSentinel?: ElementRef<HTMLElement>;
+  private scrollObserver?: IntersectionObserver;
   private cartSub?: Subscription;
+  private routeSub?: Subscription;
+  private searchDebounceTimer: any;
   private readonly styleElementId = 'oz-store-catalog-tpl-css';
 
   get showTypeBadge(): boolean {
@@ -356,6 +374,7 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
     private toast: ToastService,
     private presence: StorePresenceService,
     private router: Router,
+    private route: ActivatedRoute,
     private sanitizer: DomSanitizer,
     private contentHydrator: ContentHydrationService
   ) {}
@@ -364,7 +383,15 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
     this.presence.trackPage('Storefront Catalog');
     this.loadStoreMeta();
     this.loadActiveStoreTemplates();
-    this.loadCatalog();
+    this.routeSub = this.route.queryParams.subscribe(params => {
+      const q = (params['q'] ?? params['search'] ?? '').toString();
+      const cat = params['category'] ? String(params['category']) : null;
+      this.searchQuery = q;
+      if (params['category'] !== undefined) {
+        this.selectedCategoryId = cat;
+      }
+      this.loadCatalog();
+    });
     this.cartSub = this.cartService.items$.subscribe(() => {
       if (this.activeCatalogTemplate) {
         this.rebuildHydratedCatalog();
@@ -372,10 +399,45 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
     });
   }
 
+  ngAfterViewInit(): void {
+    this.setupScrollObserver();
+  }
+
   ngOnDestroy(): void {
     this.cartSub?.unsubscribe();
+    this.routeSub?.unsubscribe();
+    clearTimeout(this.searchDebounceTimer);
+    this.scrollObserver?.disconnect();
     const el = document.getElementById(this.styleElementId);
     if (el) el.remove();
+  }
+
+  private setupScrollObserver(): void {
+    if (typeof IntersectionObserver === 'undefined') return;
+    this.scrollObserver?.disconnect();
+    this.scrollObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some(e => e.isIntersecting)) {
+          this.loadMoreCatalog();
+        }
+      },
+      { rootMargin: '300px 0px' }
+    );
+    if (this.scrollSentinel?.nativeElement) {
+      this.scrollObserver.observe(this.scrollSentinel.nativeElement);
+    }
+  }
+
+  @HostListener('window:scroll')
+  onWindowScroll(): void {
+    if (this.isLoading || this.isLoadingMore || this.products.length === 0 || this.products.length >= this.totalCount) {
+      return;
+    }
+    const scrollBottom = (window.innerHeight || document.documentElement.clientHeight) + (window.scrollY || window.pageYOffset);
+    const docHeight = document.documentElement.scrollHeight;
+    if (scrollBottom >= docHeight - 350) {
+      this.loadMoreCatalog();
+    }
   }
 
   private loadActiveStoreTemplates(): void {
@@ -421,14 +483,18 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
       }
     }
 
+    const bannerEnabled = this.activeBannerConfig ? this.activeBannerConfig.enabled !== false : true;
     let bannerFullHtml = '';
-    if (this.activeBannerTemplate?.htmlTemplate) {
+    if (bannerEnabled && this.activeBannerTemplate?.htmlTemplate) {
       let bannerData: any = {};
       try {
         if (this.activeBannerTemplate.defaultContentJson) {
           bannerData = JSON.parse(this.activeBannerTemplate.defaultContentJson);
         }
       } catch { /* ignore */ }
+      if (this.activeBannerConfig) {
+        bannerData = { ...bannerData, ...this.activeBannerConfig };
+      }
       bannerFullHtml = this.contentHydrator.hydrate(
         this.activeBannerTemplate.htmlTemplate,
         { companyName: this.brandName, banner: bannerData } as any,
@@ -447,15 +513,34 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
           categories: this.categories,
           products: this.products,
           activeCategoryId: this.selectedCategoryId || 'all',
+          searchQuery: this.searchQuery,
           cartQtyMap,
           cartCount: this.cartService.getItemCount(),
+          bannerDisabled: !bannerEnabled,
           bannerFullHtml
         }
       } as any,
       'store_catalog'
     );
 
+    const activeEl = document.activeElement as HTMLInputElement | null;
+    const wasSearchFocused = Boolean(activeEl && activeEl.matches('[data-oz-store-search="true"]') && activeEl.closest('.oz-hydrated-store-catalog'));
+    const selStart = wasSearchFocused ? activeEl?.selectionStart : null;
+    const selEnd = wasSearchFocused ? activeEl?.selectionEnd : null;
+
     this.hydratedCatalogHtml = this.sanitizer.bypassSecurityTrustHtml(html);
+
+    if (wasSearchFocused) {
+      setTimeout(() => {
+        const input = document.querySelector('.oz-hydrated-store-catalog [data-oz-store-search="true"]') as HTMLInputElement | null;
+        if (input) {
+          input.focus();
+          if (typeof selStart === 'number' && typeof selEnd === 'number') {
+            try { input.setSelectionRange(selStart, selEnd); } catch { /* ignore */ }
+          }
+        }
+      }, 0);
+    }
   }
 
   onHydratedClick(event: MouseEvent): void {
@@ -519,9 +604,23 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
     }
   }
 
+  onHydratedSearchInput(event: Event): void {
+    const target = event.target as HTMLInputElement | null;
+    if (target && target.hasAttribute('data-oz-store-search')) {
+      this.searchQuery = target.value || '';
+      clearTimeout(this.searchDebounceTimer);
+      this.searchDebounceTimer = setTimeout(() => {
+        this.loadCatalog();
+      }, 350);
+    }
+  }
+
   onHydratedSearchEnter(event: Event): void {
     const target = event.target as HTMLInputElement | null;
     if (target && target.hasAttribute('data-oz-store-search')) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearTimeout(this.searchDebounceTimer);
       this.searchQuery = target.value || '';
       this.loadCatalog();
     }
@@ -534,6 +633,7 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
           this.brandName = res.data.brandName || '';
           this.storeDisplayName = res.data.storeDisplayName || '';
           this.isLandingMode = res.data.storeOperatingMode === 'landing';
+          this.activeBannerConfig = res.data.activeBanner || null;
           if (this.activeCatalogTemplate) {
             this.rebuildHydratedCatalog();
           }
@@ -550,7 +650,8 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
 
   loadCatalog(): void {
     this.isLoading = true;
-    let url = 'ProductsApi/public/catalog?pageSize=48';
+    this.isLoadingMore = false;
+    let url = 'ProductsApi/public/catalog?skip=0&pageSize=50';
     if (this.searchQuery) url += `&search=${encodeURIComponent(this.searchQuery.trim())}`;
     if (this.selectedCategoryId) url += `&categoryId=${encodeURIComponent(this.selectedCategoryId)}`;
 
@@ -575,9 +676,42 @@ export class StoreCatalogComponent implements OnInit, OnDestroy {
         if (this.activeCatalogTemplate) {
           this.rebuildHydratedCatalog();
         }
+        setTimeout(() => this.setupScrollObserver(), 0);
       },
       error: () => {
         this.isLoading = false;
+      }
+    });
+  }
+
+  loadMoreCatalog(): void {
+    if (this.isLoading || this.isLoadingMore || this.products.length >= this.totalCount) {
+      return;
+    }
+    this.isLoadingMore = true;
+    const skip = this.products.length;
+    let url = `ProductsApi/public/catalog?skip=${skip}&pageSize=20`;
+    if (this.searchQuery) url += `&search=${encodeURIComponent(this.searchQuery.trim())}`;
+    if (this.selectedCategoryId) url += `&categoryId=${encodeURIComponent(this.selectedCategoryId)}`;
+
+    this.api.get<any>(url).subscribe({
+      next: (res) => {
+        this.isLoadingMore = false;
+        const nextItems: any[] = res?.data?.items || [];
+        if (nextItems.length > 0) {
+          const existingIds = new Set(this.products.map(p => p.id));
+          const uniqueNew = nextItems.filter(p => !existingIds.has(p.id));
+          this.products = [...this.products, ...uniqueNew];
+        }
+        if (typeof res?.data?.totalCount === 'number') {
+          this.totalCount = res.data.totalCount;
+        }
+        if (this.activeCatalogTemplate) {
+          this.rebuildHydratedCatalog();
+        }
+      },
+      error: () => {
+        this.isLoadingMore = false;
       }
     });
   }

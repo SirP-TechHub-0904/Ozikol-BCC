@@ -3273,6 +3273,9 @@ interface YearMonthGrid {
         flex-direction: column;
         align-items: stretch;
       }
+      .next-shift-banner.empty-banner {
+        display: none !important;
+      }
       .nsb-center {
         border-left: none;
         border-top: 1px solid #f1f5f9;
@@ -10931,9 +10934,15 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       next: (res: any) => {
         this.isLoading = false;
         if (res.isSuccess && res.data) {
-          this.openShifts = res.data;
-          this.openShiftsCount = res.data.length;
-          this.workforceService.setOpenShiftsCount(res.data.length);
+          const available = (res.data || []).filter((os: any) => {
+            const remaining = os.openSlotsRemaining !== undefined
+              ? Number(os.openSlotsRemaining)
+              : Math.max(0, Number(os.requiredStaffCount || 1) - Number(os.assignedCount || 0));
+            return !os.isFull && remaining > 0;
+          });
+          this.openShifts = available;
+          this.openShiftsCount = available.length;
+          this.workforceService.setOpenShiftsCount(available.length);
         }
       },
       error: () => {

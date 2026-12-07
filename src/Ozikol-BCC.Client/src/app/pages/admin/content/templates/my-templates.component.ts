@@ -20,6 +20,7 @@ const STORE_CATEGORY_IDS: readonly string[] = [
   'store_nav',
   'store_banner',
   'store_catalog',
+  'store_menu',
   'store_product_detail',
   'store_cart',
   'store_checkout'
@@ -29,6 +30,7 @@ const STORE_CATEGORY_TABS = [
   { id: 'store_nav', name: 'Store Navigation', icon: 'storefront' },
   { id: 'store_banner', name: 'Store Banners', icon: 'campaign' },
   { id: 'store_catalog', name: 'Storefront & Catalog', icon: 'shopping_bag' },
+  { id: 'store_menu', name: 'Store Menu & Price List', icon: 'restaurant_menu' },
   { id: 'store_product_detail', name: 'Product Details', icon: 'inventory_2' },
   { id: 'store_cart', name: 'Shopping Cart & Drawer', icon: 'shopping_cart' },
   { id: 'store_checkout', name: 'Store Checkout & Tracker', icon: 'point_of_sale' }
@@ -1000,6 +1002,7 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
     'blog',
     'store_nav',
     'store_catalog',
+    'store_menu',
     'store_product_detail',
     'store_cart',
     'store_checkout'
@@ -3094,6 +3097,8 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
         return { icon: 'campaign', gradient: 'linear-gradient(135deg, #2563eb 0%, #0f172a 100%)', badge: 'Banner', subtitle: 'Store Promo Banner' };
       case 'store_catalog':
         return { icon: 'shopping_bag', gradient: 'linear-gradient(135deg, #0ea5e9 0%, #0050e5 100%)', badge: 'Catalog', subtitle: 'Storefront Catalog' };
+      case 'store_menu':
+        return { icon: 'restaurant_menu', gradient: 'linear-gradient(135deg, #1d4ed8 0%, #0f172a 100%)', badge: 'Menu', subtitle: 'Store Menu & Price List' };
       case 'store_product_detail':
         return { icon: 'inventory_2', gradient: 'linear-gradient(135deg, #4f46e5 0%, #3730a3 100%)', badge: 'Product', subtitle: 'Product Details' };
       case 'store_cart':
@@ -4893,6 +4898,9 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
       capturedWarnings.push('Template Vault is currently empty (0 installed templates). Blank workspace detected.');
     }
 
+    // Run static HTML tag balance, {{#each}}/{{#if}} loop balance, loop spelling & JS syntax checks across ALL active Website + Store templates
+    this.runStaticTemplateIntegrityChecks(capturedErrors, capturedWarnings);
+
     const sandboxIframe = document.createElement('iframe');
     sandboxIframe.style.display = 'none';
     sandboxIframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
@@ -4964,6 +4972,134 @@ export class MyTemplatesComponent implements OnInit, OnDestroy {
         }
       });
     }, 700);
+  }
+
+  /**
+   * Static Template Integrity Checker across all active Website & Store templates:
+   * 1. Open/close HTML tag balance (<div>, <section>, <header>, <nav>, <footer>, etc.)
+   * 2. {{#each}} / {{/each}} and {{#if}} / {{/if}} block balance + stray {{else}}
+   * 3. Loop name spelling validation against canonical CMS & Store loops + malformed braces
+   * 4. JavaScript syntax parse check on every active template's jsScript
+   */
+  private runStaticTemplateIntegrityChecks(capturedErrors: string[], capturedWarnings: string[]): void {
+    const voidTags = new Set([
+      'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr',
+      'path', 'circle', 'rect', 'line', 'polygon', 'polyline', 'ellipse', 'use', 'stop', 'defs'
+    ]);
+
+    const knownLoops = new Set([
+      'navitems', 'pages', 'items', 'slides', 'sections', 'cards', 'testimonials', 'sociallinks',
+      'footercategories', 'footerbottompages', 'contactitems', 'contactchannels', 'blogposts', 'posts',
+      'relatedposts', 'categories', 'links', 'features', 'faqs', 'team', 'stats', 'steps', 'plans', 'gallery',
+      'topbarpages', 'menuctabuttons', 'tickeritems', 'tags', 'members', 'services', 'projects', 'partners',
+      'storenavcategories', 'storenavcategorydropdowns', 'categoryproducts', 'storecategories',
+      'storeproducts', 'products', 'relatedproducts', 'productgallery', 'cartitems'
+    ]);
+
+    const activeTemplates = (this.installedTemplates || []).filter(t => t && (t as any).isActive !== false);
+
+    for (const tpl of activeTemplates) {
+      const tplLabel = `"${tpl.name || tpl.variantCode || 'Unnamed Template'}" (${tpl.category || 'template'})`;
+      const rawHtml = String(tpl.htmlTemplate || '');
+      const rawJs = String(tpl.jsScript || '');
+
+      if (rawHtml.trim()) {
+        // 1. Check {{#each}} / {{/each}} and {{#if}} / {{/if}} balance + loop name spelling
+        const blockStack: Array<{ kind: 'each' | 'if'; raw: string }> = [];
+        const directiveRx = /\{\{\s*(#each\b[^}]*|\/each|#if\b[^}]*|else|\/if)\s*\}\}/gi;
+        let dm: RegExpExecArray | null;
+        while ((dm = directiveRx.exec(rawHtml)) !== null) {
+          const expr = dm[1].trim();
+          const lower = expr.toLowerCase();
+          if (lower.startsWith('#each')) {
+            blockStack.push({ kind: 'each', raw: `{{${expr}}}` });
+            const nameMatch = expr.match(/^#each\s+([a-zA-Z_][\w]*)/i);
+            if (nameMatch) {
+              const loopName = nameMatch[1];
+              if (!knownLoops.has(loopName.toLowerCase())) {
+                capturedWarnings.push(`[Loop Spelling] ${tplLabel}: Unknown loop "{{#each ${loopName}}}" — verify spelling against supported CMS/Store loop tokens.`);
+              }
+            }
+          } else if (lower === '/each') {
+            if (blockStack.length === 0 || blockStack[blockStack.length - 1].kind !== 'each') {
+              capturedErrors.push(`[Template Loop Error] ${tplLabel}: Unexpected {{/each}} with no matching {{#each}} opening block.`);
+            } else {
+              blockStack.pop();
+            }
+          } else if (lower.startsWith('#if')) {
+            blockStack.push({ kind: 'if', raw: `{{${expr}}}` });
+          } else if (lower === 'else') {
+            if (blockStack.length === 0 || blockStack[blockStack.length - 1].kind !== 'if') {
+              capturedErrors.push(`[Template Conditional Error] ${tplLabel}: Stray {{else}} found outside an {{#if}} block.`);
+            }
+          } else if (lower === '/if') {
+            if (blockStack.length === 0 || blockStack[blockStack.length - 1].kind !== 'if') {
+              capturedErrors.push(`[Template Conditional Error] ${tplLabel}: Unexpected {{/if}} with no matching {{#if}} opening block.`);
+            } else {
+              blockStack.pop();
+            }
+          }
+        }
+        for (const unclosed of blockStack) {
+          capturedErrors.push(`[Template Block Error] ${tplLabel}: Unclosed ${unclosed.raw} — missing {{/${unclosed.kind}}}.`);
+        }
+
+        // Check for unclosed/mismatched {{ }} braces
+        const openBraces = (rawHtml.match(/\{\{/g) || []).length;
+        const closeBraces = (rawHtml.match(/\}\}/g) || []).length;
+        if (openBraces !== closeBraces) {
+          capturedErrors.push(`[Placeholder Syntax Error] ${tplLabel}: Mismatched template braces (${openBraces} "{{" vs ${closeBraces} "}}").`);
+        }
+
+        // 2. Check HTML open/close tag balance (strip comments, <script>, <style>, and template conditionals first)
+        const cleanedHtml = rawHtml
+          .replace(/<!--[\s\S]*?-->/g, '')
+          .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+          .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
+          .replace(/\{\{[\s\S]*?\}\}/g, '');
+
+        const tagStack: string[] = [];
+        const tagRx = /<\/?([a-zA-Z][a-zA-Z0-9:-]*)(\s[^<>]*?)?\/?>/g;
+        let tm: RegExpExecArray | null;
+        while ((tm = tagRx.exec(cleanedHtml)) !== null) {
+          const fullTag = tm[0];
+          const tagName = tm[1].toLowerCase();
+          if (voidTags.has(tagName) || fullTag.endsWith('/>')) continue;
+
+          if (fullTag.startsWith('</')) {
+            if (tagStack.length === 0) {
+              capturedErrors.push(`[HTML Tag Error] ${tplLabel}: Unexpected closing </${tagName}> with no matching <${tagName}>.`);
+            } else if (tagStack[tagStack.length - 1] === tagName) {
+              tagStack.pop();
+            } else {
+              const matchIdx = tagStack.lastIndexOf(tagName);
+              if (matchIdx >= 0) {
+                const skipped = tagStack.slice(matchIdx + 1).map(t => `<${t}>`).join(', ');
+                capturedErrors.push(`[HTML Tag Error] ${tplLabel}: Mismatched closing </${tagName}> — unclosed ${skipped} inside it.`);
+                tagStack.splice(matchIdx);
+              } else {
+                capturedErrors.push(`[HTML Tag Error] ${tplLabel}: Stray closing </${tagName}> with no matching opening tag.`);
+              }
+            }
+          } else {
+            tagStack.push(tagName);
+          }
+        }
+        if (tagStack.length > 0) {
+          const unclosedList = Array.from(new Set(tagStack)).slice(0, 5).map(t => `<${t}>`).join(', ');
+          capturedErrors.push(`[HTML Tag Error] ${tplLabel}: Unclosed HTML tag(s) detected: ${unclosedList} (${tagStack.length} total unclosed).`);
+        }
+      }
+
+      // 3. JavaScript syntax parse validation across all active Website & Store templates
+      if (rawJs.trim()) {
+        try {
+          new Function(rawJs);
+        } catch (jsErr: any) {
+          capturedErrors.push(`[JS Syntax Error] ${tplLabel}: ${jsErr?.message || 'Invalid JavaScript syntax.'}`);
+        }
+      }
+    }
   }
 
   closeAiHealthModal(): void {

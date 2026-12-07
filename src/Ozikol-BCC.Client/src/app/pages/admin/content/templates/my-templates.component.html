@@ -848,6 +848,10 @@
 
             <!-- Body Open Zone Types -->
             <ng-container *ngIf="tagFormZone === 'body_open'">
+              <option value="link_stylesheet">External Stylesheet (&lt;link rel="stylesheet"&gt;) / Upload CSS</option>
+              <option value="inline_css">Inline Custom CSS (&lt;style&gt;)</option>
+              <option value="script_url">External Script (&lt;script src=""&gt;) / Upload JS</option>
+              <option value="inline_script">Inline JavaScript (&lt;script&gt;)</option>
               <option value="gtm_noscript">
                 Google Tag Manager (&lt;noscript&gt; iframe){{ getExistingSingletonTag('gtm_noscript', 'body_open') ? '
                 — [Already Added]' : '' }}
@@ -1013,7 +1017,7 @@
                   <span class="material-symbols-outlined">folder_open</span>
                   <span>Choose .CSS File</span>
                 </button>
-                <button type="button" class="btn-choose-css" (click)="closeTagModal(); openBulkUploadModal('head')"
+                <button type="button" class="btn-choose-css" (click)="closeTagModal(); openBulkUploadModal(tagFormZone)"
                   style="background: #eef2ff; color: #4338ca; border-color: #c7d2fe;"
                   title="Upload multiple CSS files at once">
                   <span class="material-symbols-outlined">drive_folder_upload</span>

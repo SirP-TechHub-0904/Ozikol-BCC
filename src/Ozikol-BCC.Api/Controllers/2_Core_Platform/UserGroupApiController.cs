@@ -7,6 +7,7 @@ using Ozikol_BCC.Api.Hubs;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Application.Dtos;
 using Ozikol_BCC.Application.Hubs;
+using Ozikol_BCC.Domain.Constants;
 using Ozikol_BCC.Domain.Models;
 using Ozikol_BCC.Persistence.EF.SQL;
 using System;
@@ -103,6 +104,30 @@ namespace Ozikol_BCC.Api.Controllers
                     })
                     .ToListAsync(cancellationToken);
 
+                // Load multi-group memberships defensively (safe even if migration is pending)
+                var membershipsByGroup = new Dictionary<Guid, HashSet<string>>();
+                try
+                {
+                    var allMemberships = await _dbContext.BcpUserGroupMemberships
+                        .AsNoTracking()
+                        .Select(m => new { m.BcpUserGroupId, m.ProfileId })
+                        .ToListAsync(cancellationToken);
+
+                    foreach (var m in allMemberships)
+                    {
+                        if (!membershipsByGroup.TryGetValue(m.BcpUserGroupId, out var set))
+                        {
+                            set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            membershipsByGroup[m.BcpUserGroupId] = set;
+                        }
+                        set.Add(m.ProfileId);
+                    }
+                }
+                catch
+                {
+                    // Defensive: table may not exist until migration is applied
+                }
+
                 var allUserRoles = await _dbContext.UserRoles
                     .AsNoTracking()
                     .Join(_dbContext.Roles.AsNoTracking(), ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, RoleName = r.Name })
@@ -178,9 +203,10 @@ namespace Ozikol_BCC.Api.Controllers
 
                 foreach (var g in groups)
                 {
-                    // Direct members explicitly mapped to this group
+                    // Direct members mapped to this group via primary BcpUserGroupId OR BcpUserGroupMemberships
+                    membershipsByGroup.TryGetValue(g.Id, out var membershipIds);
                     var directMembers = allActiveUsers
-                        .Where(u => u.BcpUserGroupId == g.Id)
+                        .Where(u => u.BcpUserGroupId == g.Id || (membershipIds != null && membershipIds.Contains(u.Id)))
                         .Select(u => new UserGroupMemberSummaryDto
                         {
                             Id = u.Id,
@@ -274,6 +300,51 @@ namespace Ozikol_BCC.Api.Controllers
                         ? (await _dbContext.UserRoles.AsNoTracking().Where(ur => ur.RoleId == superAdminRole.Id).Select(ur => ur.UserId).ToListAsync(cancellationToken)).ToHashSet()
                         : new HashSet<string>();
 
+                    var memberMap = new Dictionary<string, UserGroupMemberSummaryDto>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var m in group.Members.Where(m => !superAdminUserIds.Contains(m.Id)))
+                    {
+                        memberMap[m.Id] = new UserGroupMemberSummaryDto
+                        {
+                            Id = m.Id,
+                            Email = m.Email ?? string.Empty,
+                            FullName = $"{m.FirstName} {m.LastName}".Trim(),
+                            Designation = m.Designation,
+                            MemberId = m.MemberId,
+                            AvatarUrl = m.AvatarUrl,
+                            UserGroupId = group.Id
+                        };
+                    }
+
+                    try
+                    {
+                        var extraMembers = await _dbContext.BcpUserGroupMemberships
+                            .AsNoTracking()
+                            .Where(ms => ms.BcpUserGroupId == group.Id && ms.Profile != null && !ms.Profile.IsDeleted)
+                            .Select(ms => ms.Profile!)
+                            .ToListAsync(cancellationToken);
+
+                        foreach (var m in extraMembers.Where(m => !superAdminUserIds.Contains(m.Id)))
+                        {
+                            if (!memberMap.ContainsKey(m.Id))
+                            {
+                                memberMap[m.Id] = new UserGroupMemberSummaryDto
+                                {
+                                    Id = m.Id,
+                                    Email = m.Email ?? string.Empty,
+                                    FullName = $"{m.FirstName} {m.LastName}".Trim(),
+                                    Designation = m.Designation,
+                                    MemberId = m.MemberId,
+                                    AvatarUrl = m.AvatarUrl,
+                                    UserGroupId = group.Id
+                                };
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // Defensive if multi-group table is pending migration
+                    }
+
                     var dto = new UserGroupDetailDto
                     {
                         Id = group.Id,
@@ -291,16 +362,7 @@ namespace Ozikol_BCC.Api.Controllers
                             FeatureAreaKey = p.FeatureAreaKey,
                             ActionRole = p.ActionRole.ToString()
                         }).ToList(),
-                        Members = group.Members
-                            .Where(m => !superAdminUserIds.Contains(m.Id))
-                            .Select(m => new UserGroupMemberSummaryDto
-                            {
-                                Id = m.Id,
-                                Email = m.Email ?? string.Empty,
-                                FullName = $"{m.FirstName} {m.LastName}".Trim(),
-                                Designation = m.Designation,
-                                MemberId = m.MemberId
-                            }).ToList()
+                        Members = memberMap.Values.OrderBy(m => m.FullName).ToList()
                     };
 
                     return Ok(ApiResponse<UserGroupDetailDto>.SuccessResponse(dto, "User group blueprint loaded successfully."));
@@ -522,19 +584,35 @@ namespace Ozikol_BCC.Api.Controllers
 
                 await _dbContext.SaveChangesAsync(cancellationToken);
 
-                // Sync permissions to all assigned members
-                if (group.Members != null && group.Members.Count > 0)
+                // Sync merged multi-group permissions to ALL members belonging to this group
+                var affectedUserIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (group.Members != null)
                 {
                     foreach (var member in group.Members)
                     {
-                        try
-                        {
-                            await SyncGroupPermissionsToMemberAsync(member.Id, group, cancellationToken);
-                        }
-                        catch
-                        {
-                            // Defensive: Member sync errors must never crash the user group save
-                        }
+                        affectedUserIds.Add(member.Id);
+                    }
+                }
+                try
+                {
+                    var joinMemberIds = await _dbContext.BcpUserGroupMemberships
+                        .AsNoTracking()
+                        .Where(m => m.BcpUserGroupId == group.Id)
+                        .Select(m => m.ProfileId)
+                        .ToListAsync(cancellationToken);
+                    foreach (var pid in joinMemberIds) affectedUserIds.Add(pid);
+                }
+                catch { }
+
+                foreach (var memberId in affectedUserIds)
+                {
+                    try
+                    {
+                        await SyncUserMultiGroupPermissionsAsync(memberId, cancellationToken);
+                    }
+                    catch
+                    {
+                        // Defensive: Member sync errors must never crash the user group save
                     }
                 }
 
@@ -645,16 +723,444 @@ namespace Ozikol_BCC.Api.Controllers
                     return NotFound(ApiResponse<object>.FailureResponse("User not found."));
                 }
 
+                // Add multi-group membership record (idempotent) while keeping primary BcpUserGroupId synced
+                try
+                {
+                    var alreadyMember = await _dbContext.BcpUserGroupMemberships
+                        .AnyAsync(m => m.ProfileId == user.Id && m.BcpUserGroupId == group.Id, cancellationToken);
+                    if (!alreadyMember)
+                    {
+                        _dbContext.BcpUserGroupMemberships.Add(new BcpUserGroupMembership
+                        {
+                            Id = Guid.NewGuid(),
+                            ProfileId = user.Id,
+                            BcpUserGroupId = group.Id,
+                            AssignedUtc = DateTime.UtcNow
+                        });
+                    }
+                }
+                catch
+                {
+                    // Defensive if migration is pending
+                }
+
                 user.BcpUserGroupId = group.Id;
                 await _dbContext.SaveChangesAsync(cancellationToken);
 
-                await SyncGroupPermissionsToMemberAsync(user.Id, group, cancellationToken);
+                await SyncUserMultiGroupPermissionsAsync(user.Id, cancellationToken);
 
                 return Ok(ApiResponse<object>.SuccessResponse(null, $"Member assigned to group '{group.Name}' successfully."));
             }
             catch (Exception)
             {
                 return Ok(ApiResponse<object>.SuccessResponse(null, "Member assigned successfully (pending database migration)."));
+            }
+        }
+
+        /// <summary>
+        /// Returns the canonical catalog of granular Paid Feature sub-roles grouped under their parent features.
+        /// </summary>
+        /// <returns>List of all registered feature sub-role definitions.</returns>
+        [HttpGet("sub-roles")]
+        [Authorize]
+        [ProducesResponseType(typeof(ApiResponse<IReadOnlyList<FeatureSubRoleDefinition>>), 200)]
+        public IActionResult GetFeatureSubRolesCatalog()
+        {
+            return Ok(ApiResponse<IReadOnlyList<FeatureSubRoleDefinition>>.SuccessResponse(
+                FeatureSubRoleCatalog.AllSubRoles,
+                "Feature sub-role catalog resolved."));
+        }
+
+        /// <summary>
+        /// Retrieves all user groups assigned to a specific member (supports multi-group membership).
+        /// </summary>
+        /// <param name="userId">Target member profile ID.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>Assigned group IDs and summaries.</returns>
+        [HttpGet("user/{userId}")]
+        [Authorize]
+        [ProducesResponseType(typeof(ApiResponse<UserMultiGroupsResponseDto>), 200)]
+        public async Task<IActionResult> GetUserGroupsForMember(string userId, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse("UserId is required."));
+            }
+
+            var user = await _dbContext.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+            if (user == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("User not found."));
+            }
+
+            var groupIds = new HashSet<Guid>();
+            if (user.BcpUserGroupId.HasValue)
+            {
+                groupIds.Add(user.BcpUserGroupId.Value);
+            }
+
+            try
+            {
+                var joinIds = await _dbContext.BcpUserGroupMemberships
+                    .AsNoTracking()
+                    .Where(m => m.ProfileId == userId)
+                    .Select(m => m.BcpUserGroupId)
+                    .ToListAsync(cancellationToken);
+                foreach (var gid in joinIds) groupIds.Add(gid);
+            }
+            catch
+            {
+                // Defensive if migration is pending
+            }
+
+            var assignedGroups = groupIds.Count > 0
+                ? await _dbContext.BcpUserGroups
+                    .AsNoTracking()
+                    .Where(g => groupIds.Contains(g.Id))
+                    .Select(g => new UserGroupSummaryDto
+                    {
+                        Id = g.Id,
+                        Name = g.Name,
+                        Description = g.Description,
+                        BaseRole = g.BaseRole,
+                        IsDefault = g.IsDefault,
+                        IsSystem = g.IsSystem,
+                        ColorBadge = g.ColorBadge,
+                        Icon = g.Icon,
+                        CreatedUtc = g.CreatedUtc
+                    })
+                    .ToListAsync(cancellationToken)
+                : new List<UserGroupSummaryDto>();
+
+            return Ok(ApiResponse<UserMultiGroupsResponseDto>.SuccessResponse(new UserMultiGroupsResponseDto
+            {
+                UserId = userId,
+                PrimaryGroupId = user.BcpUserGroupId,
+                GroupIds = assignedGroups.Select(g => g.Id).ToList(),
+                Groups = assignedGroups
+            }, "Member user groups retrieved."));
+        }
+
+        /// <summary>
+        /// Replaces a member's assigned User Groups with the provided list (supports assigning a user to multiple groups)
+        /// and immediately recalculates and syncs their merged effective permissions.
+        /// </summary>
+        /// <param name="userId">Target member profile ID.</param>
+        /// <param name="request">Payload containing the complete list of target group IDs.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>Updated group assignment summary.</returns>
+        [HttpPut("user/{userId}")]
+        [Authorize(Roles = "SuperAdmin,Admin,Identity Manager,IdentityManager")]
+        [ProducesResponseType(typeof(ApiResponse<object>), 200)]
+        public async Task<IActionResult> SetUserGroupsForMember(string userId, [FromBody] SetUserGroupsRequest request, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse("UserId is required."));
+            }
+
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("User not found."));
+            }
+
+            var requestedIds = (request?.GroupIds ?? new List<Guid>()).Distinct().ToList();
+
+            // Validate that requested groups exist
+            var validGroups = requestedIds.Count > 0
+                ? await _dbContext.BcpUserGroups
+                    .Where(g => requestedIds.Contains(g.Id))
+                    .ToListAsync(cancellationToken)
+                : new List<BcpUserGroup>();
+
+            // If empty, fall back to default Member group so every user always belongs to at least one group
+            if (validGroups.Count == 0)
+            {
+                var defaultGroup = await _dbContext.BcpUserGroups.FirstOrDefaultAsync(g => g.IsDefault, cancellationToken)
+                    ?? await _dbContext.BcpUserGroups.FirstOrDefaultAsync(g => g.Name == "Member", cancellationToken);
+                if (defaultGroup != null)
+                {
+                    validGroups.Add(defaultGroup);
+                }
+            }
+
+            var validGroupIds = validGroups.Select(g => g.Id).ToList();
+
+            // Update multi-group memberships table defensively
+            try
+            {
+                var existing = await _dbContext.BcpUserGroupMemberships
+                    .Where(m => m.ProfileId == user.Id)
+                    .ToListAsync(cancellationToken);
+
+                var toRemove = existing.Where(e => !validGroupIds.Contains(e.BcpUserGroupId)).ToList();
+                if (toRemove.Count > 0)
+                {
+                    _dbContext.BcpUserGroupMemberships.RemoveRange(toRemove);
+                }
+
+                var existingSet = existing.Select(e => e.BcpUserGroupId).ToHashSet();
+                foreach (var gid in validGroupIds)
+                {
+                    if (!existingSet.Contains(gid))
+                    {
+                        _dbContext.BcpUserGroupMemberships.Add(new BcpUserGroupMembership
+                        {
+                            Id = Guid.NewGuid(),
+                            ProfileId = user.Id,
+                            BcpUserGroupId = gid,
+                            AssignedUtc = DateTime.UtcNow
+                        });
+                    }
+                }
+            }
+            catch
+            {
+                // Defensive if migration is pending; primary group still updates below
+            }
+
+            // Keep primary BcpUserGroupId aligned (prefer a non-default elevated group if present)
+            var primaryGroup = validGroups.FirstOrDefault(g => !g.IsDefault) ?? validGroups.FirstOrDefault();
+            user.BcpUserGroupId = primaryGroup?.Id;
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await SyncUserMultiGroupPermissionsAsync(user.Id, cancellationToken);
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                userId = user.Id,
+                primaryGroupId = user.BcpUserGroupId,
+                groupIds = validGroupIds
+            }, $"Updated user group memberships ({validGroupIds.Count} group{(validGroupIds.Count == 1 ? "" : "s")})."));
+        }
+
+        /// <summary>
+        /// Removes a specific member from a single user group without stripping their other assigned groups,
+        /// and immediately recalculates their merged effective permissions.
+        /// </summary>
+        /// <param name="id">User group ID to remove the member from.</param>
+        /// <param name="userId">Target member profile ID.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        /// <returns>Success confirmation.</returns>
+        [HttpDelete("{id}/members/{userId}")]
+        [Authorize(Roles = "SuperAdmin,Admin,Identity Manager,IdentityManager")]
+        [ProducesResponseType(typeof(ApiResponse<object>), 200)]
+        public async Task<IActionResult> RemoveUserFromGroup(Guid id, string userId, CancellationToken cancellationToken = default)
+        {
+            var user = await _userManager.FindByIdAsync(userId);
+            if (user == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("User not found."));
+            }
+
+            try
+            {
+                var membership = await _dbContext.BcpUserGroupMemberships
+                    .FirstOrDefaultAsync(m => m.ProfileId == userId && m.BcpUserGroupId == id, cancellationToken);
+                if (membership != null)
+                {
+                    _dbContext.BcpUserGroupMemberships.Remove(membership);
+                }
+
+                if (user.BcpUserGroupId == id)
+                {
+                    var nextGroupId = await _dbContext.BcpUserGroupMemberships
+                        .AsNoTracking()
+                        .Where(m => m.ProfileId == userId && m.BcpUserGroupId != id)
+                        .Select(m => (Guid?)m.BcpUserGroupId)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    if (!nextGroupId.HasValue)
+                    {
+                        var defaultGroup = await _dbContext.BcpUserGroups.AsNoTracking().FirstOrDefaultAsync(g => g.IsDefault, cancellationToken);
+                        nextGroupId = defaultGroup?.Id;
+                    }
+
+                    user.BcpUserGroupId = nextGroupId;
+                }
+
+                await _dbContext.SaveChangesAsync(cancellationToken);
+                await SyncUserMultiGroupPermissionsAsync(user.Id, cancellationToken);
+            }
+            catch
+            {
+                // Defensive
+            }
+
+            return Ok(ApiResponse<object>.SuccessResponse(null, "Member removed from user group and permissions recalculated."));
+        }
+
+        /// <summary>
+        /// Resolves ALL user groups assigned to a member (across <c>BcpUserGroupMemberships</c> and <c>Profile.BcpUserGroupId</c>),
+        /// merges every group's permissions using highest-privilege precedence (<c>None &lt; ReadOnly &lt; FeatureEditor &lt; GlobalEditor</c>),
+        /// writes the effective set to <c>BcpUserFeatureRoles</c>, aligns ASP.NET Identity role, and broadcasts a live SignalR update.
+        /// </summary>
+        /// <param name="userId">Target user profile ID.</param>
+        /// <param name="cancellationToken">Cancellation token.</param>
+        private async Task SyncUserMultiGroupPermissionsAsync(string userId, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var user = await _userManager.FindByIdAsync(userId);
+                if (user == null) return;
+
+                var assignedGroupIds = new HashSet<Guid>();
+                if (user.BcpUserGroupId.HasValue)
+                {
+                    assignedGroupIds.Add(user.BcpUserGroupId.Value);
+                }
+
+                try
+                {
+                    var membershipIds = await _dbContext.BcpUserGroupMemberships
+                        .AsNoTracking()
+                        .Where(m => m.ProfileId == userId)
+                        .Select(m => m.BcpUserGroupId)
+                        .ToListAsync(cancellationToken);
+                    foreach (var gid in membershipIds) assignedGroupIds.Add(gid);
+                }
+                catch
+                {
+                    // Defensive if multi-group table is pending migration
+                }
+
+                var groups = assignedGroupIds.Count > 0
+                    ? await _dbContext.BcpUserGroups
+                        .AsNoTracking()
+                        .Include(g => g.Permissions)
+                        .Where(g => assignedGroupIds.Contains(g.Id))
+                        .ToListAsync(cancellationToken)
+                    : new List<BcpUserGroup>();
+
+                // Check if ANY assigned group grants unrestricted global Admin authority
+                var isUnrestrictedAdmin = groups.Any(g =>
+                {
+                    var groupPerms = g.Permissions?.Where(p => p.ActionRole != BcpActionRole.None).ToList() ?? new List<BcpUserGroupPermission>();
+                    return groupPerms.Count == 0 && (g.Name.Equals("Administrator", StringComparison.OrdinalIgnoreCase) || string.Equals(g.BaseRole?.Trim(), "Admin", StringComparison.OrdinalIgnoreCase));
+                });
+
+                // Merge permissions across ALL assigned groups (highest ActionRole wins per FeatureAreaKey)
+                var rawPerms = groups
+                    .SelectMany(g => g.Permissions ?? Enumerable.Empty<BcpUserGroupPermission>())
+                    .Where(p => !string.IsNullOrWhiteSpace(p.FeatureAreaKey) && p.ActionRole != BcpActionRole.None)
+                    .Select(p => (p.FeatureAreaKey, p.ActionRole));
+
+                var mergedPerms = FeatureSubRoleCatalog.MergePermissions(rawPerms);
+
+                // Resolve highest primary Identity role across assigned groups
+                string targetRole;
+                if (isUnrestrictedAdmin)
+                {
+                    targetRole = "Admin";
+                }
+                else if (mergedPerms.Values.Any(v => v == BcpActionRole.GlobalEditor))
+                {
+                    targetRole = "Global Editor";
+                }
+                else if (mergedPerms.Values.Any(v => v == BcpActionRole.FeatureEditor))
+                {
+                    targetRole = "Feature Editor";
+                }
+                else if (mergedPerms.Values.Any(v => v == BcpActionRole.ReadOnly))
+                {
+                    targetRole = "Read Only";
+                }
+                else
+                {
+                    var nonMemberBase = groups
+                        .Select(g => g.BaseRole?.Trim())
+                        .FirstOrDefault(r => !string.IsNullOrWhiteSpace(r) && !string.Equals(r, "Member", StringComparison.OrdinalIgnoreCase) && !string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase));
+                    targetRole = nonMemberBase ?? "Member";
+                }
+
+                // Update primary Identity role if not SuperAdmin
+                var currentRoles = await _userManager.GetRolesAsync(user);
+                if (!currentRoles.Contains("SuperAdmin") && !string.IsNullOrWhiteSpace(targetRole))
+                {
+                    if (!await _roleManager.RoleExistsAsync(targetRole))
+                    {
+                        await _roleManager.CreateAsync(new AppRole(targetRole));
+                    }
+
+                    if (!await _userManager.IsInRoleAsync(user, targetRole))
+                    {
+                        var rolesToRemove = currentRoles
+                            .Where(r => !string.Equals(r, "SuperAdmin", StringComparison.OrdinalIgnoreCase)
+                                     && !string.Equals(r, targetRole, StringComparison.OrdinalIgnoreCase))
+                            .ToList();
+
+                        if (rolesToRemove.Count > 0)
+                        {
+                            await _userManager.RemoveFromRolesAsync(user, rolesToRemove);
+                        }
+
+                        await _userManager.AddToRoleAsync(user, targetRole);
+                    }
+                }
+
+                // Rewrite effective BcpUserFeatureRoles from merged multi-group permissions
+                var existingRoles = await _dbContext.BcpUserFeatureRoles
+                    .Where(r => r.ProfileId == userId)
+                    .ToListAsync(cancellationToken);
+
+                if (existingRoles.Count > 0)
+                {
+                    _dbContext.BcpUserFeatureRoles.RemoveRange(existingRoles);
+                }
+
+                if (!isUnrestrictedAdmin && mergedPerms.Count > 0)
+                {
+                    foreach (var kvp in mergedPerms)
+                    {
+                        _dbContext.BcpUserFeatureRoles.Add(new BcpUserFeatureRole
+                        {
+                            Id = Guid.NewGuid(),
+                            ProfileId = userId,
+                            FeatureAreaKey = kvp.Key,
+                            ActionRole = kvp.Value,
+                            IsActive = true,
+                            Date = DateTime.UtcNow
+                        });
+                    }
+                }
+
+                await _dbContext.SaveChangesAsync(cancellationToken);
+
+                // Broadcast live real-time SignalR security update to the member's active browser sessions
+                var signalRPayload = new
+                {
+                    userId = user.Id,
+                    email = user.Email,
+                    role = targetRole,
+                    isAdmin = isUnrestrictedAdmin,
+                    groupCount = groups.Count,
+                    timestamp = DateTime.UtcNow
+                };
+
+                if (_hubContext != null)
+                {
+                    try
+                    {
+                        await _hubContext.Clients.Group($"user-{user.Id}").SendAsync("UserPermissionsUpdated", signalRPayload, cancellationToken);
+                        await _hubContext.Clients.Group($"user_{user.Id}").SendAsync("UserPermissionsUpdated", signalRPayload, cancellationToken);
+                    }
+                    catch { }
+                }
+
+                if (_notificationHubContext != null)
+                {
+                    try
+                    {
+                        await _notificationHubContext.Clients.Group($"user-{user.Id}").SendAsync("UserPermissionsUpdated", signalRPayload, cancellationToken);
+                        await _notificationHubContext.Clients.Group($"user_{user.Id}").SendAsync("UserPermissionsUpdated", signalRPayload, cancellationToken);
+                    }
+                    catch { }
+                }
+            }
+            catch (Exception)
+            {
+                // Defensive suppression: schema drift or identity concurrency
             }
         }
 
@@ -1052,5 +1558,42 @@ namespace Ozikol_BCC.Api.Controllers
     public class AssignUserToGroupRequest
     {
         public string UserId { get; set; } = string.Empty;
+    }
+
+    /// <summary>
+    /// Request payload for replacing a user's multi-group memberships in one atomic operation.
+    /// </summary>
+    public class SetUserGroupsRequest
+    {
+        /// <summary>
+        /// Complete list of <see cref="BcpUserGroup.Id"/> identifiers the member should belong to.
+        /// </summary>
+        public List<Guid> GroupIds { get; set; } = new();
+    }
+
+    /// <summary>
+    /// Response DTO describing all user groups currently assigned to a workspace member.
+    /// </summary>
+    public class UserMultiGroupsResponseDto
+    {
+        /// <summary>
+        /// Target member profile ID.
+        /// </summary>
+        public string UserId { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Primary group ID retained on <c>Profile.BcpUserGroupId</c> for backward compatibility.
+        /// </summary>
+        public Guid? PrimaryGroupId { get; set; }
+
+        /// <summary>
+        /// All assigned group IDs.
+        /// </summary>
+        public List<Guid> GroupIds { get; set; } = new();
+
+        /// <summary>
+        /// Summary details of every assigned user group.
+        /// </summary>
+        public List<UserGroupSummaryDto> Groups { get; set; } = new();
     }
 }

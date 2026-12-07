@@ -11,6 +11,7 @@ import {
   StoreNavAiRule,
   StoreBannerAiRule,
   StoreCatalogAiRule,
+  StoreMenuAiRule,
   StoreProductDetailAiRule,
   StoreCartAiRule,
   StoreCheckoutAiRule
@@ -29,6 +30,7 @@ const blogDetailRule = new BlogDetailAiRule();
 const storeNavRule = new StoreNavAiRule();
 const storeBannerRule = new StoreBannerAiRule();
 const storeCatalogRule = new StoreCatalogAiRule();
+const storeMenuRule = new StoreMenuAiRule();
 const storeProductDetailRule = new StoreProductDetailAiRule();
 const storeCartRule = new StoreCartAiRule();
 const storeCheckoutRule = new StoreCheckoutAiRule();
@@ -87,6 +89,8 @@ const CATEGORY_RULES_MAP: Record<string, ICategoryAiRule> = {
   'store_banners': storeBannerRule,
   'store_catalog': storeCatalogRule,
   'store-catalog': storeCatalogRule,
+  'store_menu': storeMenuRule,
+  'store-menu': storeMenuRule,
   'store': storeCatalogRule,
   'storefront': storeCatalogRule,
   'store_product_detail': storeProductDetailRule,

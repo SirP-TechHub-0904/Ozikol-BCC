@@ -277,7 +277,12 @@ function getEquivalentScopeKeys(targetScope: string): string[] {
     case 'store':
     case 'storemanager':
     case 'commercestore':
-      return ['commerce', 'commercemanager', 'store', 'storemanager', 'commercestore'];
+    case 'bcpstoreecommerce':
+      return ['commerce', 'commercemanager', 'store', 'storemanager', 'commercestore', 'bcpstoreecommerce'];
+    case 'workspace':
+    case 'workstations':
+    case 'bcpworkspace':
+      return ['workspace', 'workstations', 'bcpworkspace'];
     case 'crm':
     case 'crmmanager':
     case 'peoplecommunity':
@@ -339,6 +344,12 @@ export function hasFeatureScope(targetScope: string, roles?: string[]): boolean 
 
   const equivalentTargets = getEquivalentScopeKeys(targetScope);
 
+  // If checking a parent paid feature (Store, Workforce, Workspace), having ANY child sub-role under it grants menu/parent access
+  const parentSubPrefix =
+    equivalentTargets.includes('bcpstoreecommerce') ? 'store.' :
+    equivalentTargets.includes('bcpstaffrota') ? 'workforce.' :
+    equivalentTargets.includes('bcpworkspace') ? 'workspace.' : null;
+
   for (const r of userRoles) {
     if (!r || typeof r !== 'string') continue;
     const parts = r.split(':').map(p => p.trim().toLowerCase().replace(/[\s\-_]/g, ''));
@@ -347,7 +358,7 @@ export function hasFeatureScope(targetScope: string, roles?: string[]): boolean 
     if (parts.length === 2) {
       const [prefix, scopeKey] = parts;
       if (['featureedit', 'featureeditor', 'readonly', 'globaledit', 'globaleditor'].includes(prefix) &&
-        equivalentTargets.includes(scopeKey)) {
+        (equivalentTargets.includes(scopeKey) || (parentSubPrefix && scopeKey.startsWith(parentSubPrefix)))) {
         return true;
       }
     }
@@ -356,13 +367,97 @@ export function hasFeatureScope(targetScope: string, roles?: string[]): boolean 
     if (parts.length >= 3) {
       const scopeKey = parts[1];
       const actionKey = parts[2];
-      if (actionKey !== 'none' && equivalentTargets.includes(scopeKey)) {
+      if (actionKey !== 'none' && (equivalentTargets.includes(scopeKey) || (parentSubPrefix && scopeKey.startsWith(parentSubPrefix)))) {
         return true;
       }
     }
 
     // Format 3: Direct manager role (e.g., 'UserManager', 'IdentityManager', 'ContentManager')
     if (parts.length === 1 && equivalentTargets.includes(parts[0])) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Resolves the parent paid feature scope key for a dotted sub-role key
+ * (e.g., 'Store.OrdersPos' -> 'bcp-store-ecommerce', 'Workforce.Shifts' -> 'bcp-staff-rota', 'Workspace.Policies' -> 'bcp-workspace').
+ */
+export function getParentFeatureForSubRole(subRoleKey: string): string | null {
+  const lower = (subRoleKey || '').trim().toLowerCase();
+  if (lower.startsWith('store.')) return 'bcp-store-ecommerce';
+  if (lower.startsWith('workforce.')) return 'bcp-staff-rota';
+  if (lower.startsWith('workspace.')) return 'bcp-workspace';
+  return null;
+}
+
+/**
+ * Checks whether the user has at least Read-Only access to a specific paid feature sub-role
+ * (either directly via that sub-role OR inherited from the parent feature's Full Access grant).
+ */
+export function hasSubRoleAccess(subRoleKey: string, roles?: string[]): boolean {
+  const userRoles = roles ?? getStoredUserRoles();
+  if (isSuperAdmin(userRoles)) return true;
+
+  const hasScoped = hasScopedFeatureAssignments(userRoles) || getStoredUserFeatureKeys().length > 0;
+  if (!hasScoped && (isGlobalAdmin(userRoles) || isGlobalEditor(userRoles) || isReadOnlyUser(userRoles))) {
+    return true;
+  }
+
+  // 1. Direct sub-role check (exact key match)
+  const cleanSub = (subRoleKey || '').trim().toLowerCase().replace(/[\s\-_]/g, '');
+  for (const r of userRoles) {
+    if (!r || typeof r !== 'string') continue;
+    const parts = r.split(':').map(p => p.trim().toLowerCase().replace(/[\s\-_]/g, ''));
+    if (parts.length === 2 && ['featureedit', 'featureeditor', 'readonly', 'globaledit', 'globaleditor'].includes(parts[0]) && parts[1] === cleanSub) {
+      return true;
+    }
+    if (parts.length >= 3 && parts[2] !== 'none' && parts[1] === cleanSub) {
+      return true;
+    }
+  }
+
+  // 2. Parent Full-Access inheritance check (exact parent keys only — NOT sibling sub-roles)
+  const parentCode = getParentFeatureForSubRole(subRoleKey);
+  if (parentCode) {
+    const parentAliases = getEquivalentScopeKeys(parentCode);
+    for (const r of userRoles) {
+      if (!r || typeof r !== 'string') continue;
+      const parts = r.split(':').map(p => p.trim().toLowerCase().replace(/[\s\-_]/g, ''));
+      if (parts.length === 2 && ['featureedit', 'featureeditor', 'readonly', 'globaledit', 'globaleditor'].includes(parts[0]) && parentAliases.includes(parts[1])) {
+        return true;
+      }
+      if (parts.length >= 3 && parts[2] !== 'none' && parentAliases.includes(parts[1])) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether the user has Feature Editor (mutation) authority for a specific paid feature sub-role
+ * (either directly via FeatureEdit on that sub-role OR inherited from FeatureEdit on the parent feature).
+ */
+export function canEditSubRole(subRoleKey: string, roles?: string[]): boolean {
+  const userRoles = roles ?? getStoredUserRoles();
+  if (isGlobalAdmin(userRoles) || isGlobalEditor(userRoles)) return true;
+
+  const cleanSub = (subRoleKey || '').trim().toLowerCase().replace(/[\s\-_]/g, '');
+  const parentCode = getParentFeatureForSubRole(subRoleKey);
+  const parentAliases = parentCode ? getEquivalentScopeKeys(parentCode) : [];
+  const validTargets = new Set<string>([cleanSub, ...parentAliases]);
+
+  for (const r of userRoles) {
+    if (!r || typeof r !== 'string') continue;
+    const parts = r.split(':').map(p => p.trim().toLowerCase().replace(/[\s\-_]/g, ''));
+    if (parts.length === 2 && ['featureedit', 'featureeditor', 'globaledit', 'globaleditor'].includes(parts[0]) && validTargets.has(parts[1])) {
+      return true;
+    }
+    if (parts.length >= 3 && ['featureedit', 'featureeditor', 'globaledit', 'globaleditor'].includes(parts[2]) && validTargets.has(parts[1])) {
       return true;
     }
   }
@@ -519,7 +614,14 @@ export function resolveFeatureScopeFromUrl(cleanUrl: string): string | null {
   if (cleanUrl.startsWith('/content/console/forms') || cleanUrl.startsWith('/admin/forms')) return 'formsmanager';
   if (cleanUrl.startsWith('/content/console') || cleanUrl.startsWith('/admin/cms')) return 'contentmanager';
   if (cleanUrl.startsWith('/users/console') || cleanUrl.startsWith('/admin/users')) return 'usermanager';
-  if (cleanUrl.startsWith('/products/console') || cleanUrl.startsWith('/admin/products')) return 'storemanager';
+  if (cleanUrl.startsWith('/store/console/orders') || cleanUrl.startsWith('/products/console/orders')) return 'Store.OrdersPos';
+  if (cleanUrl.startsWith('/store/console/products') || cleanUrl.startsWith('/store/console/categories') || cleanUrl.startsWith('/products/console') || cleanUrl.startsWith('/admin/products')) return 'Store.Catalog';
+  if (cleanUrl.startsWith('/store/console/coupons')) return 'Store.Coupons';
+  if (cleanUrl.startsWith('/store/console/customers')) return 'Store.Customers';
+  if (cleanUrl.startsWith('/store/console/transactions')) return 'Store.Transactions';
+  if (cleanUrl.startsWith('/store/console/settings')) return 'Store.Settings';
+  if (cleanUrl.startsWith('/store/console')) return 'Store.Dashboard';
+  if (cleanUrl.startsWith('/workspace/stations') || cleanUrl.startsWith('/admin/workspace')) return 'bcp-workspace';
   if (cleanUrl.startsWith('/groups/console') || cleanUrl.startsWith('/admin/groups') || cleanUrl.startsWith('/admin/alumni') || cleanUrl.startsWith('/admin/messenger')) return 'crmmanager';
   if (cleanUrl.startsWith('/committees/console') || cleanUrl.startsWith('/admin/committees')) return 'bcp-committees';
   return null;
@@ -612,8 +714,9 @@ export function canAccessRoute(requiredRoles?: string[], targetUrl?: string, rol
 
   // 2. Rule 1: Non-Admin / Non-SuperAdmin users can ONLY access routes for their assigned feature scope
   if (routeScope) {
+    const hasSub = routeScope.includes('.') ? hasSubRoleAccess(routeScope, userRoles) : false;
     // Self-service account route under /identity/console/account is allowed for any console user
-    if (!cleanUrl.startsWith('/identity/console/account') && !hasFeatureScope(routeScope, userRoles) && !hasFeatureKeyAccess(routeScope, userRoles)) {
+    if (!cleanUrl.startsWith('/identity/console/account') && !hasSub && !hasFeatureScope(routeScope, userRoles) && !hasFeatureKeyAccess(routeScope, userRoles)) {
       return false;
     }
   }

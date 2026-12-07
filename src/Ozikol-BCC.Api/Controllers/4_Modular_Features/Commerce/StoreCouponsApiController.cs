@@ -7,7 +7,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Ozikol_BCC.Api.Authorization;
+using Ozikol_BCC.Api.Attributes;
 using Ozikol_BCC.Api.Models;
+using static Ozikol_BCC.Domain.Enum.Enum;
 using Ozikol_BCC.Domain.Constants;
 using Ozikol_BCC.Domain.Models;
 using Ozikol_BCC.Persistence.EF.SQL;
@@ -56,6 +58,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Lists all store coupons with summary consumption KPIs and active tenant currency metadata.
         /// </summary>
         [HttpGet]
+        [RequireFeaturePermission("Store.Coupons", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetCoupons(
             [FromQuery] string? search,
             [FromQuery] string? scope,
@@ -156,6 +159,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Creates a new store promotional coupon (OrderItems, DeliveryFee, or OverallOrder).
         /// </summary>
         [HttpPost]
+        [RequireFeaturePermission("Store.Coupons", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> CreateCoupon([FromBody] UpsertStoreCouponDto dto)
         {
             var validationError = ValidateCouponDto(dto, out var normalizedCode, out var normalizedScope, out var normalizedDiscountType);
@@ -195,6 +199,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Updates an existing store promotional coupon.
         /// </summary>
         [HttpPut("{id:guid}")]
+        [RequireFeaturePermission("Store.Coupons", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateCoupon(Guid id, [FromBody] UpsertStoreCouponDto dto)
         {
             var coupon = await _context.BcpStoreCoupons.FirstOrDefaultAsync(c => c.Id == id);
@@ -232,6 +237,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Toggles a coupon's active status on or off.
         /// </summary>
         [HttpPatch("{id:guid}/toggle")]
+        [RequireFeaturePermission("Store.Coupons", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> ToggleCoupon(Guid id)
         {
             var coupon = await _context.BcpStoreCoupons.FirstOrDefaultAsync(c => c.Id == id);
@@ -250,6 +256,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Deletes a coupon if never redeemed, or safely deactivates it if consumption history exists.
         /// </summary>
         [HttpDelete("{id:guid}")]
+        [RequireFeaturePermission("Store.Coupons", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> DeleteCoupon(Guid id)
         {
             var coupon = await _context.BcpStoreCoupons.FirstOrDefaultAsync(c => c.Id == id);
@@ -274,6 +281,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Returns the full consumption / redemption history across all store coupons (optionally filtered by couponId or search).
         /// </summary>
         [HttpGet("redemptions")]
+        [RequireFeaturePermission("Store.Coupons", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetRedemptions([FromQuery] Guid? couponId, [FromQuery] string? search)
         {
             var (currCode, currSymbol) = await GetActiveCurrencyAsync();

@@ -242,6 +242,9 @@ public sealed class PublicCatalogFeatureDto
     /// <summary>Gets or sets the public route slug under /features/{PublicSlug}.</summary>
     public string PublicSlug { get; set; } = string.Empty;
 
+    /// <summary>Gets or sets the Material icon identifier for this capability.</summary>
+    public string Icon { get; set; } = "apps";
+
     /// <summary>Gets or sets the CSS icon color modifier class.</summary>
     public string IconColorClass { get; set; } = "oz-feat-card-icon--indigo";
 
@@ -512,6 +515,7 @@ public class CurrencyService : ICurrencyService
                         Description = Tr(f.Description),
                         BulletPoints = f.BulletPoints.Select(Tr).ToList(),
                         PublicSlug = f.PublicSlug,
+                        Icon = f.Icon,
                         IconColorClass = f.IconColorClass,
                         SortOrder = f.SortOrder,
                         IsAvailableForUse = f.IsAvailableForUse,
@@ -745,6 +749,7 @@ public class CurrencyService : ICurrencyService
             Description = desc,
             BulletPoints = bullets,
             PublicSlug = slug,
+            Icon = string.IsNullOrWhiteSpace(f.Icon) ? "apps" : f.Icon.Trim(),
             IconColorClass = IconColorClasses[colorIdx % IconColorClasses.Length],
             SortOrder = f.SortOrder,
             IsAvailableForUse = f.IsAvailableForUse,

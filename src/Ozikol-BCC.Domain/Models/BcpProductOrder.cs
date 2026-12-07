@@ -126,7 +126,7 @@ namespace Ozikol_BCC.Domain.Models
         public decimal? CourierQuotedFee { get; set; }
 
         /// <summary>
-        /// Payment gateway provider used ("Stripe", "PayPal", "Paystack", "Flutterwave", "CashAtCounter", "CardAtCounter", "BankTransfer").
+        /// Payment gateway provider used ("Stripe", "PayPal", "Paystack", "Flutterwave", "CashAtCounter", "CardAtCounter", "CashOnDelivery", "BankTransfer").
         /// </summary>
         [StringLength(40)]
         public string? PaymentProvider { get; set; }

@@ -562,9 +562,9 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
               </button>
             </div>
 
-            <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" class="btn btn-primary">
+            <a *ozCanEdit="'bcp-staff-rota'" routerLink="/workforce/console/schedule/create" [queryParams]="{ date: selectedDayIsoDate }" class="btn btn-primary">
               <span class="material-symbols-outlined">add</span>
-              <span>+ Add Shift on This Day</span>
+              <span>Add Shift on This Day</span>
             </a>
           </div>
         </div>
@@ -1715,6 +1715,19 @@ export class WorkforceScheduleComponent implements OnInit {
   currentWeekDays: CalendarDayMetrics[] = [];
   yearMonthsGrid: YearMonthGrid[] = [];
   selectedDayCell: CalendarDayMetrics | null = null;
+
+  /**
+   * Formats the currently selected calendar date as YYYY-MM-DD in local time
+   * so clicking "Add Shift on This Day" carries the exact chosen date to the Create Shift page.
+   */
+  get selectedDayIsoDate(): string | null {
+    const d = this.selectedDayCell?.date;
+    if (!d) return null;
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
 
   get monthSummary(): { total: number; active: number; upcoming: number; concluded: number; cancelled: number } {
     const y = this.currentCalendarDate.getFullYear();

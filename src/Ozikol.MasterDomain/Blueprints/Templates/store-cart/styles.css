@@ -1,11 +1,11 @@
 .oz-scart {
-  background: #f8fafc;
-  padding: 36px 0 64px;
+  background: var(--oz-store-bg, #f8fafc);
+  padding: 28px 0 48px;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #0f172a;
+  color: var(--oz-store-text, #0f172a);
 }
 .oz-scart-wrap {
-  max-width: 960px;
+  max-width: 1120px;
   margin: 0 auto;
   padding: 0 20px;
 }
@@ -15,44 +15,21 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 20px;
+  margin-bottom: 18px;
 }
-.oz-scart-title { margin: 0; font-size: 26px; font-weight: 800; }
-.oz-scart-sub { margin: 4px 0 0 0; font-size: 14px; color: #64748b; }
+.oz-scart-title { margin: 0; font-size: 26px; font-weight: 800; color: var(--oz-store-text, #0f172a); }
+.oz-scart-sub { margin: 4px 0 0 0; font-size: 14px; color: var(--oz-store-muted, #64748b); }
 .oz-scart-back {
-  color: #0050E5;
+  color: var(--oz-store-accent, #0050E5);
   text-decoration: none;
   font-weight: 600;
   font-size: 14px;
 }
-.oz-scart-card {
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  padding: 24px;
-  min-height: 180px;
+.oz-scart-slot {
+  width: 100%;
 }
-.oz-scart-footer {
-  margin-top: 18px;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 16px;
-  padding: 20px 24px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 16px;
+@media (max-width: 640px) {
+  .oz-scart { padding: 20px 0 32px; }
+  .oz-scart-wrap { padding: 0 14px; }
+  .oz-scart-title { font-size: 22px; }
 }
-.oz-scart-total { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: #64748b; }
-.oz-scart-total strong { font-size: 22px; color: #0f172a; }
-.oz-scart-checkout {
-  background: #0050E5;
-  color: #ffffff;
-  text-decoration: none;
-  font-weight: 700;
-  font-size: 14.5px;
-  padding: 12px 24px;
-  border-radius: 12px;
-}
-.oz-scart-checkout:hover { background: #003fb8; }

@@ -283,6 +283,12 @@ namespace Ozikol_BCC.Domain.Models
         public int RefundWindowDays { get; set; } = 14;
 
         /// <summary>
+        /// When true, Walk-In Counter POS displays a Cash Received and Change Given calculator for Cash at Counter sales.
+        /// When false, Counter POS completes cash sales directly without prompting for tendered cash.
+        /// </summary>
+        public bool EnablePosCashChangeCalculator { get; set; } = true;
+
+        /// <summary>
         /// Custom refund, return, and order policy notice displayed at checkout and on receipts.
         /// </summary>
         [StringLength(1500)]

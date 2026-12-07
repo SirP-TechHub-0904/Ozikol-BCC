@@ -44,6 +44,7 @@ namespace Ozikol_BCC.Api.Controllers
         private readonly ILogger<ContentApiController>? _logger;
         private static Guid? _lastSuccessfulGeminiKeyId = null;
         private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> _geminiKeyFailureCounts = new();
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, (List<string> Models, DateTime CachedAtUtc)> _geminiModelsCache = new();
 
         /// <summary>
         /// Strict whitelist of safe file extensions permitted for upload into the CMS File Manager and CMS media assets.
@@ -242,33 +243,91 @@ namespace Ozikol_BCC.Api.Controllers
         /// optionally filtered by search term or file type, ordered newest first.
         /// </summary>
         /// <param name="search">Optional filename or URL search filter.</param>
+        /// <summary>
+        /// Classifies a <see cref="CmsMediaFile"/> record into its workspace origin scope
+        /// (<c>general</c>, <c>store</c>, <c>brand</c>, or <c>personal</c>) based on its storage path/URL.
+        /// </summary>
+        private static string ClassifyMediaScope(CmsMediaFile f)
+        {
+            var path = $"{f.StorageKey} {f.FileUrl}".ToLowerInvariant();
+            if (path.Contains("store-products") || path.Contains("/store-"))
+                return "store";
+            if (path.Contains("brand-assets"))
+                return "brand";
+            if (path.Contains("member-avatars") || path.Contains("compliance") || path.Contains("/avatars/"))
+                return "personal";
+            return "general";
+        }
+
+        /// <summary>
+        /// Retrieves General Website File Manager assets along with the full workspace storage quota breakdown
+        /// across General CMS, Store Products, Brand Assets, and Personal/Member uploads.
+        /// </summary>
+        /// <param name="search">Optional search query across file name, URL, or extension.</param>
         /// <param name="fileType">Optional exact file type/extension filter (e.g. "PDF", "PNG").</param>
-        /// <returns>Ordered list of CMS media files.</returns>
+        /// <returns>General CMS media files and workspace storage breakdown.</returns>
         [HttpGet("files")]
         public async Task<IActionResult> GetCmsFiles([FromQuery] string? search = null, [FromQuery] string? fileType = null)
         {
-            var query = _context.CmsMediaFiles.AsNoTracking().AsQueryable();
+            var allFiles = await _context.CmsMediaFiles
+                .AsNoTracking()
+                .OrderByDescending(f => f.CreatedAtUtc)
+                .ToListAsync();
+
+            long totalStorageUsedBytes = allFiles.Sum(f => f.FileSizeBytes);
+
+            var generalAll = new List<CmsMediaFile>();
+            long generalBytes = 0;
+            long storeBytes = 0;
+            int storeCount = 0;
+            long brandBytes = 0;
+            int brandCount = 0;
+            long otherBytes = 0;
+            int otherCount = 0;
+
+            foreach (var f in allFiles)
+            {
+                var scope = ClassifyMediaScope(f);
+                if (scope == "general")
+                {
+                    generalAll.Add(f);
+                    generalBytes += f.FileSizeBytes;
+                }
+                else if (scope == "store")
+                {
+                    storeBytes += f.FileSizeBytes;
+                    storeCount++;
+                }
+                else if (scope == "brand")
+                {
+                    brandBytes += f.FileSizeBytes;
+                    brandCount++;
+                }
+                else
+                {
+                    otherBytes += f.FileSizeBytes;
+                    otherCount++;
+                }
+            }
+
+            IEnumerable<CmsMediaFile> filteredGeneral = generalAll;
 
             if (!string.IsNullOrWhiteSpace(search))
             {
-                var term = search.Trim().ToLower();
-                query = query.Where(f =>
-                    f.FileName.ToLower().Contains(term) ||
-                    f.FileUrl.ToLower().Contains(term) ||
-                    f.FileType.ToLower().Contains(term));
+                var term = search.Trim();
+                filteredGeneral = filteredGeneral.Where(f =>
+                    (f.FileName?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (f.FileUrl?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (f.FileType?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
             }
 
             if (!string.IsNullOrWhiteSpace(fileType) && !string.Equals(fileType, "all", StringComparison.OrdinalIgnoreCase))
             {
-                var typeFilter = fileType.Trim().ToUpperInvariant();
-                query = query.Where(f => f.FileType.ToUpper() == typeFilter);
+                var typeFilter = fileType.Trim();
+                filteredGeneral = filteredGeneral.Where(f => string.Equals(f.FileType, typeFilter, StringComparison.OrdinalIgnoreCase));
             }
 
-            var files = await query
-                .OrderByDescending(f => f.CreatedAtUtc)
-                .ToListAsync();
-
-            long totalStorageUsedBytes = files.Sum(f => f.FileSizeBytes);
+            var files = filteredGeneral.ToList();
             int maxQuotaMb = 500;
 
             try
@@ -295,9 +354,17 @@ namespace Ozikol_BCC.Api.Controllers
                 files = files,
                 totalFilesCount = files.Count,
                 totalStorageUsedBytes = totalStorageUsedBytes,
+                generalStorageBytes = generalBytes,
+                generalFilesCount = generalAll.Count,
+                storeStorageBytes = storeBytes,
+                storeFilesCount = storeCount,
+                brandStorageBytes = brandBytes,
+                brandFilesCount = brandCount,
+                otherStorageBytes = otherBytes,
+                otherFilesCount = otherCount,
                 maxStorageQuotaMb = maxQuotaMb,
                 maxStorageQuotaBytes = maxQuotaMb * 1024L * 1024L
-            }, "CMS files retrieved successfully."));
+            }, "General CMS files retrieved successfully."));
         }
 
         /// <summary>
@@ -537,6 +604,52 @@ namespace Ozikol_BCC.Api.Controllers
         }
 
         /// <summary>
+        /// Inspects where a General File Manager asset URL is currently referenced across Website Pages, Sections, or Code Injections
+        /// so the delete confirmation modal can warn the admin before removal.
+        /// </summary>
+        [HttpGet("files/{id:guid}/usage")]
+        public async Task<IActionResult> GetCmsFileUsage(Guid id)
+        {
+            var mediaFile = await _context.CmsMediaFiles.AsNoTracking().FirstOrDefaultAsync(f => f.Id == id);
+            if (mediaFile == null)
+            {
+                return NotFound(ApiResponse<object>.FailureResponse("File record not found."));
+            }
+
+            var locations = new List<string>();
+            var url = mediaFile.FileUrl?.Trim();
+            if (!string.IsNullOrWhiteSpace(url))
+            {
+                var pages = await _context.WebPages.AsNoTracking()
+                    .Where(p => p.ImageUrl != null && p.ImageUrl.Contains(url))
+                    .Select(p => p.Title)
+                    .ToListAsync();
+                foreach (var title in pages) locations.Add($"Web Page: {title}");
+
+                var sections = await _context.PageSections.AsNoTracking()
+                    .Where(s => (s.ImageUrl != null && s.ImageUrl.Contains(url)) ||
+                                (s.SecondImageUrl != null && s.SecondImageUrl.Contains(url)) ||
+                                (s.FullDescription != null && s.FullDescription.Contains(url)))
+                    .Select(s => s.Title ?? "Untitled Section")
+                    .ToListAsync();
+                foreach (var title in sections) locations.Add($"Page Section: {title}");
+
+                var injections = await _context.SiteCodeInjectionTags.AsNoTracking()
+                    .Where(t => t.Content != null && t.Content.Contains(url))
+                    .Select(t => t.Name)
+                    .ToListAsync();
+                foreach (var name in injections) locations.Add($"Code Injection: {name}");
+            }
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                fileId = mediaFile.Id,
+                fileName = mediaFile.FileName,
+                locations = locations.Distinct().ToList()
+            }));
+        }
+
+        /// <summary>
         /// Deletes a file entry from the CMS Studio File Manager repository.
         /// </summary>
         /// <param name="id">Unique identifier of the CmsMediaFile record.</param>
@@ -550,7 +663,7 @@ namespace Ozikol_BCC.Api.Controllers
                 return NotFound(ApiResponse<object>.FailureResponse("File record not found."));
             }
 
-            // Clean up local file if stored on local disk
+            // Clean up local file if stored on local disk, or move Cloudflare R2 object to 30-day trash/ bin
             if (string.Equals(mediaFile.StorageProvider, "LocalDisk", StringComparison.OrdinalIgnoreCase) &&
                 !string.IsNullOrWhiteSpace(mediaFile.StorageKey))
             {
@@ -565,6 +678,18 @@ namespace Ozikol_BCC.Api.Controllers
                 catch (Exception ex)
                 {
                     _logger?.LogWarning(ex, "[ContentApi] Failed to remove local file {Key} during delete.", mediaFile.StorageKey);
+                }
+            }
+            else if (_r2Storage != null && _r2Storage.IsConfigured() &&
+                     (string.Equals(mediaFile.StorageProvider, "CloudflareR2", StringComparison.OrdinalIgnoreCase) ||
+                      (!string.IsNullOrWhiteSpace(mediaFile.FileUrl) &&
+                       (mediaFile.FileUrl.Contains(".r2.dev", StringComparison.OrdinalIgnoreCase) ||
+                        mediaFile.FileUrl.Contains(".r2.cloudflarestorage.com", StringComparison.OrdinalIgnoreCase)))))
+            {
+                var target = !string.IsNullOrWhiteSpace(mediaFile.FileUrl) ? mediaFile.FileUrl : mediaFile.StorageKey;
+                if (!string.IsNullOrWhiteSpace(target))
+                {
+                    await _r2Storage.MoveToTrashAsync(target);
                 }
             }
 
@@ -3394,15 +3519,18 @@ Reply ONLY with the valid JSON object.";
 
         /// <summary>
         /// Retrieves the default template blueprint package directly from the central blueprint files (template.html, styles.css, script.js, sample-content.json).
-        /// Powers the CMS Visual Studios by eliminating hardcoded inline templates from TypeScript components.
+        /// Powers all CMS and Store Visual Studios (including one-click Reset to Default) by eliminating hardcoded inline templates from TypeScript components.
         /// </summary>
-        /// <param name="category">Template category key (e.g. "footer", "menu", "hero", "breadcrumb", "body", "blog", "blog-detail").</param>
+        /// <param name="category">Template category key (e.g. "footer", "menu", "hero", "breadcrumb", "body", "blog", "blog-detail", "store_nav", "store_banner", "store_catalog", "store_menu", "store_product_detail", "store_cart", "store_checkout").</param>
         /// <param name="preset">Optional sub-preset key (e.g. for body section archetypes).</param>
         /// <param name="reload">Optional flag to force reload fresh file contents from disk.</param>
         /// <returns>Populated blueprint package with raw file contents and structured sample data.</returns>
         [HttpGet("templates/blueprint/{category}")]
         public IActionResult GetCategoryBlueprint(string category, [FromQuery] string? preset = null, [FromQuery] bool reload = false)
         {
+            if (string.IsNullOrWhiteSpace(category))
+                return BadRequest(ApiResponse<object>.FailureResponse("Category key is required."));
+
             try
             {
                 var bp = CentralBlueprintLoader.GetBlueprint(category, preset, reload);
@@ -3431,7 +3559,8 @@ Reply ONLY with the valid JSON object.";
                     cssStyles = bp.CssStyles,
                     jsScript = bp.JsScript,
                     sampleContent = sampleObj,
-                    sampleContentJson = bp.SampleContentJson
+                    sampleContentJson = bp.SampleContentJson,
+                    defaultContentJson = bp.SampleContentJson
                 }, $"Default blueprint for '{category}' retrieved from central files."));
             }
             catch (Exception ex)
@@ -3674,7 +3803,7 @@ Reply ONLY with the valid JSON object.";
             var singletonCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce",
-                "store_nav", "store_catalog", "store_product_detail", "store_cart", "store_checkout"
+                "store_nav", "store_catalog", "store_menu", "store_product_detail", "store_cart", "store_checkout"
             };
 
             if (singletonCategories.Contains(catKey))
@@ -3717,7 +3846,7 @@ Reply ONLY with the valid JSON object.";
                 var singletonCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
                     "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce",
-                "store_nav", "store_catalog", "store_product_detail", "store_cart", "store_checkout"
+                "store_nav", "store_catalog", "store_menu", "store_product_detail", "store_cart", "store_checkout"
                 };
 
                 // Helper to resolve the canonical theme suite code for any installed template
@@ -4362,40 +4491,6 @@ Reply ONLY with the valid JSON object.";
         }
 
         /// <summary>
-        /// Retrieves the latest canonical Central MasterDomain blueprint (<c>template.html</c>, <c>styles.css</c>,
-        /// <c>script.js</c>, <c>sample-content.json</c>) for any supported category key so Visual Studio editors
-        /// can reset a template back to its factory default in one click.
-        /// </summary>
-        /// <param name="categoryKey">Canonical category key (e.g. <c>store_nav</c>, <c>store_catalog</c>, <c>menu</c>, <c>footer</c>).</param>
-        /// <returns>The fresh blueprint payload.</returns>
-        [HttpGet("templates/blueprint/{categoryKey}")]
-        public IActionResult GetDefaultTemplateBlueprint([FromRoute] string categoryKey)
-        {
-            if (string.IsNullOrWhiteSpace(categoryKey))
-                return BadRequest(ApiResponse<object>.FailureResponse("Category key is required."));
-
-            try
-            {
-                var bp = CentralBlueprintLoader.GetBlueprint(categoryKey, forceReload: true);
-                return Ok(ApiResponse<object>.SuccessResponse(new
-                {
-                    categoryKey = bp.CategoryKey,
-                    name = bp.Name,
-                    variantCode = bp.VariantCode,
-                    description = bp.Description,
-                    htmlTemplate = bp.HtmlTemplate,
-                    cssStyles = bp.CssStyles,
-                    jsScript = bp.JsScript,
-                    defaultContentJson = bp.SampleContentJson
-                }, "Default template blueprint retrieved."));
-            }
-            catch (Exception ex)
-            {
-                return NotFound(ApiResponse<object>.FailureResponse($"No default blueprint found for category '{categoryKey}': {ex.Message}"));
-            }
-        }
-
-        /// <summary>
         /// Seeds any missing default Storefront templates (<c>store_nav</c>, <c>store_banner</c>,
         /// <c>store_catalog</c>, <c>store_product_detail</c>, <c>store_cart</c>, <c>store_checkout</c>)
         /// from Central MasterDomain blueprints into the tenant database.
@@ -4950,6 +5045,10 @@ Reply ONLY with the valid JSON object.";
                 string? generatedCss = null;
                 string? generatedCategory = cat;
                 string? generatedTemplateName = null;
+                bool isOutputTruncated = false;
+                string? truncationReason = null;
+                int? usedPromptTokens = null;
+                int? usedCompletionTokens = null;
 
                 var isSurgicalTransformation = prompt.Contains("surgical code transformer", StringComparison.OrdinalIgnoreCase) 
                                             || prompt.Contains("SURGICAL REPLACEMENT", StringComparison.OrdinalIgnoreCase)
@@ -5259,6 +5358,12 @@ CANONICAL OZIKOL TOKENS SPECIFICATION (STRICT RULE: NEVER INVENT NON-EXISTENT TO
 13. Store Checkout & Tracker (Category: store_checkout):
     - {{{{ StoreCheckoutSlot }}}}, {{{{ StoreFulfillmentAddressSlot }}}}, {{{{ StoreCouponBoxSlot }}}}, {{{{ StorePaymentFormSlot }}}}, {{{{ StoreOrderTrackerSlot }}}}, {{{{ StoreUrl }}}}
 
+14. Store Menu & Price List (Category: store_menu):
+    - Categorized menu page grouping live Store Categories and Products (/store/menu):
+    - {{{{ StoreDisplayName }}}}, {{{{ MenuPageTitle }}}}, {{{{ MenuPageSubtitle }}}}, {{{{ StoreUrl }}}}, {{{{ StoreMenuUrl }}}}
+    - Category jump pills: {{{{#each StoreCategories}}}} ({{{{ CategoryId }}}}, {{{{ CategoryTitle }}}})
+    - Grouped categories & items: {{{{#each StoreMenuCategories}}}} ({{{{ CategoryId }}}}, {{{{ CategoryTitle }}}}, {{{{ CategoryDescription }}}}, {{{{ CategoryImageUrl }}}}) -> {{{{#each Products}}}} ({{{{ ProductId }}}}, {{{{ ProductTitle }}}}, {{{{ ProductUrl }}}}, {{{{ ProductImageUrl }}}}, {{{{ ProductShortDescription }}}}, {{{{ ProductCurrencySymbol }}}}{{{{ ProductPrice }}}}, data-oz-buy-now=""{{{{ ProductId }}}}"" for direct-to-checkout Order button)
+
 Task:
 1. Provide a 1-sentence friendly confirmation of what you designed.
 2. Generate the complete HTML template without truncating. Use ONLY the canonical Ozikol tokens above.
@@ -5339,177 +5444,107 @@ Instructions:
 
                 if (candidateGeminiKeys.Any() && !runDeepSeekFirst)
                 {
-                    // Active valid Google Gemini models only (deprecated 404 models removed)
-                    var geminiModels = new[] { "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash", "gemini-3.7-flash" };
-
                     foreach (var activeGeminiKey in candidateGeminiKeys)
                     {
                         if (string.IsNullOrWhiteSpace(activeGeminiKey.ApiKey)) continue;
 
                         Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 🚀 Dispatching prompt to Gemini Key [{activeGeminiKey.KeyAlias}] ...");
                         var geminiTimer = Stopwatch.StartNew();
-                        HttpResponseMessage? geminiResponse = null;
-                        string matchedModel = "gemini-3.8-flash";
-                        string? geminiError = null;
-                        int geminiStatusCode = 500;
-
-                        try
-                        {
-                            using var geminiClient = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-                            var geminiPayload = new
-                            {
-                                contents = new[]
-                                {
-                                    new
-                                    {
-                                        role = "user",
-                                        parts = new[] { new { text = llmPrompt } }
-                                    }
-                                },
-                                generationConfig = new
-                                {
-                                    temperature = 0.2,
-                                    maxOutputTokens = 8192
-                                }
-                            };
-
-                            foreach (var gModel in geminiModels)
-                            {
-                                var geminiUrl = $"https://generativelanguage.googleapis.com/v1beta/models/{gModel}:generateContent?key={activeGeminiKey.ApiKey}";
-                                try
-                                {
-                                    using var modelCts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-                                    geminiResponse = await geminiClient.PostAsJsonAsync(geminiUrl, geminiPayload, modelCts.Token);
-                                    geminiStatusCode = (int)geminiResponse.StatusCode;
-
-                                    if (geminiResponse.IsSuccessStatusCode)
-                                    {
-                                        matchedModel = gModel;
-                                        break;
-                                    }
-                                    else
-                                    {
-                                        geminiError = await geminiResponse.Content.ReadAsStringAsync();
-                                        Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini ({gModel}) with key [{activeGeminiKey.KeyAlias}] returned {geminiStatusCode}: {geminiError}");
-
-                                        // If authentication failed on this key (400/401/403 with invalid key), abort other models on this key and rotate
-                                        if (geminiStatusCode == 400 || geminiStatusCode == 401 || geminiStatusCode == 403)
-                                        {
-                                            break;
-                                        }
-                                    }
-                                }
-                                catch (Exception ex)
-                                {
-                                    geminiError = ex.Message;
-                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini ({gModel}) dispatch exception on [{activeGeminiKey.KeyAlias}]: {ex.Message}");
-                                }
-                            }
-                        }
-                        catch (Exception clientEx)
-                        {
-                            geminiError = clientEx.Message;
-                        }
-
+                        var (gSuccess, gText, matchedModel, promptTokens, completionTokens, gTruncated, geminiStatusCode, geminiError) =
+                            await InvokeGeminiWithContinuationAsync(activeGeminiKey, llmPrompt);
                         geminiTimer.Stop();
 
-                        if (geminiResponse != null && geminiResponse.IsSuccessStatusCode)
+                        if (gSuccess && !string.IsNullOrWhiteSpace(gText))
                         {
-                            using var gDoc = await JsonDocument.ParseAsync(await geminiResponse.Content.ReadAsStreamAsync());
-                            var gText = string.Empty;
-                            if (gDoc.RootElement.TryGetProperty("candidates", out var cands) && cands.GetArrayLength() > 0)
+                            var isWeakSurgicalOutput = isSurgicalTransformation
+                                && !string.IsNullOrWhiteSpace(rawHtml)
+                                && (!gText.Contains("{{") || (rawHtml.Length > 2000 && gText.Length < rawHtml.Length / 4));
+
+                            if (isWeakSurgicalOutput)
                             {
-                                var firstCand = cands[0];
-                                if (firstCand.TryGetProperty("content", out var candContent) && candContent.TryGetProperty("parts", out var candParts) && candParts.GetArrayLength() > 0)
-                                {
-                                    if (candParts[0].TryGetProperty("text", out var textProp))
-                                    {
-                                        gText = textProp.GetString()?.Trim() ?? string.Empty;
-                                    }
-                                }
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini ({matchedModel}) via [{activeGeminiKey.KeyAlias}] returned incomplete/untokenized surgical output ({gText.Length} chars vs {rawHtml.Length} input). Rotating to next key/failover...");
+                                _geminiKeyFailureCounts.AddOrUpdate(activeGeminiKey.Id, 1, (_, count) => count + 1);
+                                continue;
                             }
 
-                            if (!string.IsNullOrWhiteSpace(gText))
+                            if (gTruncated)
                             {
-                                provider = $"Gemini {matchedModel} ({activeGeminiKey.KeyAlias})";
-                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ✔ Google Gemini completed via [{activeGeminiKey.KeyAlias}] ({matchedModel}) in {geminiTimer.ElapsedMilliseconds}ms ({gText.Length} chars)");
-                                _lastSuccessfulGeminiKeyId = activeGeminiKey.Id;
-                                _geminiKeyFailureCounts[activeGeminiKey.Id] = 0;
+                                isOutputTruncated = true;
+                                truncationReason = $"Gemini ({matchedModel}) reached its output token limit even after auto-continuation; the generated HTML may be incomplete.";
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ {truncationReason}");
+                            }
+                            provider = $"Gemini {matchedModel} ({activeGeminiKey.KeyAlias})";
+                            usedPromptTokens = promptTokens;
+                            usedCompletionTokens = completionTokens;
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ✔ Google Gemini completed via [{activeGeminiKey.KeyAlias}] ({matchedModel}) in {geminiTimer.ElapsedMilliseconds}ms ({gText.Length} chars)");
+                            _lastSuccessfulGeminiKeyId = activeGeminiKey.Id;
+                            _geminiKeyFailureCounts[activeGeminiKey.Id] = 0;
 
-                                int? promptTokens = null;
-                                int? completionTokens = null;
-                                if (gDoc.RootElement.TryGetProperty("usageMetadata", out var usageMeta))
+                            try
+                            {
+                                activeGeminiKey.TodayRequestsCount++;
+                                activeGeminiKey.TotalRequestsCount++;
+                                activeGeminiKey.LastUsedAtUtc = DateTime.UtcNow;
+                                activeGeminiKey.UpdatedAtUtc = DateTime.UtcNow;
+
+                                _masterCatalogDbContext!.MasterAiApiKeyUsageLogs.Add(new MasterAiApiKeyUsageLog
                                 {
-                                    if (usageMeta.TryGetProperty("promptTokenCount", out var pt)) promptTokens = pt.GetInt32();
-                                    if (usageMeta.TryGetProperty("candidatesTokenCount", out var ct)) completionTokens = ct.GetInt32();
-                                }
+                                    MasterAiApiKeyId = activeGeminiKey.Id,
+                                    ActionName = $"TemplateCopilot-{matchedModel}",
+                                    RequestTimestampUtc = DateTime.UtcNow,
+                                    ResponseTimeMs = (int)geminiTimer.ElapsedMilliseconds,
+                                    StatusCode = 200,
+                                    PromptTokens = promptTokens,
+                                    CompletionTokens = completionTokens
+                                });
 
-                                try
+                                await _masterCatalogDbContext.SaveChangesAsync();
+                            }
+                            catch (Exception dbKeySaveEx)
+                            {
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini key usage save notice: {dbKeySaveEx.Message}");
+                            }
+
+                            if (isCodeBlueprint || gText.Contains("<") && gText.Contains(">"))
+                            {
+                                isCodeBlueprint = true;
+
+                                var cssMatch = Regex.Match(gText, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
+                                if (cssMatch.Success) generatedCss = cssMatch.Groups[1].Value.Trim();
+
+                                // Extract from ```html markdown codeblock if present
+                                var codeBlockMatch = Regex.Match(gText, @"```html\s*([\s\S]*?)```", RegexOptions.IgnoreCase);
+                                if (codeBlockMatch.Success)
                                 {
-                                    activeGeminiKey.TodayRequestsCount++;
-                                    activeGeminiKey.TotalRequestsCount++;
-                                    activeGeminiKey.LastUsedAtUtc = DateTime.UtcNow;
-                                    activeGeminiKey.UpdatedAtUtc = DateTime.UtcNow;
-
-                                    _masterCatalogDbContext!.MasterAiApiKeyUsageLogs.Add(new MasterAiApiKeyUsageLog
+                                    var rawBlock = codeBlockMatch.Groups[1].Value.Trim();
+                                    if (!cssMatch.Success)
                                     {
-                                        MasterAiApiKeyId = activeGeminiKey.Id,
-                                        ActionName = $"TemplateCopilot-{matchedModel}",
-                                        RequestTimestampUtc = DateTime.UtcNow,
-                                        ResponseTimeMs = (int)geminiTimer.ElapsedMilliseconds,
-                                        StatusCode = 200,
-                                        PromptTokens = promptTokens,
-                                        CompletionTokens = completionTokens
-                                    });
-
-                                    await _masterCatalogDbContext.SaveChangesAsync();
-                                }
-                                catch (Exception dbKeySaveEx)
-                                {
-                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini key usage save notice: {dbKeySaveEx.Message}");
-                                }
-
-                                if (isCodeBlueprint || gText.Contains("<") && gText.Contains(">"))
-                                {
-                                    isCodeBlueprint = true;
-
-                                    var cssMatch = Regex.Match(gText, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
-                                    if (cssMatch.Success) generatedCss = cssMatch.Groups[1].Value.Trim();
-
-                                    // Extract from ```html markdown codeblock if present
-                                    var codeBlockMatch = Regex.Match(gText, @"```html\s*([\s\S]*?)```", RegexOptions.IgnoreCase);
-                                    if (codeBlockMatch.Success)
-                                    {
-                                        var rawBlock = codeBlockMatch.Groups[1].Value.Trim();
-                                        if (!cssMatch.Success)
-                                        {
-                                            var innerCss = Regex.Match(rawBlock, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
-                                            if (innerCss.Success) generatedCss = innerCss.Groups[1].Value.Trim();
-                                        }
-                                        generatedHtml = Regex.Replace(rawBlock, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
+                                        var innerCss = Regex.Match(rawBlock, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
+                                        if (innerCss.Success) generatedCss = innerCss.Groups[1].Value.Trim();
                                     }
-                                    else
-                                    {
-                                        var fullHtml = Regex.Replace(gText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
-                                        fullHtml = Regex.Replace(fullHtml, @"^```(?:html|css)?\s*", "", RegexOptions.IgnoreCase);
-                                        fullHtml = Regex.Replace(fullHtml, @"\s*```$", "", RegexOptions.IgnoreCase).Trim();
-                                        generatedHtml = fullHtml;
-                                    }
-
-                                    var cleanReply = Regex.Replace(gText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase);
-                                    cleanReply = Regex.Replace(cleanReply, @"```(?:html|css)?[\s\S]*?```", "", RegexOptions.IgnoreCase).Trim();
-
-                                    parsedReply = !string.IsNullOrWhiteSpace(cleanReply)
-                                        ? cleanReply
-                                        : $"Generated template blueprint with Google Gemini ({matchedModel}) using canonical Ozikol tokens.";
+                                    generatedHtml = Regex.Replace(rawBlock, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
                                 }
                                 else
                                 {
-                                    parsedReply = gText;
+                                    var fullHtml = Regex.Replace(gText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
+                                    fullHtml = Regex.Replace(fullHtml, @"^```(?:html|css)?\s*", "", RegexOptions.IgnoreCase);
+                                    fullHtml = Regex.Replace(fullHtml, @"\s*```$", "", RegexOptions.IgnoreCase).Trim();
+                                    generatedHtml = fullHtml;
                                 }
 
-                                break; // Success! Exit Gemini key rotation loop
+                                var cleanReply = Regex.Replace(gText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase);
+                                cleanReply = Regex.Replace(cleanReply, @"```(?:html|css)?[\s\S]*?```", "", RegexOptions.IgnoreCase).Trim();
+
+                                parsedReply = !string.IsNullOrWhiteSpace(cleanReply)
+                                    ? cleanReply
+                                    : $"Generated template blueprint with Google Gemini ({matchedModel}) using canonical Ozikol tokens.";
                             }
+                            else
+                            {
+                                parsedReply = gText;
+                            }
+
+                            break; // Success! Exit Gemini key rotation loop
                         }
 
                         // This key failed — place in 300s cooldown, record failure telemetry log, and rotate to next key
@@ -5569,114 +5604,90 @@ Instructions:
 
                         try
                         {
-                            using var dsClient = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-                            dsClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", activeDeepSeekKey.ApiKey);
-
-                            var dsPayload = new
-                            {
-                                model = "deepseek-chat",
-                                messages = new[] { new { role = "user", content = llmPrompt } },
-                                max_tokens = 8192,
-                                temperature = 0.2
-                            };
-
-                            var dsResponse = await dsClient.PostAsJsonAsync("https://api.deepseek.com/chat/completions", dsPayload);
+                            var (dsSuccess, dsText, dsPromptTokens, dsCompletionTokens, dsTruncated, dsStatusCode, dsErrorMsg) =
+                                await InvokeDeepSeekWithContinuationAsync(activeDeepSeekKey, llmPrompt);
                             dsTimer.Stop();
 
-                            if (dsResponse.IsSuccessStatusCode)
+                            if (dsSuccess && !string.IsNullOrWhiteSpace(dsText))
                             {
-                                using var dsDoc = await JsonDocument.ParseAsync(await dsResponse.Content.ReadAsStreamAsync());
-                                var dsText = string.Empty;
-                                if (dsDoc.RootElement.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0)
+                                if (dsTruncated)
                                 {
-                                    var firstChoice = choices[0];
-                                    if (firstChoice.TryGetProperty("message", out var msgProp) && msgProp.TryGetProperty("content", out var contentProp))
-                                    {
-                                        dsText = contentProp.GetString()?.Trim() ?? string.Empty;
-                                    }
+                                    isOutputTruncated = true;
+                                    truncationReason = "DeepSeek reached its output token limit even after auto-continuation; the generated HTML may be incomplete.";
+                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ {truncationReason}");
                                 }
 
-                                if (!string.IsNullOrWhiteSpace(dsText))
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ✔ DeepSeek completed in {dsTimer.ElapsedMilliseconds}ms ({dsText.Length} chars)");
+                                usedPromptTokens = dsPromptTokens;
+                                usedCompletionTokens = dsCompletionTokens;
+
+                                try
                                 {
-                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ✔ DeepSeek completed in {dsTimer.ElapsedMilliseconds}ms ({dsText.Length} chars)");
+                                    activeDeepSeekKey.TodayRequestsCount++;
+                                    activeDeepSeekKey.TotalRequestsCount++;
+                                    activeDeepSeekKey.LastUsedAtUtc = DateTime.UtcNow;
+                                    activeDeepSeekKey.UpdatedAtUtc = DateTime.UtcNow;
 
-                                    int? dsPromptTokens = null;
-                                    int? dsCompletionTokens = null;
-                                    if (dsDoc.RootElement.TryGetProperty("usage", out var dsUsage))
+                                    _masterCatalogDbContext.MasterAiApiKeyUsageLogs.Add(new MasterAiApiKeyUsageLog
                                     {
-                                        if (dsUsage.TryGetProperty("prompt_tokens", out var pt)) dsPromptTokens = pt.GetInt32();
-                                        if (dsUsage.TryGetProperty("completion_tokens", out var ct)) dsCompletionTokens = ct.GetInt32();
-                                    }
+                                        MasterAiApiKeyId = activeDeepSeekKey.Id,
+                                        ActionName = "TemplateCopilot-DeepSeek",
+                                        RequestTimestampUtc = DateTime.UtcNow,
+                                        ResponseTimeMs = (int)dsTimer.ElapsedMilliseconds,
+                                        StatusCode = 200,
+                                        PromptTokens = dsPromptTokens,
+                                        CompletionTokens = dsCompletionTokens
+                                    });
 
-                                    try
+                                    await _masterCatalogDbContext.SaveChangesAsync();
+                                }
+                                catch (Exception dbKeySaveEx)
+                                {
+                                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ DeepSeek key usage save notice: {dbKeySaveEx.Message}");
+                                }
+
+                                if (isCodeBlueprint || dsText.Contains("<", StringComparison.OrdinalIgnoreCase) && dsText.Contains(">", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    isCodeBlueprint = true;
+
+                                    var cssMatch = Regex.Match(dsText, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
+                                    if (cssMatch.Success) generatedCss = cssMatch.Groups[1].Value.Trim();
+
+                                    // Extract full code without slicing at </header> or </section>
+                                    var codeBlockMatch = Regex.Match(dsText, @"```html\s*([\s\S]*?)```", RegexOptions.IgnoreCase);
+                                    if (codeBlockMatch.Success)
                                     {
-                                        activeDeepSeekKey.TodayRequestsCount++;
-                                        activeDeepSeekKey.TotalRequestsCount++;
-                                        activeDeepSeekKey.LastUsedAtUtc = DateTime.UtcNow;
-                                        activeDeepSeekKey.UpdatedAtUtc = DateTime.UtcNow;
-
-                                        _masterCatalogDbContext.MasterAiApiKeyUsageLogs.Add(new MasterAiApiKeyUsageLog
+                                        var rawBlock = codeBlockMatch.Groups[1].Value.Trim();
+                                        if (!cssMatch.Success)
                                         {
-                                            MasterAiApiKeyId = activeDeepSeekKey.Id,
-                                            ActionName = "TemplateCopilot-DeepSeek",
-                                            RequestTimestampUtc = DateTime.UtcNow,
-                                            ResponseTimeMs = (int)dsTimer.ElapsedMilliseconds,
-                                            StatusCode = 200,
-                                            PromptTokens = dsPromptTokens,
-                                            CompletionTokens = dsCompletionTokens
-                                        });
-
-                                        await _masterCatalogDbContext.SaveChangesAsync();
-                                    }
-                                    catch (Exception dbKeySaveEx)
-                                    {
-                                        Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ DeepSeek key usage save notice: {dbKeySaveEx.Message}");
-                                    }
-
-                                    if (isCodeBlueprint || dsText.Contains("<", StringComparison.OrdinalIgnoreCase) && dsText.Contains(">", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        isCodeBlueprint = true;
-
-                                        var cssMatch = Regex.Match(dsText, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
-                                        if (cssMatch.Success) generatedCss = cssMatch.Groups[1].Value.Trim();
-
-                                        // Extract full code without slicing at </header> or </section>
-                                        var codeBlockMatch = Regex.Match(dsText, @"```html\s*([\s\S]*?)```", RegexOptions.IgnoreCase);
-                                        if (codeBlockMatch.Success)
-                                        {
-                                            var rawBlock = codeBlockMatch.Groups[1].Value.Trim();
-                                            if (!cssMatch.Success)
-                                            {
-                                                var innerCss = Regex.Match(rawBlock, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
-                                                if (innerCss.Success) generatedCss = innerCss.Groups[1].Value.Trim();
-                                            }
-                                            generatedHtml = Regex.Replace(rawBlock, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
+                                            var innerCss = Regex.Match(rawBlock, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
+                                            if (innerCss.Success) generatedCss = innerCss.Groups[1].Value.Trim();
                                         }
-                                        else
-                                        {
-                                            var fullHtml = Regex.Replace(dsText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
-                                            fullHtml = Regex.Replace(fullHtml, @"^```(?:html|css)?\s*", "", RegexOptions.IgnoreCase);
-                                            fullHtml = Regex.Replace(fullHtml, @"\s*```$", "", RegexOptions.IgnoreCase).Trim();
-                                            generatedHtml = fullHtml;
-                                        }
-
-                                        var cleanReply = Regex.Replace(dsText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase);
-                                        cleanReply = Regex.Replace(cleanReply, @"```(?:html|css)?[\s\S]*?```", "", RegexOptions.IgnoreCase).Trim();
-
-                                        parsedReply = !string.IsNullOrWhiteSpace(cleanReply)
-                                            ? cleanReply
-                                            : $"Generated template blueprint with DeepSeek using canonical Ozikol tokens.";
+                                        generatedHtml = Regex.Replace(rawBlock, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
                                     }
                                     else
                                     {
-                                        parsedReply = dsText;
+                                        var fullHtml = Regex.Replace(dsText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
+                                        fullHtml = Regex.Replace(fullHtml, @"^```(?:html|css)?\s*", "", RegexOptions.IgnoreCase);
+                                        fullHtml = Regex.Replace(fullHtml, @"\s*```$", "", RegexOptions.IgnoreCase).Trim();
+                                        generatedHtml = fullHtml;
                                     }
+
+                                    var cleanReply = Regex.Replace(dsText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase);
+                                    cleanReply = Regex.Replace(cleanReply, @"```(?:html|css)?[\s\S]*?```", "", RegexOptions.IgnoreCase).Trim();
+
+                                    parsedReply = !string.IsNullOrWhiteSpace(cleanReply)
+                                        ? cleanReply
+                                        : $"Generated template blueprint with DeepSeek using canonical Ozikol tokens.";
+                                }
+                                else
+                                {
+                                    parsedReply = dsText;
                                 }
                             }
                             else
                             {
-                                dsError = await dsResponse.Content.ReadAsStringAsync();
-                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ DeepSeek returned {(int)dsResponse.StatusCode}: {dsError}");
+                                dsError = dsErrorMsg;
 
                                 try
                                 {
@@ -5686,7 +5697,7 @@ Instructions:
                                         ActionName = "TemplateCopilot-DeepSeek",
                                         RequestTimestampUtc = DateTime.UtcNow,
                                         ResponseTimeMs = (int)dsTimer.ElapsedMilliseconds,
-                                        StatusCode = (int)dsResponse.StatusCode,
+                                        StatusCode = dsStatusCode,
                                         ErrorMessage = dsError != null && dsError.Length > 500 ? dsError[..500] : dsError
                                     });
 
@@ -5707,130 +5718,101 @@ Instructions:
                 // =========================================================
                 if (string.IsNullOrWhiteSpace(parsedReply) && runDeepSeekFirst && candidateGeminiKeys.Any())
                 {
-                    var geminiModels = new[] { "gemini-3.8-flash", "gemini-flash-latest", "gemini-3.5-flash", "gemini-3.7-flash" };
-
                     foreach (var activeGeminiKey in candidateGeminiKeys)
                     {
                         if (string.IsNullOrWhiteSpace(activeGeminiKey.ApiKey)) continue;
 
                         Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 🚀 Dispatching prompt to Gemini Key (Failover) [{activeGeminiKey.KeyAlias}] ...");
                         var geminiTimer = Stopwatch.StartNew();
-                        HttpResponseMessage? geminiResponse = null;
-                        string matchedModel = "gemini-3.8-flash";
-                        string? geminiError = null;
-                        int geminiStatusCode = 500;
-
-                        try
-                        {
-                            using var geminiClient = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-                            var geminiPayload = new
-                            {
-                                contents = new[]
-                                {
-                                    new
-                                    {
-                                        role = "user",
-                                        parts = new[] { new { text = llmPrompt } }
-                                    }
-                                },
-                                generationConfig = new
-                                {
-                                    temperature = 0.2,
-                                    maxOutputTokens = 8192
-                                }
-                            };
-
-                            foreach (var gModel in geminiModels)
-                            {
-                                var geminiUrl = $"https://generativelanguage.googleapis.com/v1beta/models/{gModel}:generateContent?key={activeGeminiKey.ApiKey}";
-                                try
-                                {
-                                    using var modelCts = new CancellationTokenSource(TimeSpan.FromSeconds(90));
-                                    geminiResponse = await geminiClient.PostAsJsonAsync(geminiUrl, geminiPayload, modelCts.Token);
-                                    geminiStatusCode = (int)geminiResponse.StatusCode;
-
-                                    if (geminiResponse.IsSuccessStatusCode)
-                                    {
-                                        matchedModel = gModel;
-                                        break;
-                                    }
-                                    else
-                                    {
-                                        geminiError = await geminiResponse.Content.ReadAsStringAsync();
-                                        if (geminiStatusCode == 400 || geminiStatusCode == 401 || geminiStatusCode == 403) break;
-                                    }
-                                }
-                                catch (Exception ex)
-                                {
-                                    geminiError = ex.Message;
-                                }
-                            }
-                        }
-                        catch (Exception clientEx)
-                        {
-                            geminiError = clientEx.Message;
-                        }
-
+                        var (gSuccess, gText, matchedModel, gFailoverPromptTokens, gFailoverCompletionTokens, gTruncated, geminiStatusCode, geminiError) =
+                            await InvokeGeminiWithContinuationAsync(activeGeminiKey, llmPrompt);
                         geminiTimer.Stop();
 
-                        if (geminiResponse != null && geminiResponse.IsSuccessStatusCode)
+                        if (gSuccess && !string.IsNullOrWhiteSpace(gText))
                         {
-                            using var gDoc = await JsonDocument.ParseAsync(await geminiResponse.Content.ReadAsStreamAsync());
-                            var gText = string.Empty;
-                            if (gDoc.RootElement.TryGetProperty("candidates", out var cands) && cands.GetArrayLength() > 0)
+                            var isWeakSurgicalOutput = isSurgicalTransformation
+                                && !string.IsNullOrWhiteSpace(rawHtml)
+                                && (!gText.Contains("{{") || (rawHtml.Length > 2000 && gText.Length < rawHtml.Length / 4));
+
+                            if (isWeakSurgicalOutput)
                             {
-                                var firstCand = cands[0];
-                                if (firstCand.TryGetProperty("content", out var candContent) && candContent.TryGetProperty("parts", out var candParts) && candParts.GetArrayLength() > 0)
-                                {
-                                    if (candParts[0].TryGetProperty("text", out var textProp))
-                                    {
-                                        gText = textProp.GetString()?.Trim() ?? string.Empty;
-                                    }
-                                }
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini ({matchedModel}) via [{activeGeminiKey.KeyAlias}] returned incomplete/untokenized surgical output ({gText.Length} chars vs {rawHtml.Length} input). Rotating to next key/failover...");
+                                _geminiKeyFailureCounts.AddOrUpdate(activeGeminiKey.Id, 1, (_, count) => count + 1);
+                                continue;
                             }
 
-                            if (!string.IsNullOrWhiteSpace(gText))
+                            if (gTruncated)
                             {
-                                provider = $"Gemini {matchedModel} ({activeGeminiKey.KeyAlias})";
-                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ✔ Google Gemini completed via [{activeGeminiKey.KeyAlias}] ({matchedModel}) in {geminiTimer.ElapsedMilliseconds}ms ({gText.Length} chars)");
-                                _lastSuccessfulGeminiKeyId = activeGeminiKey.Id;
-                                _geminiKeyFailureCounts[activeGeminiKey.Id] = 0;
+                                isOutputTruncated = true;
+                                truncationReason = $"Gemini ({matchedModel}) reached its output token limit even after auto-continuation; the generated HTML may be incomplete.";
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ {truncationReason}");
+                            }
+                            provider = $"Gemini {matchedModel} ({activeGeminiKey.KeyAlias})";
+                            usedPromptTokens = gFailoverPromptTokens;
+                            usedCompletionTokens = gFailoverCompletionTokens;
+                            Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ✔ Google Gemini completed via [{activeGeminiKey.KeyAlias}] ({matchedModel}) in {geminiTimer.ElapsedMilliseconds}ms ({gText.Length} chars)");
+                            _lastSuccessfulGeminiKeyId = activeGeminiKey.Id;
+                            _geminiKeyFailureCounts[activeGeminiKey.Id] = 0;
 
-                                if (isCodeBlueprint || gText.Contains("<") && gText.Contains(">"))
+                            try
+                            {
+                                activeGeminiKey.TodayRequestsCount++;
+                                activeGeminiKey.TotalRequestsCount++;
+                                activeGeminiKey.LastUsedAtUtc = DateTime.UtcNow;
+                                activeGeminiKey.UpdatedAtUtc = DateTime.UtcNow;
+
+                                _masterCatalogDbContext!.MasterAiApiKeyUsageLogs.Add(new MasterAiApiKeyUsageLog
                                 {
-                                    isCodeBlueprint = true;
-                                    var cssMatch = Regex.Match(gText, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
-                                    if (cssMatch.Success) generatedCss = cssMatch.Groups[1].Value.Trim();
+                                    MasterAiApiKeyId = activeGeminiKey.Id,
+                                    ActionName = $"TemplateCopilot-{matchedModel}",
+                                    RequestTimestampUtc = DateTime.UtcNow,
+                                    ResponseTimeMs = (int)geminiTimer.ElapsedMilliseconds,
+                                    StatusCode = 200,
+                                    PromptTokens = gFailoverPromptTokens,
+                                    CompletionTokens = gFailoverCompletionTokens
+                                });
 
-                                    var codeBlockMatch = Regex.Match(gText, @"```html\s*([\s\S]*?)```", RegexOptions.IgnoreCase);
-                                    if (codeBlockMatch.Success)
-                                    {
-                                        var rawBlock = codeBlockMatch.Groups[1].Value.Trim();
-                                        if (!cssMatch.Success)
-                                        {
-                                            var innerCss = Regex.Match(rawBlock, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
-                                            if (innerCss.Success) generatedCss = innerCss.Groups[1].Value.Trim();
-                                        }
-                                        generatedHtml = Regex.Replace(rawBlock, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
-                                    }
-                                    else
-                                    {
-                                        var fullHtml = Regex.Replace(gText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
-                                        fullHtml = Regex.Replace(fullHtml, @"^```(?:html|css)?\s*", "", RegexOptions.IgnoreCase);
-                                        fullHtml = Regex.Replace(fullHtml, @"\s*```$", "", RegexOptions.IgnoreCase).Trim();
-                                        generatedHtml = fullHtml;
-                                    }
+                                await _masterCatalogDbContext.SaveChangesAsync();
+                            }
+                            catch (Exception dbKeySaveEx)
+                            {
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini failover key usage save notice: {dbKeySaveEx.Message}");
+                            }
 
-                                    var cleanReply = Regex.Replace(gText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase);
-                                    cleanReply = Regex.Replace(cleanReply, @"```(?:html|css)?[\s\S]*?```", "", RegexOptions.IgnoreCase).Trim();
-                                    parsedReply = !string.IsNullOrWhiteSpace(cleanReply) ? cleanReply : $"Generated template blueprint with Google Gemini ({matchedModel}).";
+                            if (isCodeBlueprint || gText.Contains("<") && gText.Contains(">"))
+                            {
+                                isCodeBlueprint = true;
+                                var cssMatch = Regex.Match(gText, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
+                                if (cssMatch.Success) generatedCss = cssMatch.Groups[1].Value.Trim();
+
+                                var codeBlockMatch = Regex.Match(gText, @"```html\s*([\s\S]*?)```", RegexOptions.IgnoreCase);
+                                if (codeBlockMatch.Success)
+                                {
+                                    var rawBlock = codeBlockMatch.Groups[1].Value.Trim();
+                                    if (!cssMatch.Success)
+                                    {
+                                        var innerCss = Regex.Match(rawBlock, @"<style[^>]*>([\s\S]*?)<\/style>", RegexOptions.IgnoreCase);
+                                        if (innerCss.Success) generatedCss = innerCss.Groups[1].Value.Trim();
+                                    }
+                                    generatedHtml = Regex.Replace(rawBlock, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
                                 }
                                 else
                                 {
-                                    parsedReply = gText;
+                                    var fullHtml = Regex.Replace(gText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase).Trim();
+                                    fullHtml = Regex.Replace(fullHtml, @"^```(?:html|css)?\s*", "", RegexOptions.IgnoreCase);
+                                    fullHtml = Regex.Replace(fullHtml, @"\s*```$", "", RegexOptions.IgnoreCase).Trim();
+                                    generatedHtml = fullHtml;
                                 }
-                                break;
+
+                                var cleanReply = Regex.Replace(gText, @"<style[\s\S]*?<\/style>", "", RegexOptions.IgnoreCase);
+                                cleanReply = Regex.Replace(cleanReply, @"```(?:html|css)?[\s\S]*?```", "", RegexOptions.IgnoreCase).Trim();
+                                parsedReply = !string.IsNullOrWhiteSpace(cleanReply) ? cleanReply : $"Generated template blueprint with Google Gemini ({matchedModel}).";
                             }
+                            else
+                            {
+                                parsedReply = gText;
+                            }
+                            break;
                         }
 
                         _geminiKeyFailureCounts.AddOrUpdate(activeGeminiKey.Id, 1, (_, count) => count + 1);
@@ -5847,12 +5829,13 @@ Instructions:
                         Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 🚀 Dispatching prompt to Ollama LLM (qwen2.5-coder:1.5b) at https://ozi-ai.ozikol.cloud/api/generate ...");
                         var llmTimer = Stopwatch.StartNew();
 
-                        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+                        using var httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
                         var ollamaPayload = new
                         {
                             model = "qwen2.5-coder:1.5b",
                             prompt = llmPrompt,
-                            stream = false
+                            stream = false,
+                            options = new { num_predict = 16384 }
                         };
 
                         var response = await httpClient.PostAsJsonAsync("https://ozi-ai.ozikol.cloud/api/generate", ollamaPayload);
@@ -5861,6 +5844,13 @@ Instructions:
                         if (response.IsSuccessStatusCode)
                         {
                             using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+                            if (doc.RootElement.TryGetProperty("done_reason", out var doneReasonProp) &&
+                                string.Equals(doneReasonProp.GetString(), "length", StringComparison.OrdinalIgnoreCase))
+                            {
+                                isOutputTruncated = true;
+                                truncationReason = "Ollama reached its output token limit; the generated HTML may be incomplete.";
+                                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ {truncationReason}");
+                            }
                             if (doc.RootElement.TryGetProperty("response", out var respProp))
                             {
                                 var rawResponseStr = respProp.GetString()?.Trim() ?? string.Empty;
@@ -6025,11 +6015,14 @@ Instructions:
                 }
                 else
                 {
-                    if (finalHtml.Contains("{{ Title }}")) tokensFound.Add("Title");
-                    if (finalHtml.Contains("{{ MiniTitle }}")) tokensFound.Add("MiniTitle");
-                    if (finalHtml.Contains("{{ Description }}")) tokensFound.Add("Description");
-                    if (finalHtml.Contains("{{ ButtonText }}")) tokensFound.Add("ButtonText");
-                    if (finalHtml.Contains("{{ PageSectionLists }}")) tokensFound.Add("PageSectionLists");
+                    foreach (Match tm in Regex.Matches(finalHtml, @"\{\{\s*(?:#each\s+|#if\s+|/)?([A-Za-z0-9_]+)"))
+                    {
+                        var tok = tm.Groups[1].Value;
+                        if (!string.IsNullOrWhiteSpace(tok) && !tokensFound.Contains(tok))
+                        {
+                            tokensFound.Add(tok);
+                        }
+                    }
                 }
 
                 var finalTemplateName = !string.IsNullOrWhiteSpace(generatedTemplateName)
@@ -6046,6 +6039,8 @@ Instructions:
                     jsScript = rawJs,
                     explanation = parsedReply,
                     tokensExtracted = tokensFound,
+                    isTruncated = isOutputTruncated,
+                    truncationWarning = truncationReason,
                     mockContent = new
                     {
                         title = "Enterprise Grade Digital Architecture",
@@ -6101,6 +6096,12 @@ Instructions:
                     tokensExtracted = resultPayload.tokensExtracted,
                     mockContent = resultPayload.mockContent,
                     isImplemented = false,
+                    providerUsed = provider,
+                    latencyMs = totalTimer.ElapsedMilliseconds,
+                    promptTokens = usedPromptTokens,
+                    completionTokens = usedCompletionTokens,
+                    isTruncated = resultPayload.isTruncated,
+                    truncationWarning = resultPayload.truncationWarning,
                     createdAt = historyRecord.CreatedAt
                 };
 
@@ -6117,6 +6118,368 @@ Instructions:
                 var msg = ex.InnerException != null ? $"{ex.Message} -> {ex.InnerException.Message}" : ex.Message;
                 return StatusCode(500, ApiResponse<object>.FailureResponse($"AI Generation error: {msg}"));
             }
+        }
+
+        private const string AiContinuationPrompt =
+            "Your previous response was cut off mid-output due to token limits. Continue EXACTLY from the very next character after the end of your previous message. Do NOT repeat anything already written, do NOT add explanations, and do NOT wrap in markdown code fences.";
+
+        /// <summary>
+        /// Appends a continuation chunk to an accumulated AI response while stripping duplicate fences and tail/head overlap.
+        /// </summary>
+        private static void AppendAiContinuationChunk(System.Text.StringBuilder accumulated, string chunk)
+        {
+            if (string.IsNullOrEmpty(chunk)) return;
+
+            if (accumulated.Length == 0)
+            {
+                accumulated.Append(chunk);
+                return;
+            }
+
+            var cleanChunk = Regex.Replace(chunk, @"^\s*```(?:html|css)?\r?\n?", "", RegexOptions.IgnoreCase);
+            if (string.IsNullOrEmpty(cleanChunk)) return;
+
+            var maxOverlap = Math.Min(120, Math.Min(accumulated.Length, cleanChunk.Length));
+            var overlapLen = 0;
+            for (var k = maxOverlap; k >= 4; k--)
+            {
+                var tail = accumulated.ToString(accumulated.Length - k, k);
+                if (cleanChunk.AsSpan(0, k).Equals(tail.AsSpan(), StringComparison.Ordinal))
+                {
+                    overlapLen = k;
+                    break;
+                }
+            }
+
+            if (overlapLen < cleanChunk.Length)
+            {
+                accumulated.Append(cleanChunk, overlapLen, cleanChunk.Length - overlapLen);
+            }
+        }
+
+        /// <summary>
+        /// Dynamically discovers active Google Gemini <c>generateContent</c> models for the specified key via
+        /// <c>GET /v1beta/models</c> (cached 1 hour per key), prioritizing flash models with safe fallbacks.
+        /// </summary>
+        private static async Task<string[]> ResolveSupportedGeminiModelsAsync(HttpClient httpClient, string apiKey, Guid keyId)
+        {
+            if (_geminiModelsCache.TryGetValue(keyId, out var cached) &&
+                (DateTime.UtcNow - cached.CachedAtUtc).TotalHours < 1 &&
+                cached.Models.Count > 0)
+            {
+                return cached.Models.ToArray();
+            }
+
+            var discovered = new List<string>();
+            try
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var resp = await httpClient.GetAsync($"https://generativelanguage.googleapis.com/v1beta/models?key={apiKey}", cts.Token);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var json = await resp.Content.ReadAsStringAsync(cts.Token);
+                    using var doc = JsonDocument.Parse(json);
+                    if (doc.RootElement.TryGetProperty("models", out var modelsElem))
+                    {
+                        var validModels = new List<string>();
+                        foreach (var m in modelsElem.EnumerateArray())
+                        {
+                            var rawName = m.TryGetProperty("name", out var nProp) ? nProp.GetString() ?? string.Empty : string.Empty;
+                            var cleanName = rawName.StartsWith("models/", StringComparison.OrdinalIgnoreCase) ? rawName[7..] : rawName;
+                            var methods = m.TryGetProperty("supportedGenerationMethods", out var mProp) ? mProp.ToString() : string.Empty;
+
+                            if (!methods.Contains("generateContent", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (cleanName.Contains("tts", StringComparison.OrdinalIgnoreCase) ||
+                                cleanName.Contains("image", StringComparison.OrdinalIgnoreCase) ||
+                                cleanName.Contains("transcribe", StringComparison.OrdinalIgnoreCase) ||
+                                cleanName.Contains("embedding", StringComparison.OrdinalIgnoreCase) ||
+                                cleanName.Contains("realtime", StringComparison.OrdinalIgnoreCase) ||
+                                cleanName.Contains("omni", StringComparison.OrdinalIgnoreCase) ||
+                                cleanName.Contains("gemma", StringComparison.OrdinalIgnoreCase) ||
+                                cleanName.Contains("aqa", StringComparison.OrdinalIgnoreCase))
+                            {
+                                continue;
+                            }
+
+                            validModels.Add(cleanName);
+                        }
+
+                        // 1. Prioritize full-capability Gemini models first (newest 3.x / flash-latest / pro-latest / 2.5)
+                        foreach (var preferred in new[] { "gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash", "gemini-flash-latest", "gemini-pro-latest", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash" })
+                        {
+                            var match = validModels.FirstOrDefault(v => string.Equals(v, preferred, StringComparison.OrdinalIgnoreCase));
+                            if (!string.IsNullOrWhiteSpace(match) && !discovered.Contains(match))
+                            {
+                                discovered.Add(match);
+                            }
+                        }
+
+                        // 2. Other non-lite flash/pro models (newest version numbers first)
+                        foreach (var m in validModels
+                            .Where(v => !v.Contains("lite", StringComparison.OrdinalIgnoreCase) &&
+                                        (v.Contains("flash", StringComparison.OrdinalIgnoreCase) || v.Contains("pro", StringComparison.OrdinalIgnoreCase)))
+                            .OrderByDescending(v => v, StringComparer.OrdinalIgnoreCase))
+                        {
+                            if (!discovered.Contains(m)) discovered.Add(m);
+                        }
+
+                        // 3. Remaining non-lite text models
+                        foreach (var m in validModels.Where(v => !v.Contains("lite", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            if (!discovered.Contains(m)) discovered.Add(m);
+                        }
+
+                        // 4. Lite models last resort only
+                        foreach (var m in validModels.Where(v => v.Contains("lite", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            if (!discovered.Contains(m)) discovered.Add(m);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini real-time model discovery notice: {ex.Message}");
+            }
+
+            if (discovered.Count == 0)
+            {
+                discovered.AddRange(new[] { "gemini-2.5-flash", "gemini-flash-latest", "gemini-2.5-pro" });
+            }
+            else
+            {
+                _geminiModelsCache[keyId] = (discovered, DateTime.UtcNow);
+            }
+
+            return discovered.ToArray();
+        }
+
+        /// <summary>
+        /// Invokes Google Gemini with real-time model discovery and automatic multi-turn continuation when <c>finishReason == "MAX_TOKENS"</c>.
+        /// </summary>
+        private async Task<(bool Success, string Text, string MatchedModel, int? PromptTokens, int? CompletionTokens, bool IsTruncated, int StatusCode, string? Error)>
+            InvokeGeminiWithContinuationAsync(MasterAiApiKey activeGeminiKey, string llmPrompt, int maxContinuations = 3)
+        {
+            var contents = new List<object>
+            {
+                new { role = "user", parts = new[] { new { text = llmPrompt } } }
+            };
+
+            var accumulated = new System.Text.StringBuilder();
+            int? totalPromptTokens = null;
+            int? totalCompletionTokens = null;
+            bool isTruncated = false;
+            int lastStatusCode = 500;
+            string? lastError = null;
+
+            using var geminiClient = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+            var geminiModels = await ResolveSupportedGeminiModelsAsync(geminiClient, activeGeminiKey.ApiKey, activeGeminiKey.Id);
+            string matchedModel = geminiModels.FirstOrDefault() ?? "gemini-2.5-flash";
+
+            for (var hop = 0; hop <= maxContinuations; hop++)
+            {
+                var payload = new
+                {
+                    contents,
+                    generationConfig = new
+                    {
+                        temperature = 0.2,
+                        maxOutputTokens = 65536
+                    }
+                };
+
+                HttpResponseMessage? response = null;
+                var modelsToTry = hop == 0 ? geminiModels : new[] { matchedModel };
+
+                foreach (var gModel in modelsToTry)
+                {
+                    var geminiUrl = $"https://generativelanguage.googleapis.com/v1beta/models/{gModel}:generateContent?key={activeGeminiKey.ApiKey}";
+                    try
+                    {
+                        using var modelCts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+                        response = await geminiClient.PostAsJsonAsync(geminiUrl, payload, modelCts.Token);
+                        lastStatusCode = (int)response.StatusCode;
+
+                        if (response.IsSuccessStatusCode)
+                        {
+                            matchedModel = gModel;
+                            break;
+                        }
+
+                        lastError = await response.Content.ReadAsStringAsync();
+                        Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini ({gModel}) with key [{activeGeminiKey.KeyAlias}] returned {lastStatusCode}: {lastError}");
+                        if (lastStatusCode == 400 || lastStatusCode == 401 || lastStatusCode == 403)
+                        {
+                            break;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        lastError = ex.Message;
+                        Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ Gemini ({gModel}) dispatch exception on [{activeGeminiKey.KeyAlias}]: {ex.Message}");
+                    }
+                }
+
+                if (response == null || !response.IsSuccessStatusCode)
+                {
+                    if (accumulated.Length > 0)
+                    {
+                        return (true, accumulated.ToString().Trim(), matchedModel, totalPromptTokens, totalCompletionTokens, true, 200, null);
+                    }
+                    return (false, string.Empty, matchedModel, totalPromptTokens, totalCompletionTokens, false, lastStatusCode, lastError);
+                }
+
+                using var gDoc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
+                var chunkText = string.Empty;
+                var hitMaxTokens = false;
+
+                if (gDoc.RootElement.TryGetProperty("candidates", out var cands) && cands.GetArrayLength() > 0)
+                {
+                    var firstCand = cands[0];
+                    if (firstCand.TryGetProperty("finishReason", out var finishReasonProp) &&
+                        string.Equals(finishReasonProp.GetString(), "MAX_TOKENS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hitMaxTokens = true;
+                    }
+                    if (firstCand.TryGetProperty("content", out var candContent) &&
+                        candContent.TryGetProperty("parts", out var candParts) &&
+                        candParts.GetArrayLength() > 0 &&
+                        candParts[0].TryGetProperty("text", out var textProp))
+                    {
+                        chunkText = textProp.GetString() ?? string.Empty;
+                    }
+                }
+
+                if (gDoc.RootElement.TryGetProperty("usageMetadata", out var usageMeta))
+                {
+                    if (usageMeta.TryGetProperty("promptTokenCount", out var pt)) totalPromptTokens = (totalPromptTokens ?? 0) + pt.GetInt32();
+                    if (usageMeta.TryGetProperty("candidatesTokenCount", out var ct)) totalCompletionTokens = (totalCompletionTokens ?? 0) + ct.GetInt32();
+                }
+
+                if (string.IsNullOrWhiteSpace(chunkText))
+                {
+                    break;
+                }
+
+                AppendAiContinuationChunk(accumulated, chunkText);
+
+                if (!hitMaxTokens)
+                {
+                    isTruncated = false;
+                    break;
+                }
+
+                if (hop == maxContinuations)
+                {
+                    isTruncated = true;
+                    break;
+                }
+
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 🔄 Gemini ({matchedModel}) hit token limit (MAX_TOKENS) — auto-continuing (part {hop + 2}/{maxContinuations + 1})...");
+                contents.Add(new { role = "model", parts = new[] { new { text = chunkText } } });
+                contents.Add(new { role = "user", parts = new[] { new { text = AiContinuationPrompt } } });
+            }
+
+            var finalText = accumulated.ToString().Trim();
+            return (!string.IsNullOrWhiteSpace(finalText), finalText, matchedModel, totalPromptTokens, totalCompletionTokens, isTruncated, lastStatusCode, lastError);
+        }
+
+        /// <summary>
+        /// Invokes DeepSeek (<c>deepseek-chat</c>, 8,192 max_tokens per hop) with automatic multi-turn continuation when <c>finish_reason == "length"</c>.
+        /// </summary>
+        private async Task<(bool Success, string Text, int? PromptTokens, int? CompletionTokens, bool IsTruncated, int StatusCode, string? Error)>
+            InvokeDeepSeekWithContinuationAsync(MasterAiApiKey activeDeepSeekKey, string llmPrompt, int maxContinuations = 3)
+        {
+            var messages = new List<object>
+            {
+                new { role = "user", content = llmPrompt }
+            };
+
+            var accumulated = new System.Text.StringBuilder();
+            int? totalPromptTokens = null;
+            int? totalCompletionTokens = null;
+            bool isTruncated = false;
+            int lastStatusCode = 500;
+            string? lastError = null;
+
+            using var dsClient = new HttpClient { Timeout = TimeSpan.FromSeconds(120) };
+            dsClient.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", activeDeepSeekKey.ApiKey);
+
+            for (var hop = 0; hop <= maxContinuations; hop++)
+            {
+                var dsPayload = new
+                {
+                    model = "deepseek-chat",
+                    messages,
+                    max_tokens = 8192,
+                    temperature = 0.2
+                };
+
+                var dsResponse = await dsClient.PostAsJsonAsync("https://api.deepseek.com/chat/completions", dsPayload);
+                lastStatusCode = (int)dsResponse.StatusCode;
+
+                if (!dsResponse.IsSuccessStatusCode)
+                {
+                    lastError = await dsResponse.Content.ReadAsStringAsync();
+                    Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] ⚠️ DeepSeek returned {lastStatusCode}: {lastError}");
+                    if (accumulated.Length > 0)
+                    {
+                        return (true, accumulated.ToString().Trim(), totalPromptTokens, totalCompletionTokens, true, 200, null);
+                    }
+                    return (false, string.Empty, totalPromptTokens, totalCompletionTokens, false, lastStatusCode, lastError);
+                }
+
+                using var dsDoc = await JsonDocument.ParseAsync(await dsResponse.Content.ReadAsStreamAsync());
+                var chunkText = string.Empty;
+                var hitLength = false;
+
+                if (dsDoc.RootElement.TryGetProperty("choices", out var choices) && choices.GetArrayLength() > 0)
+                {
+                    var firstChoice = choices[0];
+                    if (firstChoice.TryGetProperty("finish_reason", out var finishReasonProp) &&
+                        string.Equals(finishReasonProp.GetString(), "length", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hitLength = true;
+                    }
+                    if (firstChoice.TryGetProperty("message", out var msgProp) &&
+                        msgProp.TryGetProperty("content", out var contentProp))
+                    {
+                        chunkText = contentProp.GetString() ?? string.Empty;
+                    }
+                }
+
+                if (dsDoc.RootElement.TryGetProperty("usage", out var dsUsage))
+                {
+                    if (dsUsage.TryGetProperty("prompt_tokens", out var pt)) totalPromptTokens = (totalPromptTokens ?? 0) + pt.GetInt32();
+                    if (dsUsage.TryGetProperty("completion_tokens", out var ct)) totalCompletionTokens = (totalCompletionTokens ?? 0) + ct.GetInt32();
+                }
+
+                if (string.IsNullOrWhiteSpace(chunkText))
+                {
+                    break;
+                }
+
+                AppendAiContinuationChunk(accumulated, chunkText);
+
+                if (!hitLength)
+                {
+                    isTruncated = false;
+                    break;
+                }
+
+                if (hop == maxContinuations)
+                {
+                    isTruncated = true;
+                    break;
+                }
+
+                Console.WriteLine($"[{DateTime.Now:HH:mm:ss.fff}] 🔄 DeepSeek hit 8,192 token limit (length) — auto-continuing (part {hop + 2}/{maxContinuations + 1})...");
+                messages.Add(new { role = "assistant", content = chunkText });
+                messages.Add(new { role = "user", content = AiContinuationPrompt });
+            }
+
+            var finalText = accumulated.ToString().Trim();
+            return (!string.IsNullOrWhiteSpace(finalText), finalText, totalPromptTokens, totalCompletionTokens, isTruncated, lastStatusCode, lastError);
         }
 
         /// <summary>
@@ -7110,7 +7473,7 @@ You MUST respond strictly with a valid JSON object matching this schema without 
                 var singletonCategories = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
                     "menu", "hero", "footer", "breadcrumb", "blog", "blog_detail", "ecommerce",
-                "store_nav", "store_catalog", "store_product_detail", "store_cart", "store_checkout"
+                "store_nav", "store_catalog", "store_menu", "store_product_detail", "store_cart", "store_checkout"
                 };
 
                 // If adopting / overriding, deactivate previous competing singleton templates

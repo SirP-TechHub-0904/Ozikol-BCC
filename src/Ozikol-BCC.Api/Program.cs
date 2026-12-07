@@ -214,7 +214,12 @@ namespace Ozikol_BCC.Api // CI trigger comment – no functional change
                 options.AddPolicy(AuthPolicies.CommerceStudio, policy =>
                     policy.Requirements.Add(new CanonicalRoleRequirement(
                         SystemRoles.CommerceAccessKeys,
-                        new[] { "bcp-store-ecommerce", "CommerceStudio", "CommerceManager" })));
+                        new[]
+                        {
+                            "bcp-store-ecommerce", "CommerceStudio", "CommerceManager", "Store",
+                            "Store.Dashboard", "Store.OrdersPos", "Store.Refunds", "Store.Catalog",
+                            "Store.Coupons", "Store.Customers", "Store.Transactions", "Store.Settings"
+                        })));
                 options.AddPolicy(AuthPolicies.CommunicationStudio, policy =>
                     policy.Requirements.Add(new CanonicalRoleRequirement(
                         SystemRoles.CommunicationAccessKeys,

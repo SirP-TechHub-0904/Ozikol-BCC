@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { WorkforceService } from '../../../core/services/workforce.service';
 import { ToastService } from '../../../core/services/toast.service';
+import { ApiService } from '../../../core/services/api.service';
 
 /**
  * Dedicated Full-Page View for Duty Inspection, Geofence Verification, Post Reports, and Disciplinary Fines.
@@ -668,22 +669,125 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
               </button>
             </div>
 
-            <!-- Action 2: Protected Permanent Decommission / Delete -->
-            <div class="lifecycle-item danger-item">
-              <div class="lifecycle-text">
-                <strong class="text-danger">Decommission &amp; Delete Shift Record</strong>
-                <p>Permanently deletes this shift schedule and unassigns all personnel. Requires confirmation of the shift code to prevent accidental deletions.</p>
+            <!-- Action 2: Smart Lifecycle Action — Delete for Unworked Shifts, Archive / Restore for Worked & Completed Shifts -->
+            <div class="lifecycle-item" [class.danger-item]="!isShiftWorkedOrDone">
+              <div class="lifecycle-text" *ngIf="!isShiftWorkedOrDone">
+                <strong class="text-danger">Delete Unworked Shift Record</strong>
+                <p>Permanently deletes this unworked shift schedule and releases any assigned personnel. Requires typing the shift code to confirm.</p>
               </div>
+              <div class="lifecycle-text" *ngIf="isShiftWorkedOrDone && !isShiftArchived">
+                <strong>Archive Completed Shift</strong>
+                <p>Safely archives this worked shift out of active rosters while preserving all attendance logs, GPS proofs, and payroll history.</p>
+              </div>
+              <div class="lifecycle-text" *ngIf="isShiftArchived">
+                <strong>Restore Archived Shift</strong>
+                <p>This shift is currently archived. Restore it to make it visible in active shift lists again.</p>
+              </div>
+
               <button
+                *ngIf="!isShiftWorkedOrDone"
                 type="button"
                 class="btn-lifecycle-action btn-danger-action"
-                (click)="confirmDecommissionShift()"
+                (click)="openDeleteShiftModal()"
                 [disabled]="isPerformingLifecycle"
               >
                 <span class="material-symbols-outlined">delete_forever</span>
-                <span>Decommission Shift</span>
+                <span>Delete Shift</span>
+              </button>
+
+              <button
+                *ngIf="isShiftWorkedOrDone && !isShiftArchived"
+                type="button"
+                class="btn-lifecycle-action btn-warning-outline"
+                (click)="openArchiveShiftModal()"
+                [disabled]="isPerformingLifecycle"
+              >
+                <span class="material-symbols-outlined">inventory_2</span>
+                <span>Archive Shift</span>
+              </button>
+
+              <button
+                *ngIf="isShiftArchived"
+                type="button"
+                class="btn-lifecycle-action btn-success-outline"
+                (click)="executeRestoreShift()"
+                [disabled]="isPerformingLifecycle"
+              >
+                <span class="material-symbols-outlined">unarchive</span>
+                <span>Restore Shift</span>
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Branded Modal: Delete Unworked Shift / Archive Completed Shift -->
+      <div class="duty-modal-backdrop" *ngIf="showLifecycleModal" (click)="closeLifecycleModal()">
+        <div class="duty-modal-card" style="max-width: 460px;" (click)="$event.stopPropagation()">
+          <div class="duty-modal-header">
+            <div class="duty-modal-title-wrap">
+              <div class="duty-modal-icon" [style.background]="lifecycleModalMode === 'delete' ? '#fef2f2' : '#eff6ff'" [style.color]="lifecycleModalMode === 'delete' ? '#dc2626' : '#0050e5'">
+                <span class="material-symbols-outlined">{{ lifecycleModalMode === 'delete' ? 'delete_forever' : 'inventory_2' }}</span>
+              </div>
+              <div>
+                <h3>{{ lifecycleModalMode === 'delete' ? 'Delete Unworked Shift' : 'Archive Completed Shift' }}</h3>
+                <p>{{ shift?.shiftCode || 'Shift' }}</p>
+              </div>
+            </div>
+            <button type="button" class="duty-modal-close" (click)="closeLifecycleModal()" title="Close">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <div class="duty-modal-body" style="padding: 18px 22px;">
+            <ng-container *ngIf="lifecycleModalMode === 'delete'">
+              <p style="margin: 0 0 12px; font-size: 13.5px; color: #334155; line-height: 1.5;">
+                This will permanently delete unworked shift <strong>{{ shift?.shiftCode }}</strong> and unassign any allocated personnel. This cannot be undone.
+              </p>
+              <label style="display: block; font-size: 12px; font-weight: 700; color: #475569; margin-bottom: 6px;">
+                Type <code>{{ shift?.shiftCode }}</code> to confirm:
+              </label>
+              <input
+                type="text"
+                [(ngModel)]="deleteConfirmCode"
+                [placeholder]="shift?.shiftCode || ''"
+                style="width: 100%; box-sizing: border-box; height: 40px; padding: 0 12px; border: 1.5px solid #cbd5e1; border-radius: 8px; font-size: 14px; font-weight: 600;"
+              />
+            </ng-container>
+
+            <ng-container *ngIf="lifecycleModalMode === 'archive'">
+              <p style="margin: 0; font-size: 13.5px; color: #334155; line-height: 1.5;">
+                Are you sure you want to archive shift <strong>{{ shift?.shiftCode }}</strong>?
+                All clock-in/out logs, GPS proofs, and payroll records will remain safely preserved, and you can restore it anytime.
+              </p>
+            </ng-container>
+          </div>
+
+          <div class="duty-modal-footer" style="display: flex; justify-content: flex-end; gap: 10px; padding: 14px 22px; border-top: 1px solid #f1f5f9;">
+            <button type="button" class="btn-lifecycle-action" style="background: #fff; border: 1px solid #cbd5e1; color: #475569;" (click)="closeLifecycleModal()" [disabled]="isPerformingLifecycle">
+              Cancel
+            </button>
+            <button
+              *ngIf="lifecycleModalMode === 'delete'"
+              type="button"
+              class="btn-lifecycle-action btn-danger-action"
+              (click)="executeDeleteShift()"
+              [disabled]="isPerformingLifecycle || deleteConfirmCode.trim() !== (shift?.shiftCode || '')"
+            >
+              <span class="material-symbols-outlined">delete_forever</span>
+              <span>{{ isPerformingLifecycle ? 'Deleting...' : 'Confirm Delete' }}</span>
+            </button>
+            <button
+              *ngIf="lifecycleModalMode === 'archive'"
+              type="button"
+              class="btn-lifecycle-action"
+              style="background: #0050e5; color: #ffffff; border: none;"
+              (click)="executeArchiveShift()"
+              [disabled]="isPerformingLifecycle"
+            >
+              <span class="material-symbols-outlined">inventory_2</span>
+              <span>{{ isPerformingLifecycle ? 'Archiving...' : 'Confirm Archive' }}</span>
+            </button>
           </div>
         </div>
       </div>
@@ -2684,7 +2788,8 @@ export class WorkforceDutyDetailComponent implements OnInit {
     private route: ActivatedRoute,
     private router: Router,
     private workforceService: WorkforceService,
-    private toast: ToastService
+    private toast: ToastService,
+    private api: ApiService
   ) { }
 
   ngOnInit(): void {
@@ -2822,28 +2927,104 @@ export class WorkforceDutyDetailComponent implements OnInit {
     });
   }
 
-  confirmDecommissionShift(): void {
-    if (!this.shift) return;
-    const code = this.shift.shiftCode || 'this shift';
-    const input = prompt(`PERMANENT DECOMMISSION WARNING:\nAre you sure you want to delete and decommission shift ${code}?\n\nThis will release all allocated staff members.\nType "${code}" below to confirm:`);
+  showLifecycleModal = false;
+  lifecycleModalMode: 'delete' | 'archive' = 'archive';
+  deleteConfirmCode = '';
 
-    if (input !== code) {
-      if (input !== null) {
-        this.toast.warning('Shift code did not match. Decommission cancelled.');
-      }
+  /**
+   * True when the shift is Completed/Done/Archived or already has clock-in/clock-out attendance records.
+   * Worked/done shifts show Archive (protecting payroll & audit logs); unworked shifts show Delete.
+   */
+  get isShiftWorkedOrDone(): boolean {
+    if (!this.shift) return false;
+    const st = (this.shift.status || '').toLowerCase();
+    return st === 'completed' || st === 'done' || st === 'closed' || st === 'archived'
+      || !!this.shift.isClockedIn
+      || !!this.shift.isClockedOut
+      || !!this.shift.clockInUtc
+      || !!this.shift.clockOutUtc
+      || !!this.shift.actualClockInUtc
+      || !!this.shift.actualClockOutUtc;
+  }
+
+  get isShiftArchived(): boolean {
+    return (this.shift?.status || '').toLowerCase() === 'archived';
+  }
+
+  openDeleteShiftModal(): void {
+    this.deleteConfirmCode = '';
+    this.lifecycleModalMode = 'delete';
+    this.showLifecycleModal = true;
+  }
+
+  openArchiveShiftModal(): void {
+    this.lifecycleModalMode = 'archive';
+    this.showLifecycleModal = true;
+  }
+
+  closeLifecycleModal(): void {
+    if (this.isPerformingLifecycle) return;
+    this.showLifecycleModal = false;
+    this.deleteConfirmCode = '';
+  }
+
+  executeDeleteShift(): void {
+    if (!this.shift) return;
+    const code = this.shift.shiftCode || '';
+    if (this.deleteConfirmCode.trim() !== code) {
+      this.toast.warning('Shift code did not match.');
       return;
     }
 
     this.isPerformingLifecycle = true;
     this.workforceService.deleteShift(this.shift.id).subscribe({
-      next: () => {
+      next: (res: any) => {
         this.isPerformingLifecycle = false;
-        this.toast.success(`Shift ${code} decommissioned successfully.`);
+        this.showLifecycleModal = false;
+        this.toast.success(res?.message || `Shift ${code} deleted successfully.`);
         this.router.navigate(['/workforce/console/shifts']);
       },
       error: (err) => {
         this.isPerformingLifecycle = false;
-        this.toast.error(err?.error?.message || 'Failed to decommission shift.');
+        this.toast.error(err?.error?.message || 'Failed to delete shift.');
+      }
+    });
+  }
+
+  executeArchiveShift(): void {
+    if (!this.shift) return;
+    const code = this.shift.shiftCode || '';
+    this.isPerformingLifecycle = true;
+    this.api.post<any>(`workforce/shifts/${this.shift.id}/archive`, {}).subscribe({
+      next: (res: any) => {
+        this.isPerformingLifecycle = false;
+        this.showLifecycleModal = false;
+        this.shift.status = 'Archived';
+        this.dutyStatus = 'Archived';
+        this.toast.success(res?.message || `Shift ${code} archived safely.`);
+      },
+      error: (err) => {
+        this.isPerformingLifecycle = false;
+        this.toast.error(err?.error?.message || 'Failed to archive shift.');
+      }
+    });
+  }
+
+  executeRestoreShift(): void {
+    if (!this.shift) return;
+    const code = this.shift.shiftCode || '';
+    this.isPerformingLifecycle = true;
+    this.api.post<any>(`workforce/shifts/${this.shift.id}/restore`, {}).subscribe({
+      next: (res: any) => {
+        this.isPerformingLifecycle = false;
+        const restored = res?.data || 'Completed';
+        this.shift.status = restored;
+        this.dutyStatus = restored;
+        this.toast.success(res?.message || `Shift ${code} restored to ${restored}.`);
+      },
+      error: (err) => {
+        this.isPerformingLifecycle = false;
+        this.toast.error(err?.error?.message || 'Failed to restore shift.');
       }
     });
   }

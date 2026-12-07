@@ -1,0 +1,56 @@
+{
+  "StoreDisplayName": "Our Menu",
+  "MenuPageTitle": "Freshly Prepared Menu",
+  "MenuPageSubtitle": "Browse by category and tap Order Now to go straight to checkout.",
+  "StoreUrl": "/store",
+  "StoreMenuUrl": "/store/menu",
+  "StoreCategories": [
+    { "CategoryId": "1", "CategoryTitle": "Pitta Wraps" },
+    { "CategoryId": "2", "CategoryTitle": "Box Meals" }
+  ],
+  "StoreMenuCategories": [
+    {
+      "CategoryId": "1",
+      "CategoryTitle": "Pitta Wraps",
+      "CategoryDescription": "Served warm with hand-cut chips, tzatziki, tomato, and red onion.",
+      "CategoryImageUrl": "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?w=400&auto=format&fit=crop&q=80",
+      "Products": [
+        {
+          "ProductId": "demo-1",
+          "ProductTitle": "Chicken Gyros Pitta",
+          "ProductShortDescription": "Marinated chicken carved fresh from the spit wrapped in fluffy Greek pitta.",
+          "ProductCurrencySymbol": "£",
+          "ProductPrice": "9.50",
+          "ProductImageUrl": "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?w=400&auto=format&fit=crop&q=80",
+          "ProductUrl": "/store/product/chicken-gyros-pitta"
+        },
+        {
+          "ProductId": "demo-2",
+          "ProductTitle": "Pork Souvlaki Pitta",
+          "ProductShortDescription": "Chargrilled pork skewers with oregano, lemon, and house tzatziki.",
+          "ProductCurrencySymbol": "£",
+          "ProductPrice": "9.50",
+          "ProductImageUrl": "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=400&auto=format&fit=crop&q=80",
+          "ProductUrl": "/store/product/pork-souvlaki-pitta"
+        }
+      ]
+    },
+    {
+      "CategoryId": "2",
+      "CategoryTitle": "Box Meals",
+      "CategoryDescription": "Generous platter boxes with double skewers, pitta, salad, and fries.",
+      "CategoryImageUrl": "https://images.unsplash.com/photo-1544025162-d76694265947?w=400&auto=format&fit=crop&q=80",
+      "Products": [
+        {
+          "ProductId": "demo-3",
+          "ProductTitle": "Mixed Grill Box Meal",
+          "ProductShortDescription": "Chicken gyros, pork skewer, bifteki, fries, warm pitta, and dips.",
+          "ProductCurrencySymbol": "£",
+          "ProductPrice": "16.95",
+          "ProductImageUrl": "https://images.unsplash.com/photo-1544025162-d76694265947?w=400&auto=format&fit=crop&q=80",
+          "ProductUrl": "/store/product/mixed-grill-box"
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Ozikol.MasterDomain.Security;
 using Ozikol.MasterPersistence.EF.MasterSQL;
 using Ozikol_BCC.Api.Authorization;
+using Ozikol_BCC.Api.Attributes;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Api.Services;
 using Ozikol_BCC.Application.Interfaces.Services;
@@ -118,17 +119,43 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("upload-media")]
         [Consumes("multipart/form-data")]
-        [RequestSizeLimit(55_000_000)]
-        [RequestFormLimits(MultipartBodyLengthLimit = 55_000_000)]
+        [RequestSizeLimit(210_000_000)]
+        [RequestFormLimits(MultipartBodyLengthLimit = 210_000_000)]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UploadMedia([FromForm] ProductMediaUploadRequest request)
         {
             var file = request.File;
             if (file == null || file.Length == 0)
                 return BadRequest(ApiResponse<object>.FailureResponse("No file was uploaded."));
 
-            // 1. Deep Security Analysis (Extension allowlist, double-ext, magic bytes, executable/XSS/polyglot scan)
-            var analysis = await MediaUploadSecurityAnalyzer.AnalyzeAsync(file);
+            // Resolve tenant-specific Master media file size limits (MaxImageFileSizeMb / MaxVideoFileSizeMb)
+            var tenantKey = (_tenantProvider?.CurrentTenant ?? HttpContext.Request.Headers["X-Tenant-Key"].ToString() ?? "default")
+                .Trim().ToLowerInvariant();
+            var safeTenantKey = Regex.Replace(tenantKey, @"[^a-z0-9\-_]", "");
+            if (string.IsNullOrWhiteSpace(safeTenantKey)) safeTenantKey = "default";
+
+            long maxImageBytes = MediaUploadSecurityAnalyzer.MaxImageBytes;
+            long maxVideoBytes = MediaUploadSecurityAnalyzer.MaxVideoBytes;
+            if (_masterDb != null && !string.IsNullOrWhiteSpace(safeTenantKey))
+            {
+                try
+                {
+                    var mtLimits = await _masterDb.MasterTenantCatalogs.AsNoTracking()
+                        .Where(t => t.TenantKey.ToLower() == safeTenantKey)
+                        .Select(t => new { t.MaxImageFileSizeMb, t.MaxVideoFileSizeMb })
+                        .FirstOrDefaultAsync();
+                    if (mtLimits != null)
+                    {
+                        if (mtLimits.MaxImageFileSizeMb > 0) maxImageBytes = mtLimits.MaxImageFileSizeMb * 1024L * 1024L;
+                        if (mtLimits.MaxVideoFileSizeMb > 0) maxVideoBytes = mtLimits.MaxVideoFileSizeMb * 1024L * 1024L;
+                    }
+                }
+                catch { /* Fall back to analyzer defaults if Master lookup is transiently unavailable */ }
+            }
+
+            // 1. Deep Security Analysis (Extension allowlist, double-ext, magic bytes, executable/XSS/polyglot scan + tenant Master size limits)
+            var analysis = await MediaUploadSecurityAnalyzer.AnalyzeAsync(file, maxImageBytes, maxVideoBytes);
             if (!analysis.IsSafe)
             {
                 _logger?.LogWarning(
@@ -142,11 +169,6 @@ namespace Ozikol_BCC.Api.Controllers
             // Sanitize folder segment strictly to prevent path traversal across buckets/tenants
             var safeFolder = Regex.Replace(request.Folder ?? "store-products", @"[^a-zA-Z0-9\-_]", "").Trim();
             if (string.IsNullOrWhiteSpace(safeFolder)) safeFolder = "store-products";
-
-            var tenantKey = (_tenantProvider?.CurrentTenant ?? HttpContext.Request.Headers["X-Tenant-Key"].ToString() ?? "default")
-                .Trim().ToLowerInvariant();
-            var safeTenantKey = Regex.Replace(tenantKey, @"[^a-z0-9\-_]", "");
-            if (string.IsNullOrWhiteSpace(safeTenantKey)) safeTenantKey = "default";
 
             bool isVideo = analysis.MediaType == "video";
 
@@ -549,6 +571,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPut("{id:guid}/related-products")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateRelatedProducts(Guid id, [FromBody] UpdateRelatedProductsRequest request)
         {
             var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
@@ -599,6 +622,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPut("{id:guid}/media")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateProductMedia(Guid id, [FromBody] UpdateProductMediaRequest request)
         {
             var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
@@ -731,7 +755,8 @@ namespace Ozikol_BCC.Api.Controllers
             [FromQuery] Guid? categoryId,
             [FromQuery] ProductType? type,
             [FromQuery] int page = 1,
-            [FromQuery] int pageSize = 24)
+            [FromQuery] int pageSize = 24,
+            [FromQuery] int? skip = null)
         {
             var query = _context.BcpProducts
                 .Include(p => p.Category)
@@ -751,8 +776,9 @@ namespace Ozikol_BCC.Api.Controllers
                 query = query.Where(p => p.Type == type.Value);
 
             int totalCount = await query.CountAsync();
+            int effectiveSkip = skip.HasValue ? Math.Max(0, skip.Value) : Math.Max(0, page - 1) * pageSize;
             var items = await query.OrderByDescending(p => p.IsFeatured).ThenByDescending(p => p.CreatedAtUtc)
-                .Skip((page - 1) * pageSize)
+                .Skip(effectiveSkip)
                 .Take(pageSize)
                 .Select(p => new
                 {
@@ -807,6 +833,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpPost]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> CreateProduct([FromBody] BcpProduct dto)
         {
             if (string.IsNullOrWhiteSpace(dto.Title))
@@ -898,6 +925,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpPut("{id:guid}")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateProduct(Guid id, [FromBody] BcpProduct dto)
         {
             var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
@@ -968,6 +996,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpDelete("{id:guid}")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> DeleteProduct(Guid id)
         {
             var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
@@ -990,6 +1019,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpPut("{id:guid}/disable")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> DisableProduct(Guid id)
         {
             var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
@@ -1048,6 +1078,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpPost("categories")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> CreateCategory([FromBody] BcpProductCategory dto)
         {
             if (string.IsNullOrWhiteSpace(dto.Title))
@@ -1094,6 +1125,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpPut("categories/{id:guid}")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateCategory(Guid id, [FromBody] BcpProductCategory dto)
         {
             var category = await _context.BcpProductCategories.FirstOrDefaultAsync(c => c.Id == id);
@@ -1128,6 +1160,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpDelete("categories/{id:guid}")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> DeleteCategory(Guid id)
         {
             var category = await _context.BcpProductCategories.FirstOrDefaultAsync(c => c.Id == id);
@@ -1513,6 +1546,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpGet("orders")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetOrders(
             [FromQuery] string? search,
             [FromQuery] ProductOrderStatus? status,
@@ -1543,6 +1577,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpGet("orders/{id:guid}")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetOrderById(Guid id)
         {
             var order = await _context.BcpProductOrders.Include(o => o.Items).ThenInclude(i => i.Product).AsNoTracking().FirstOrDefaultAsync(o => o.Id == id);
@@ -1555,6 +1590,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpPut("orders/{id:guid}/status")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateOrderStatus(Guid id, [FromBody] BcpProductOrder dto)
         {
             var order = await _context.BcpProductOrders.FirstOrDefaultAsync(o => o.Id == id);
@@ -1654,6 +1690,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpGet("transactions")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Transactions", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetProductTransactions(
             [FromQuery] string? search,
             [FromQuery] PaymentStatus? status,
@@ -1768,6 +1805,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("bulk-import")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> BulkImportCatalog([FromBody] StoreBulkImportRequestDto request)
         {
             if (request == null || ((request.Categories == null || request.Categories.Count == 0) && (request.Products == null || request.Products.Count == 0)))

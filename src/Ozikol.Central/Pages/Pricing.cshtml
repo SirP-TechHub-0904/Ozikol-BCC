@@ -67,10 +67,10 @@
                     <span>@SharedLocalizer["Pricing_Hero_Badge"]</span>
                 </div>
                 <h1 class="oz-pricing-hero-title">
-                    @SharedLocalizer["Pricing_Hero_Title", Model.FormattedAnnualPrice]
+                    Get Started for Free — One Unified Platform
                 </h1>
                 <p class="oz-pricing-hero-desc">
-                    @SharedLocalizer["Pricing_Hero_Desc", Model.CompulsoryFeaturesCount, Model.TotalSuitesCount]
+                    Launch your workspace with @Model.CompulsoryFeaturesCount core capabilities across @Model.TotalSuitesCount integrated suites, or contact sales for custom enterprise &amp; dedicated mobile apps.
                 </p>
             </div>
         </div>
@@ -92,14 +92,14 @@
                     <p class="oz-single-card-desc">@SharedLocalizer["Pricing_Card_Desc"]</p>
                 </div>
 
-                <!-- Price Block -->
+                <!-- Free Start Block (Price Removed) -->
                 <div class="oz-single-price-wrap">
                     <div class="oz-single-price-row">
-                        <span class="oz-single-price-figure" id="annualPriceDisplay">@Model.FormattedAnnualPrice</span>
-                        <span class="oz-single-price-period">@SharedLocalizer["Pricing_Per_Year"]</span>
+                        <span class="oz-single-price-figure">Free</span>
+                        <span class="oz-single-price-period">to get started</span>
                     </div>
                     <div class="oz-single-price-subnote">
-                        @SharedLocalizer["Pricing_Monthly_Equiv"] <strong id="monthlyEquivDisplay">@Model.FormattedMonthlyEquivalent</strong> @SharedLocalizer["Pricing_Monthly_Suffix"]
+                        Instant workspace setup &mdash; <strong>no credit card required</strong>
                     </div>
                 </div>
 
@@ -120,8 +120,8 @@
 
                 <!-- Action Buttons -->
                 <div class="oz-single-cta-group">
-                    <a href="/@currentCulture/get-started" class="oz-single-btn-primary">
-                        <span>@SharedLocalizer["Pricing_Btn_Trial"]</span>
+                    <a href="/@currentCulture/auth/get-started" class="oz-single-btn-primary">
+                        <span>Get Started for Free</span>
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                             <polyline points="12 5 19 12 12 19"></polyline>
@@ -209,6 +209,43 @@
                     </div>
                 </div>
             </div>
+
+            <!-- Custom / Enterprise & Dedicated Mobile App Contact Sales Cards -->
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; max-width: 960px; margin: 32px auto 0 auto;">
+                <!-- Custom & Enterprise -->
+                <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);">
+                    <div>
+                        <span style="display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #0050e5; background: rgba(0, 80, 229, 0.08); padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;">Custom &amp; Enterprise</span>
+                        <h3 style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 0 0 8px 0;">Custom Enterprise Architecture</h3>
+                        <p style="font-size: 14px; line-height: 1.6; color: #64748b; margin: 0 0 20px 0;">
+                            Need dedicated cloud infrastructure, custom workflows, multi-region compliance, or tailored SLA onboarding for your organization?
+                        </p>
+                    </div>
+                    <div>
+                        <a href="/@currentCulture/support/contact?type=Enterprise" style="display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 999px; background: #0f172a; color: #ffffff; font-size: 14px; font-weight: 700; text-decoration: none;">
+                            <span>Contact Sales</span>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- Dedicated Mobile Application (Android & iOS) -->
+                <div style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);">
+                    <div>
+                        <span style="display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: #047857; background: #ecfdf5; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px;">Android &amp; iOS</span>
+                        <h3 style="font-size: 20px; font-weight: 800; color: #0f172a; margin: 0 0 8px 0;">Dedicated Mobile Application (Android &amp; iOS)</h3>
+                        <p style="font-size: 14px; line-height: 1.6; color: #64748b; margin: 0 0 20px 0;">
+                            Launch your own branded native Android &amp; iOS mobile app for your staff, members, or storefront customers on Google Play and the Apple App Store.
+                        </p>
+                    </div>
+                    <div>
+                        <a href="/@currentCulture/support/contact?type=MobileApp" style="display: inline-flex; align-items: center; gap: 8px; padding: 11px 22px; border-radius: 999px; background: #0050e5; color: #ffffff; font-size: 14px; font-weight: 700; text-decoration: none;">
+                            <span>Contact Sales</span>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>
+                        </a>
+                    </div>
+                </div>
+            </div>
         </div>
     </section>
 
@@ -229,7 +266,7 @@
                 <div class="oz-domain-step-card">
                     <div class="oz-domain-step-num">@SharedLocalizer["Pricing_Domain_Step1_Num"]</div>
                     <h3 class="oz-domain-step-title">@SharedLocalizer["Pricing_Domain_Step1_Title"]</h3>
-                    <p class="oz-domain-step-desc">@SharedLocalizer["Pricing_Domain_Step1_Desc", Model.FormattedAnnualPrice]</p>
+                    <p class="oz-domain-step-desc">Create your free Ozikol workspace in minutes with zero upfront fees or credit card required.</p>
                 </div>
 
                 <!-- Step 2 -->
@@ -257,7 +294,7 @@
                     <span class="oz-pricing-hero-badge-dot"></span>
                     <span>@SharedLocalizer["Pricing_Why_Badge"]</span>
                 </div>
-                <h2 class="oz-pricing-hero-title">@SharedLocalizer["Pricing_Why_Title", Model.FormattedAnnualPrice]</h2>
+                <h2 class="oz-pricing-hero-title">Why Organizations Choose Ozikol</h2>
                 <p class="oz-pricing-hero-desc">@SharedLocalizer["Pricing_Why_Desc"]</p>
             </div>
 
@@ -294,7 +331,7 @@
                         </svg>
                     </div>
                     <h3 class="oz-why-card-title">@SharedLocalizer["Pricing_Why3_Title"]</h3>
-                    <p class="oz-why-card-desc">@SharedLocalizer["Pricing_Why3_Desc"]</p>
+                    <p class="oz-why-card-desc">@SharedLocalizer["Pricing_Why3_Desc", Model.CompulsoryFeaturesCount]</p>
                 </div>
 
                 <div class="oz-why-card">
@@ -318,7 +355,7 @@
                     <span class="oz-pricing-hero-badge-dot"></span>
                     <span>@SharedLocalizer["Pricing_Suites_Badge"]</span>
                 </div>
-                <h2 class="oz-pricing-hero-title">@SharedLocalizer["Pricing_Suites_Title"]</h2>
+                <h2 class="oz-pricing-hero-title">@SharedLocalizer["Pricing_Suites_Title", Model.TotalSuitesCount]</h2>
                 <p class="oz-pricing-hero-desc">@SharedLocalizer["Pricing_Suites_Desc"]</p>
             </div>
 
@@ -359,13 +396,13 @@
                 <!-- FAQ 1 -->
                 <div class="oz-faq-item is-open">
                     <button type="button" class="oz-faq-question" aria-expanded="true">
-                        <span>@SharedLocalizer["Pricing_Faq1_Q", Model.FormattedAnnualPrice]</span>
+                        <span>Is Ozikol really free to get started?</span>
                         <svg class="oz-faq-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="6 9 12 15 18 9"></polyline>
                         </svg>
                     </button>
                     <div class="oz-faq-answer">
-                        <p>@SharedLocalizer["Pricing_Faq1_A", Model.FormattedAnnualPrice]</p>
+                        <p>Yes &mdash; you can get started for free with no credit card required and explore Ozikol&rsquo;s core workspace capabilities immediately.</p>
                     </div>
                 </div>
 
@@ -424,13 +461,13 @@
                 <!-- FAQ 6 -->
                 <div class="oz-faq-item">
                     <button type="button" class="oz-faq-question" aria-expanded="false">
-                        <span>@SharedLocalizer["Pricing_Faq6_Q", Model.FormattedAnnualPrice]</span>
+                        <span>How do Custom Enterprise plans and Dedicated Mobile Apps (Android &amp; iOS) work?</span>
                         <svg class="oz-faq-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <polyline points="6 9 12 15 18 9"></polyline>
                         </svg>
                     </button>
                     <div class="oz-faq-answer">
-                        <p>@SharedLocalizer["Pricing_Faq6_A"]</p>
+                        <p>For custom enterprise deployments, dedicated infrastructure, or branded Android &amp; iOS mobile applications, contact our sales team for a tailored architecture and rollout plan.</p>
                     </div>
                 </div>
             </div>
@@ -536,19 +573,20 @@
     <!-- Section 7: Final Conversion CTA -->
     <section class="oz-pricing-cta-banner">
         <div class="container">
-            <div class="oz-pricing-cta-box">
-                <h2>@SharedLocalizer["Pricing_Cta_Title", Model.FormattedAnnualPrice]</h2>
-                <p>@SharedLocalizer["Pricing_Cta_Desc"]</p>
+            <div class="oz-pricing-cta-box oz-pricing-cta-box--sweet">
+                <span class="oz-pricing-cta-pill">No Credit Card Required</span>
+                <h2>Ready to get started for free?</h2>
+                <p>Launch your workspace in minutes, or reach out to our sales team for custom enterprise setups and dedicated Android &amp; iOS apps.</p>
                 <div class="oz-pricing-cta-actions">
-                    <a href="/@currentCulture/get-started" class="oz-single-btn-primary">
-                        <span>@SharedLocalizer["Pricing_Cta_BtnPrimary"]</span>
+                    <a href="/@currentCulture/auth/get-started" class="oz-single-btn-primary oz-cta-btn-glow">
+                        <span>Get Started for Free</span>
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <line x1="5" y1="12" x2="19" y2="12"></line>
                             <polyline points="12 5 19 12 12 19"></polyline>
                         </svg>
                     </a>
-                    <a href="/@currentCulture/support/contact" class="oz-cta-btn-outline">
-                        @SharedLocalizer["Pricing_Cta_BtnSecondary"]
+                    <a href="/@currentCulture/support/contact" class="oz-cta-btn-outline oz-cta-btn-glass">
+                        Contact Sales
                     </a>
                 </div>
             </div>

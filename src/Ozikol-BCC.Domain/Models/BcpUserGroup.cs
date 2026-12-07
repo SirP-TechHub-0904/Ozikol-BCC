@@ -77,8 +77,13 @@ namespace Ozikol_BCC.Domain.Models
         public ICollection<BcpUserGroupPermission> Permissions { get; set; } = new List<BcpUserGroupPermission>();
 
         /// <summary>
-        /// Members currently assigned to this user group.
+        /// Members currently assigned to this user group as their primary group.
         /// </summary>
         public ICollection<Profile> Members { get; set; } = new List<Profile>();
+
+        /// <summary>
+        /// Multi-group membership join entries linking users to this user group.
+        /// </summary>
+        public ICollection<BcpUserGroupMembership> GroupMemberships { get; set; } = new List<BcpUserGroupMembership>();
     }
 }

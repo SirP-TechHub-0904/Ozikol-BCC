@@ -1,10 +1,11 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterModule } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { TermPipe } from '../../../core/pipes/term.pipe';
+import { canEditSubRole } from '../../../core/utils/user-role.utils';
 
 /**
  * Combined Live Orders Queue & Walk-In Counter POS screen (/store/console/orders).
@@ -46,11 +47,81 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
       <!-- Mode Switch Tabs -->
       <div class="mode-tabs">
         <button type="button" class="mode-tab" [class.active]="activeTab === 'live'" (click)="activeTab = 'live'">
-          <span class="material-symbols-outlined">receipt_long</span> Live Order Queue ({{ statusCounts.all }})
+          <span class="material-symbols-outlined">receipt_long</span> Live Order Queue
         </button>
         <button type="button" class="mode-tab" [class.active]="activeTab === 'pos'" (click)="activeTab = 'pos'; loadPosProducts()">
           <span class="material-symbols-outlined">point_of_sale</span> Walk-In Counter POS
         </button>
+      </div>
+
+      <!-- LIVE PREPARING COUNTDOWN CARDS (Shown whenever 1+ orders are in Preparing stage) -->
+      <div *ngIf="activeTab === 'live' && preparingOrders.length > 0" class="prep-strip-wrap">
+        <div class="prep-strip-head">
+          <div class="prep-strip-title">
+            <span class="material-symbols-outlined prep-pulse-icon">skillet</span>
+            <strong>Currently Preparing</strong>
+            <span class="prep-count-badge">{{ preparingOrders.length }}</span>
+          </div>
+          <span class="prep-target-hint">Target prep time: {{ averagePrepTimeMinutes }} min</span>
+        </div>
+
+        <div class="prep-cards-grid">
+          <div
+            *ngFor="let po of preparingOrders"
+            class="prep-card"
+            [class.urgent]="getPrepState(po) === 'urgent'"
+            [class.overdue]="getPrepState(po) === 'overdue'"
+          >
+            <div class="prep-card-top">
+              <div class="prep-id-block">
+                <span class="pickup-tag" *ngIf="po.pickupCode">#{{ po.pickupCode }}</span>
+                <strong class="prep-order-num">{{ po.orderNumber }}</strong>
+              </div>
+              <span
+                class="prep-timer-badge"
+                [class.urgent]="getPrepState(po) === 'urgent'"
+                [class.overdue]="getPrepState(po) === 'overdue'"
+              >
+                <span class="material-symbols-outlined">timer</span>
+                <span>{{ formatPrepCountdown(po) }}</span>
+              </span>
+            </div>
+
+            <div class="prep-progress-track">
+              <div
+                class="prep-progress-fill"
+                [class.urgent]="getPrepState(po) === 'urgent'"
+                [class.overdue]="getPrepState(po) === 'overdue'"
+                [style.width.%]="getPrepProgressPct(po)"
+              ></div>
+            </div>
+
+            <div class="prep-meta-row">
+              <strong>{{ po.customerName || 'Walk-In Customer' }}</strong>
+              <span class="prep-fulfill-pill">{{ formatFulfillment(po.fulfillmentType) }}</span>
+            </div>
+
+            <ul class="prep-items-list">
+              <li *ngFor="let it of po.items">
+                <span class="prep-qty">{{ it.quantity }}x</span>
+                <span class="prep-item-name">{{ it.productTitle }}</span>
+              </li>
+            </ul>
+
+            <div class="prep-note" *ngIf="po.customerOrderNotes">
+              <span class="material-symbols-outlined">sticky_note_2</span>
+              <span>{{ po.customerOrderNotes }}</span>
+            </div>
+
+            <div class="prep-card-actions">
+              <button *ngIf="canEditPos" type="button" class="btn-prep-done" (click)="setStatus(po, 'Completed', true)">
+                <span class="material-symbols-outlined">check_circle</span>
+                <span>Mark Complete</span>
+              </button>
+              <a [routerLink]="['/store/console/orders/details', po.id]" class="btn-prep-details">Details</a>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- TAB 1: LIVE ORDER QUEUE -->
@@ -198,9 +269,9 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
                   </td>
                   <td class="text-right">
                     <div class="row-actions">
-                      <button *ngIf="o.orderStatus === 'Pending'" type="button" class="act-btn primary" (click)="setStatus(o, 'Processing', false)">Accept</button>
-                      <button *ngIf="o.orderStatus !== 'Completed' && o.orderStatus !== 'Cancelled' && o.orderStatus !== 'Refunded'" type="button" class="act-btn success" (click)="setStatus(o, 'Completed', true)">Complete</button>
-                      <button *ngIf="o.orderStatus !== 'Refunded' && o.orderStatus !== 'Cancelled'" type="button" class="act-btn danger" (click)="openRefund(o)">Refund</button>
+                      <button *ngIf="canEditPos && o.orderStatus === 'Pending'" type="button" class="act-btn primary" (click)="setStatus(o, 'Processing', false)">Accept</button>
+                      <button *ngIf="canEditPos && o.orderStatus !== 'Completed' && o.orderStatus !== 'Cancelled' && o.orderStatus !== 'Refunded'" type="button" class="act-btn success" (click)="setStatus(o, 'Completed', true)">Complete</button>
+                      <button *ngIf="refundsEnabled && canIssueRefund && o.orderStatus !== 'Refunded' && o.orderStatus !== 'Cancelled'" type="button" class="act-btn danger" (click)="openRefund(o)">Refund</button>
                       <a [routerLink]="['/store/console/orders/details', o.id]" class="act-btn outline-link">Details</a>
                     </div>
                   </td>
@@ -250,9 +321,9 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
 
             <div class="order-actions">
               <a [routerLink]="['/store/console/orders/details', o.id]" class="act-btn outline-link">View Details</a>
-              <button *ngIf="o.orderStatus === 'Pending'" type="button" class="act-btn primary" (click)="setStatus(o, 'Processing', false)">Accept &amp; Prepare</button>
-              <button *ngIf="o.orderStatus !== 'Completed' && o.orderStatus !== 'Cancelled' && o.orderStatus !== 'Refunded'" type="button" class="act-btn success" (click)="setStatus(o, 'Completed', true)">Complete &amp; Paid</button>
-              <button *ngIf="o.orderStatus !== 'Refunded' && o.orderStatus !== 'Cancelled'" type="button" class="act-btn danger" (click)="openRefund(o)">Refund</button>
+              <button *ngIf="canEditPos && o.orderStatus === 'Pending'" type="button" class="act-btn primary" (click)="setStatus(o, 'Processing', false)">Accept &amp; Prepare</button>
+              <button *ngIf="canEditPos && o.orderStatus !== 'Completed' && o.orderStatus !== 'Cancelled' && o.orderStatus !== 'Refunded'" type="button" class="act-btn success" (click)="setStatus(o, 'Completed', true)">Complete &amp; Paid</button>
+              <button *ngIf="refundsEnabled && canIssueRefund && o.orderStatus !== 'Refunded' && o.orderStatus !== 'Cancelled'" type="button" class="act-btn danger" (click)="openRefund(o)">Refund</button>
             </div>
           </div>
         </div>
@@ -368,7 +439,31 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
             <strong>{{ currencySymbol }}{{ posTotal | number:'1.2-2' }}</strong>
           </div>
 
-          <button type="button" class="btn-complete-sale" [disabled]="posCart.length === 0 || submittingPos" (click)="completePosSale()">
+          <!-- Cash Received & Change Calculator (shown only when enabled in Store Settings and Cash at Counter is selected) -->
+          <div class="pos-cash-box" *ngIf="enablePosCashChangeCalculator && posPaymentProvider === 'CashAtCounter' && posCart.length > 0">
+            <label class="cash-lbl">Cash Received ({{ currencySymbol || 'Amount' }})</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              [(ngModel)]="posCashTendered"
+              placeholder="Leave blank for exact cash"
+              class="cash-input"
+            />
+            <div class="cash-presets">
+              <button type="button" class="cash-chip" (click)="setExactCash()">Exact</button>
+              <button type="button" class="cash-chip" (click)="addCashPreset(5)">+{{ currencySymbol }}5</button>
+              <button type="button" class="cash-chip" (click)="addCashPreset(10)">+{{ currencySymbol }}10</button>
+              <button type="button" class="cash-chip" (click)="addCashPreset(20)">+{{ currencySymbol }}20</button>
+              <button type="button" class="cash-chip" (click)="addCashPreset(50)">+{{ currencySymbol }}50</button>
+            </div>
+            <div class="cash-change-row" *ngIf="posCashTendered !== null && posCashTendered !== ''" [class.short]="posCashShort > 0">
+              <span>{{ posCashShort > 0 ? 'Short By' : 'Change to Give' }}</span>
+              <strong>{{ currencySymbol }}{{ (posCashShort > 0 ? posCashShort : posChangeDue) | number:'1.2-2' }}</strong>
+            </div>
+          </div>
+
+          <button type="button" class="btn-complete-sale" [disabled]="!canEditPos || posCart.length === 0 || submittingPos || isCashShort" (click)="completePosSale()">
             <span class="material-symbols-outlined">check_circle</span>
             <span>{{ submittingPos ? 'Processing...' : 'Complete Sale' }}</span>
           </button>
@@ -376,6 +471,9 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
           <div class="pos-receipt" *ngIf="lastPosReceipt">
             <strong>Sale Completed — Pickup #{{ lastPosReceipt.pickupCode }}</strong>
             <div>Ref: {{ lastPosReceipt.orderNumber }} • Paid {{ currencySymbol }}{{ lastPosReceipt.totalAmount | number:'1.2-2' }}</div>
+            <div class="receipt-cash-line" *ngIf="lastPosReceipt.cashTendered != null">
+              Cash Given: {{ currencySymbol }}{{ lastPosReceipt.cashTendered | number:'1.2-2' }} • Change: <strong>{{ currencySymbol }}{{ lastPosReceipt.changeGiven | number:'1.2-2' }}</strong>
+            </div>
           </div>
         </div>
       </div>
@@ -419,6 +517,76 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
     .mode-tabs { display: flex; gap: 10px; flex-wrap: wrap; }
     .mode-tab { display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px; border-radius: 10px; border: 1px solid #cbd5e1; background: #fff; font-weight: 700; font-size: 13px; color: #334155; cursor: pointer; }
     .mode-tab.active { background: #0050e5; color: #fff; border-color: #0050e5; }
+
+    /* Live Preparing Countdown Cards Strip */
+    .prep-strip-wrap {
+      background: #ffffff; border: 1.5px solid #bfdbfe; border-radius: 14px; padding: 14px 16px;
+      margin-bottom: 14px; box-shadow: 0 4px 14px rgba(0, 80, 229, 0.06);
+    }
+    .prep-strip-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      flex-wrap: wrap; margin-bottom: 12px;
+    }
+    .prep-strip-title { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: #0f172a; }
+    .prep-pulse-icon { color: #0050e5; font-size: 20px; }
+    .prep-count-badge {
+      background: #0050e5; color: #ffffff; font-size: 11.5px; font-weight: 800;
+      padding: 2px 8px; border-radius: 999px;
+    }
+    .prep-target-hint { font-size: 12px; color: #64748b; font-weight: 600; }
+    .prep-cards-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px;
+    }
+    .prep-card {
+      background: #f8fafc; border: 1.5px solid #dbeafe; border-radius: 12px; padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    .prep-card.urgent { border-color: #fcd34d; background: #fffbeb; }
+    .prep-card.overdue { border-color: #fca5a5; background: #fef2f2; }
+    .prep-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .prep-id-block { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+    .prep-order-num { font-size: 12.5px; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .prep-timer-badge {
+      display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px;
+      background: #eff6ff; color: #0050e5; font-size: 11.5px; font-weight: 800; font-family: ui-monospace, monospace; white-space: nowrap;
+    }
+    .prep-timer-badge .material-symbols-outlined { font-size: 14px; }
+    .prep-timer-badge.urgent { background: #fef3c7; color: #b45309; }
+    .prep-timer-badge.overdue { background: #fee2e2; color: #dc2626; }
+    .prep-progress-track { height: 5px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .prep-progress-fill { height: 100%; background: #0050e5; transition: width 0.5s linear; }
+    .prep-progress-fill.urgent { background: #d97706; }
+    .prep-progress-fill.overdue { background: #dc2626; }
+    .prep-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12.5px; color: #334155; }
+    .prep-fulfill-pill {
+      font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+      background: #e2e8f0; color: #334155;
+    }
+    .prep-items-list {
+      list-style: none; margin: 0; padding: 8px 10px; background: #ffffff; border: 1px solid #e2e8f0;
+      border-radius: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 115px; overflow-y: auto;
+    }
+    .prep-items-list li { display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; color: #0f172a; }
+    .prep-qty { font-weight: 800; color: #0050e5; }
+    .prep-item-name { font-weight: 600; }
+    .prep-note {
+      display: flex; align-items: flex-start; gap: 5px; font-size: 11.5px; color: #92400e;
+      background: #fef3c7; padding: 5px 8px; border-radius: 7px;
+    }
+    .prep-note .material-symbols-outlined { font-size: 14px; margin-top: 1px; }
+    .prep-card-actions { display: flex; align-items: center; gap: 8px; margin-top: auto; }
+    .btn-prep-done {
+      flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      background: #0050e5; color: #ffffff; border: none; border-radius: 8px; padding: 7px 10px;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .btn-prep-done:hover { background: #003fb8; }
+    .btn-prep-done .material-symbols-outlined { font-size: 15px; }
+    .btn-prep-details {
+      padding: 7px 11px; border-radius: 8px; border: 1px solid #cbd5e1; background: #ffffff;
+      color: #334155; font-size: 12px; font-weight: 700; text-decoration: none;
+    }
+    .btn-prep-details:hover { border-color: #0050e5; color: #0050e5; }
 
     .live-queue-wrap { display: flex; flex-direction: column; gap: 14px; }
 
@@ -566,6 +734,41 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
     .btn-complete-sale { width: 100%; display: flex; justify-content: center; align-items: center; gap: 8px; padding: 12px; border: none; border-radius: 10px; background: #0050e5; color: #fff; font-weight: 700; font-size: 14px; cursor: pointer; }
     .btn-complete-sale:disabled { opacity: 0.5; cursor: not-allowed; }
     .pos-receipt { margin-top: 12px; padding: 12px; background: #dcfce7; color: #166534; border-radius: 8px; font-size: 12.5px; }
+    .receipt-cash-line { margin-top: 4px; font-size: 12px; color: #14532d; }
+
+    /* Cash Received & Change Calculator */
+    .pos-cash-box {
+      margin: 10px 0 14px; padding: 14px; border-radius: 12px;
+      background: #f8fafc; border: 1px solid #e2e8f0;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .cash-lbl { font-size: 12px; font-weight: 700; color: #334155; display: block; }
+    .cash-input {
+      width: 100%; box-sizing: border-box; height: 42px; padding: 0 12px;
+      border: 1.5px solid #cbd5e1; border-radius: 9px; background: #ffffff;
+      font-size: 15px; font-weight: 700; color: #0f172a;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .cash-input:focus {
+      outline: none; border-color: #0050e5; box-shadow: 0 0 0 3px rgba(0, 80, 229, 0.12);
+    }
+    .cash-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+    .cash-chip {
+      padding: 6px 12px; border-radius: 999px; border: 1px solid #cbd5e1;
+      background: #ffffff; font-size: 12px; font-weight: 700; color: #334155;
+      cursor: pointer; transition: all 0.15s ease;
+    }
+    .cash-chip:hover { border-color: #0050e5; color: #0050e5; background: #eff6ff; }
+    .cash-change-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; border-radius: 9px;
+      background: #ecfdf5; border: 1px solid #a7f3d0;
+      color: #047857; font-size: 13.5px; font-weight: 700;
+    }
+    .cash-change-row strong { font-size: 16px; font-weight: 800; }
+    .cash-change-row.short {
+      background: #fef2f2; border-color: #fecaca; color: #dc2626;
+    }
 
     /* Refund Modal */
     .modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.5); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
@@ -603,12 +806,20 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
     }
   `]
 })
-export class StoreOrdersPosComponent implements OnInit {
+export class StoreOrdersPosComponent implements OnInit, OnDestroy {
   activeTab: 'live' | 'pos' = 'live';
   viewMode: 'table' | 'cards' = 'table';
   isLoading = true;
   currencySymbol = '';
   orders: any[] = [];
+  preparingOrders: any[] = [];
+  averagePrepTimeMinutes = 15;
+  refundsEnabled = true;
+  enablePosCashChangeCalculator = true;
+  posCashTendered: number | string | null = null;
+  nowMs = Date.now();
+  private prepTimerHandle: any = null;
+  private readonly prepStartStorageKey = 'oz_store_prep_started_map';
   totalCount = 0;
   page = 1;
   pageSize = 15;
@@ -624,6 +835,15 @@ export class StoreOrdersPosComponent implements OnInit {
   endDateFilter = '';
   minTotalFilter = '';
   maxTotalFilter = '';
+  productIdFilter = '';
+  productNameFilter = '';
+
+  clearProductFilter(): void {
+    this.productIdFilter = '';
+    this.productNameFilter = '';
+    this.page = 1;
+    this.loadOrders();
+  }
 
   statusCounts = { all: 0, pending: 0, processing: 0, completed: 0, refunded: 0, cancelled: 0 };
   summary = { orderCount: 0, pendingCount: 0, completedCount: 0, refundedCount: 0, grossTotal: 0, refundedTotal: 0, netValue: 0 };
@@ -645,6 +865,10 @@ export class StoreOrdersPosComponent implements OnInit {
   constructor(private api: ApiService, private toast: ToastService, private route: ActivatedRoute) {}
 
   ngOnInit(): void {
+    this.prepTimerHandle = setInterval(() => {
+      this.nowMs = Date.now();
+    }, 1000);
+
     this.route.queryParams.subscribe(p => {
       if (p['tab'] === 'pos') {
         this.activeTab = 'pos';
@@ -662,9 +886,75 @@ export class StoreOrdersPosComponent implements OnInit {
       this.datePreset = (this.startDateFilter || this.endDateFilter) ? 'custom' : 'all';
       this.minTotalFilter = p['minTotal'] !== undefined && p['minTotal'] !== '' ? String(p['minTotal']) : '';
       this.maxTotalFilter = p['maxTotal'] !== undefined && p['maxTotal'] !== '' ? String(p['maxTotal']) : '';
+      this.productIdFilter = p['productId'] ? String(p['productId']) : '';
+      this.productNameFilter = p['productName'] ? String(p['productName']) : '';
       this.page = 1;
       this.loadOrders();
     });
+  }
+
+  ngOnDestroy(): void {
+    if (this.prepTimerHandle) {
+      clearInterval(this.prepTimerHandle);
+      this.prepTimerHandle = null;
+    }
+  }
+
+  private getPrepStartMap(): Record<string, number> {
+    try {
+      const raw = localStorage.getItem(this.prepStartStorageKey);
+      return raw ? JSON.parse(raw) : {};
+    } catch {
+      return {};
+    }
+  }
+
+  private recordPrepStart(orderId: string): void {
+    if (!orderId) return;
+    const map = this.getPrepStartMap();
+    map[orderId] = Date.now();
+    try { localStorage.setItem(this.prepStartStorageKey, JSON.stringify(map)); } catch {}
+  }
+
+  private clearPrepStart(orderId: string): void {
+    if (!orderId) return;
+    const map = this.getPrepStartMap();
+    if (map[orderId]) {
+      delete map[orderId];
+      try { localStorage.setItem(this.prepStartStorageKey, JSON.stringify(map)); } catch {}
+    }
+  }
+
+  private getPrepRemainingSeconds(order: any): number {
+    const map = this.getPrepStartMap();
+    const startedMs = map[order.id] || (order.createdAtUtc ? new Date(order.createdAtUtc).getTime() : this.nowMs);
+    const targetSec = Math.max(1, this.averagePrepTimeMinutes || 15) * 60;
+    const elapsedSec = Math.max(0, Math.floor((this.nowMs - startedMs) / 1000));
+    return targetSec - elapsedSec;
+  }
+
+  getPrepState(order: any): 'ok' | 'urgent' | 'overdue' {
+    const rem = this.getPrepRemainingSeconds(order);
+    if (rem <= 0) return 'overdue';
+    if (rem <= 180) return 'urgent';
+    return 'ok';
+  }
+
+  getPrepProgressPct(order: any): number {
+    const targetSec = Math.max(1, this.averagePrepTimeMinutes || 15) * 60;
+    const rem = this.getPrepRemainingSeconds(order);
+    const elapsed = Math.max(0, targetSec - rem);
+    return Math.min(100, Math.round((elapsed / targetSec) * 100));
+  }
+
+  formatPrepCountdown(order: any): string {
+    const rem = this.getPrepRemainingSeconds(order);
+    const abs = Math.abs(rem);
+    const mins = Math.floor(abs / 60);
+    const secs = abs % 60;
+    const mm = String(mins).padStart(2, '0');
+    const ss = String(secs).padStart(2, '0');
+    return rem <= 0 ? `OVERDUE +${mm}:${ss}` : `${mm}:${ss} left`;
   }
 
   get totalPages(): number {
@@ -693,12 +983,14 @@ export class StoreOrdersPosComponent implements OnInit {
       this.startDateFilter ||
       this.endDateFilter ||
       this.minTotalFilter ||
-      this.maxTotalFilter
+      this.maxTotalFilter ||
+      this.productIdFilter
     );
   }
 
   get activeDrillSummary(): string {
     const parts: string[] = [];
+    if (this.productIdFilter) parts.push(`Product: ${this.productNameFilter || this.productIdFilter}`);
     if (this.fulfillmentFilter) parts.push(`Fulfillment: ${this.fulfillmentFilter}`);
     if (this.paymentFilter) parts.push(`Payment: ${this.paymentFilter}`);
     if (this.minTotalFilter || this.maxTotalFilter) parts.push(`Basket: ${this.currencySymbol}${this.minTotalFilter || '0'}–${this.maxTotalFilter ? (this.currencySymbol + this.maxTotalFilter) : '+'}`);
@@ -764,6 +1056,8 @@ export class StoreOrdersPosComponent implements OnInit {
     this.endDateFilter = '';
     this.minTotalFilter = '';
     this.maxTotalFilter = '';
+    this.productIdFilter = '';
+    this.productNameFilter = '';
     this.page = 1;
     this.loadOrders();
   }
@@ -781,6 +1075,31 @@ export class StoreOrdersPosComponent implements OnInit {
     return Math.max(0, sub - (Number(this.posDiscount) || 0));
   }
 
+  get posChangeDue(): number {
+    const tendered = Number(this.posCashTendered);
+    if (this.posCashTendered === null || this.posCashTendered === '' || isNaN(tendered)) return 0;
+    return Math.max(0, Math.round((tendered - this.posTotal) * 100) / 100);
+  }
+
+  get posCashShort(): number {
+    const tendered = Number(this.posCashTendered);
+    if (this.posCashTendered === null || this.posCashTendered === '' || isNaN(tendered)) return 0;
+    return tendered < this.posTotal ? Math.round((this.posTotal - tendered) * 100) / 100 : 0;
+  }
+
+  get isCashShort(): boolean {
+    return this.enablePosCashChangeCalculator && this.posPaymentProvider === 'CashAtCounter' && this.posCashShort > 0;
+  }
+
+  setExactCash(): void {
+    this.posCashTendered = Math.round(this.posTotal * 100) / 100;
+  }
+
+  addCashPreset(amount: number): void {
+    const current = Number(this.posCashTendered) || 0;
+    this.posCashTendered = Math.round((current + amount) * 100) / 100;
+  }
+
   loadOrders(): void {
     this.isLoading = true;
     const params: string[] = [`page=${this.page}`, `pageSize=${this.pageSize}`];
@@ -793,12 +1112,23 @@ export class StoreOrdersPosComponent implements OnInit {
     if (this.endDateFilter) params.push(`endDate=${encodeURIComponent(this.endDateFilter)}`);
     if (this.minTotalFilter) params.push(`minTotal=${encodeURIComponent(this.minTotalFilter)}`);
     if (this.maxTotalFilter) params.push(`maxTotal=${encodeURIComponent(this.maxTotalFilter)}`);
+    if (this.productIdFilter) params.push(`productId=${encodeURIComponent(this.productIdFilter)}`);
 
     this.api.get<any>(`StoreOrdersApi/live?${params.join('&')}`).subscribe({
       next: (res) => {
         if (res?.isSuccess && res.data) {
           this.currencySymbol = res.data.currencySymbol || '';
           this.orders = res.data.orders || [];
+          this.preparingOrders = res.data.preparingOrders || [];
+          if (res.data.averagePrepTimeMinutes > 0) {
+            this.averagePrepTimeMinutes = res.data.averagePrepTimeMinutes;
+          }
+          if (typeof res.data.refundsEnabled === 'boolean') {
+            this.refundsEnabled = res.data.refundsEnabled;
+          }
+          if (typeof res.data.enablePosCashChangeCalculator === 'boolean') {
+            this.enablePosCashChangeCalculator = res.data.enablePosCashChangeCalculator;
+          }
           this.totalCount = res.data.totalCount ?? this.orders.length;
           if (res.data.statusCounts) this.statusCounts = { ...this.statusCounts, ...res.data.statusCounts };
           if (res.data.summary) this.summary = { ...this.summary, ...res.data.summary };
@@ -843,13 +1173,29 @@ export class StoreOrdersPosComponent implements OnInit {
     if (this.posCart[idx].quantity <= 0) this.posCart.splice(idx, 1);
   }
 
+  /** Whether the current user has Feature Editor permission for Live Orders & Counter POS. */
+  get canEditPos(): boolean {
+    return canEditSubRole('Store.OrdersPos');
+  }
+
+  /** Whether the current user has Feature Editor permission for Order Refunds. */
+  get canIssueRefund(): boolean {
+    return canEditSubRole('Store.Refunds');
+  }
+
   completePosSale(): void {
     if (this.posCart.length === 0) return;
+    const useCashCalc = this.enablePosCashChangeCalculator && this.posPaymentProvider === 'CashAtCounter';
+    const parsedCash = useCashCalc && this.posCashTendered !== null && this.posCashTendered !== ''
+      ? Number(this.posCashTendered)
+      : null;
+
     this.submittingPos = true;
     this.api.post<any>('StoreOrdersApi/pos-sale', {
       customerName: this.posCustomerName,
       paymentProvider: this.posPaymentProvider,
       discountAmount: Number(this.posDiscount) || 0,
+      cashTendered: parsedCash !== null && !isNaN(parsedCash) ? parsedCash : null,
       items: this.posCart.map(i => ({ productId: i.productId, quantity: i.quantity }))
     }).subscribe({
       next: (res) => {
@@ -858,6 +1204,7 @@ export class StoreOrdersPosComponent implements OnInit {
         this.posCart = [];
         this.posCustomerName = '';
         this.posDiscount = 0;
+        this.posCashTendered = null;
         this.toast.success('Counter POS sale completed.');
         this.loadPosProducts();
         this.loadOrders();
@@ -872,6 +1219,11 @@ export class StoreOrdersPosComponent implements OnInit {
   setStatus(order: any, nextStatus: string, markPaid: boolean): void {
     this.api.patch<any>(`StoreOrdersApi/${order.id}/status`, { orderStatus: nextStatus, markPaid }).subscribe({
       next: () => {
+        if (nextStatus === 'Processing') {
+          this.recordPrepStart(order.id);
+        } else {
+          this.clearPrepStart(order.id);
+        }
         this.toast.success('Order updated.');
         this.loadOrders();
       },

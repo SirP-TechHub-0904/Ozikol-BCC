@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Ozikol_BCC.Api.Authorization;
+using Ozikol_BCC.Api.Attributes;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Application.Hubs;
 using Ozikol_BCC.Domain.Constants;
@@ -80,6 +81,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Retrieves executive Store dashboard KPIs, setup mode status, low-stock items, and recent orders.
         /// </summary>
         [HttpGet("dashboard")]
+        [RequireFeaturePermission("Store.Dashboard", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetDashboard()
         {
             var (currCode, currSymbol) = await GetTenantCurrencyAsync();
@@ -169,7 +171,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// for counter staff, store managers, and analytics drilldowns.
         /// </summary>
         [HttpGet("live")]
-        [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetLiveOrders(
             [FromQuery] string? status = null,
             [FromQuery] string? channel = null,
@@ -180,6 +182,7 @@ namespace Ozikol_BCC.Api.Controllers
             [FromQuery] string? endDate = null,
             [FromQuery] decimal? minTotal = null,
             [FromQuery] decimal? maxTotal = null,
+            [FromQuery] Guid? productId = null,
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 15)
         {
@@ -191,6 +194,12 @@ namespace Ozikol_BCC.Api.Controllers
                 .AsNoTracking()
                 .Include(o => o.Items)
                 .AsQueryable();
+
+            if (productId.HasValue && productId.Value != Guid.Empty)
+            {
+                var targetProductId = productId.Value;
+                baseQuery = baseQuery.Where(o => o.Items.Any(i => i.BcpProductId == targetProductId));
+            }
 
             if (!string.IsNullOrWhiteSpace(startDate) &&
                 DateTime.TryParse(startDate, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal, out var parsedStart))
@@ -268,6 +277,7 @@ namespace Ozikol_BCC.Api.Controllers
                     var formatted = raw switch
                     {
                         "CashAtCounter" or "CardAtCounter" => "Pay at Counter",
+                        "CashOnDelivery" => "Cash on Delivery",
                         "BankTransfer" => "Bank Transfer",
                         _ => raw
                     };
@@ -368,10 +378,60 @@ namespace Ozikol_BCC.Api.Controllers
                 })
             });
 
+            int avgPrepMinutes = 15;
+            bool refundsEnabled = true;
+            bool enablePosCashChangeCalculator = true;
+            try
+            {
+                var delCfg = await _db.BcpTenantDeliverySettings.AsNoTracking()
+                    .Select(d => new { d.AveragePrepTimeMinutes, d.RefundWindowDays, d.EnablePosCashChangeCalculator })
+                    .FirstOrDefaultAsync();
+                if (delCfg != null)
+                {
+                    if (delCfg.AveragePrepTimeMinutes > 0) avgPrepMinutes = delCfg.AveragePrepTimeMinutes;
+                    refundsEnabled = delCfg.RefundWindowDays > 0;
+                    enablePosCashChangeCalculator = delCfg.EnablePosCashChangeCalculator;
+                }
+            }
+            catch { }
+
+            var preparingOrdersRaw = await _db.BcpProductOrders
+                .AsNoTracking()
+                .Include(o => o.Items)
+                .Where(o => o.OrderStatus == ProductOrderStatus.Processing)
+                .OrderBy(o => o.CreatedAtUtc)
+                .ToListAsync();
+
+            var preparingOrders = preparingOrdersRaw.Select(o => new
+            {
+                o.Id,
+                o.OrderNumber,
+                o.PickupCode,
+                o.OrderChannel,
+                o.FulfillmentType,
+                o.CustomerName,
+                o.CustomerPhone,
+                o.CustomerOrderNotes,
+                o.TotalAmount,
+                o.CreatedAtUtc,
+                o.ScheduledForUtc,
+                items = o.Items.Select(i => new
+                {
+                    i.Id,
+                    i.BcpProductId,
+                    i.ProductTitle,
+                    i.Quantity
+                })
+            });
+
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
                 currencyCode = currCode,
                 currencySymbol = currSymbol,
+                averagePrepTimeMinutes = avgPrepMinutes,
+                refundsEnabled,
+                enablePosCashChangeCalculator,
+                preparingOrders,
                 orders = data,
                 totalCount,
                 page,
@@ -386,7 +446,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Every order produces a full breakdown: item cost (subtotal), delivery cost, discount offered, tax, total billed, refunded, and net collected.
         /// </summary>
         [HttpGet("transactions")]
-        [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.Transactions", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetStoreTransactions(
             [FromQuery] string? startDate = null,
             [FromQuery] string? endDate = null,
@@ -551,6 +611,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("pos-sale")]
         [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> CreateCounterPosSale([FromBody] CreatePosSaleDto dto)
         {
             if (dto == null || dto.Items == null || dto.Items.Count == 0)
@@ -611,6 +672,23 @@ namespace Ozikol_BCC.Api.Controllers
             var total = Math.Max(0m, subtotal - discount);
 
             var paymentProvider = dto.PaymentProvider is "CardAtCounter" or "BankTransfer" ? dto.PaymentProvider : "CashAtCounter";
+            decimal? cashTendered = null;
+            decimal? changeGiven = null;
+            var finalNotes = dto.Notes?.Trim();
+
+            if (paymentProvider == "CashAtCounter" && dto.CashTendered.HasValue)
+            {
+                if (dto.CashTendered.Value < total)
+                {
+                    return BadRequest(ApiResponse<object>.FailureResponse(
+                        $"Cash received ({currSymbol}{dto.CashTendered.Value:N2}) is less than total due ({currSymbol}{total:N2})."));
+                }
+                cashTendered = Math.Round(dto.CashTendered.Value, 2);
+                changeGiven = Math.Round(cashTendered.Value - total, 2);
+                var cashNote = $"Cash Received: {currSymbol}{cashTendered.Value:N2} | Change Given: {currSymbol}{changeGiven.Value:N2}";
+                finalNotes = string.IsNullOrWhiteSpace(finalNotes) ? cashNote : $"{finalNotes} — {cashNote}";
+            }
+
             var pickupCode = GeneratePickupCode();
             var order = new BcpProductOrder
             {
@@ -621,7 +699,7 @@ namespace Ozikol_BCC.Api.Controllers
                 CustomerName = string.IsNullOrWhiteSpace(dto.CustomerName) ? "Walk-In Customer" : dto.CustomerName.Trim(),
                 CustomerEmail = string.IsNullOrWhiteSpace(dto.CustomerEmail) ? "walkin@counter.local" : dto.CustomerEmail.Trim(),
                 CustomerPhone = dto.CustomerPhone?.Trim(),
-                CustomerOrderNotes = dto.Notes?.Trim(),
+                CustomerOrderNotes = finalNotes,
                 Subtotal = subtotal,
                 DiscountAmount = discount,
                 ShippingFee = 0m,
@@ -658,6 +736,8 @@ namespace Ozikol_BCC.Api.Controllers
                 order.PickupCode,
                 order.TotalAmount,
                 order.TaxAmount,
+                cashTendered,
+                changeGiven,
                 currencyCode = currCode,
                 currencySymbol = currSymbol
             }, "Counter POS sale completed."));
@@ -668,6 +748,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPatch("{id:guid}/status")]
         [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateOrderStatus(Guid id, [FromBody] UpdateStoreOrderStatusDto dto)
         {
             var order = await _db.BcpProductOrders.FirstOrDefaultAsync(o => o.Id == id);
@@ -714,8 +795,19 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("{id:guid}/refund")]
         [Authorize(Roles = SystemRoles.StoreMutateRoles)]
+        [RequireFeaturePermission("Store.Refunds", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> RefundOrder(Guid id, [FromBody] RefundStoreOrderDto dto)
         {
+            var refundWindowDays = await _db.BcpTenantDeliverySettings.AsNoTracking()
+                .Select(d => (int?)d.RefundWindowDays)
+                .FirstOrDefaultAsync();
+            if (refundWindowDays.HasValue && refundWindowDays.Value <= 0)
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse(
+                    "Refunds are currently disabled for this store. Enable refunds in Store Settings → Tax & Refunds to issue refunds.",
+                    errorCode: "ERR-REFUNDS-DISABLED"));
+            }
+
             var order = await _db.BcpProductOrders
                 .Include(o => o.Items)
                 .FirstOrDefaultAsync(o => o.Id == id);
@@ -757,6 +849,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Retrieves the isolated Store Customer directory combining registered Customer profiles and guest buyers grouped by email.
         /// </summary>
         [HttpGet("customers")]
+        [RequireFeaturePermission("Store.Customers", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetStoreCustomers([FromQuery] string? search = null)
         {
             var (currCode, currSymbol) = await GetTenantCurrencyAsync();
@@ -872,6 +965,7 @@ namespace Ozikol_BCC.Api.Controllers
         public string? CustomerPhone { get; set; }
         public string PaymentProvider { get; set; } = "CashAtCounter";
         public decimal DiscountAmount { get; set; }
+        public decimal? CashTendered { get; set; }
         public string? Notes { get; set; }
         public List<PosSaleItemDto> Items { get; set; } = new();
     }

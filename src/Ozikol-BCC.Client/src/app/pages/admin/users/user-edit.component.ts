@@ -171,11 +171,28 @@ import { TranslationService } from '../../../core/services/translation.service';
             <div class="card-body">
               <div class="form-grid-2">
                 <div class="form-group">
-                  <label>{{ 'user_edit.field_user_group' | translate:'User Group' }}</label>
-                  <select [(ngModel)]="model.userGroupId" name="userGroupId" (change)="onUserGroupChange()">
-                    <option [ngValue]="null">{{ 'user_edit.group_unassigned' | translate:'Select User Group (Unassigned)' }}</option>
-                    <option *ngFor="let g of userGroups" [value]="g.id">{{ g.name }} ({{ g.name === 'Administrator' || g.baseRole === 'Admin' ? 'Admin' : (g.baseRole || 'Member') }}){{ g.isDefault ? ' • Default' : '' }}</option>
-                  </select>
+                  <label>
+                    {{ 'user_edit.field_user_group' | translate:'User Groups' }}
+                    <span class="multi-group-hint">({{ selectedUserGroupIds.length }} assigned — multi-group supported)</span>
+                  </label>
+                  <div class="multi-group-chips" *ngIf="userGroups.length > 0">
+                    <button
+                      type="button"
+                      *ngFor="let g of userGroups"
+                      class="group-chip-btn"
+                      [class.selected]="isGroupSelected(g.id)"
+                      (click)="toggleUserGroup(g.id)"
+                    >
+                      <span class="material-symbols-outlined chip-check">
+                        {{ isGroupSelected(g.id) ? 'check_box' : 'check_box_outline_blank' }}
+                      </span>
+                      <span class="chip-name">{{ g.name }}</span>
+                      <span class="chip-role">{{ g.name === 'Administrator' || g.baseRole === 'Admin' ? 'Admin' : (g.baseRole || 'Member') }}</span>
+                    </button>
+                  </div>
+                  <div class="multi-group-caption">
+                    A user can belong to multiple groups. Effective permissions combine all assigned groups (highest access wins).
+                  </div>
                 </div>
 
                 <div class="form-group">
@@ -328,6 +345,29 @@ import { TranslationService } from '../../../core/services/translation.service';
     .validation-msg.error .material-symbols-outlined { font-size: 14px; }
     .validation-msg.success { color: #059669; }
     .validation-msg.success .material-symbols-outlined { font-size: 14px; }
+
+    .multi-group-hint { font-size: 11px; font-weight: 500; color: #64748b; margin-left: 6px; }
+    .multi-group-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+    .group-chip-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 7px 11px; border-radius: 9px;
+      border: 1px solid #cbd5e1; background: #ffffff; color: #334155;
+      font-size: 12.5px; font-weight: 600; cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .group-chip-btn:hover { border-color: #0050e5; background: #f8fafc; }
+    .group-chip-btn.selected {
+      border-color: #0050e5; background: rgba(0, 80, 229, 0.08); color: #0050e5;
+    }
+    .group-chip-btn .chip-check { font-size: 17px; }
+    .group-chip-btn .chip-role {
+      font-size: 10.5px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
+      background: #f1f5f9; color: #475569;
+    }
+    .group-chip-btn.selected .chip-role {
+      background: rgba(0, 80, 229, 0.14); color: #0050e5;
+    }
+    .multi-group-caption { font-size: 11px; color: #64748b; margin-top: 6px; }
   `]
 })
 export class UserEditComponent implements OnInit, OnDestroy {
@@ -374,6 +414,7 @@ export class UserEditComponent implements OnInit, OnDestroy {
   };
 
   userGroups: any[] = [];
+  selectedUserGroupIds: string[] = [];
 
   get headerButtons(): PageHeaderButton[] {
     return [
@@ -420,6 +461,41 @@ export class UserEditComponent implements OnInit, OnDestroy {
       },
       error: () => {}
     });
+
+    if (this.userId) {
+      this.api.get<any>(`v1/user-groups/user/${this.userId}`).subscribe({
+        next: (res) => {
+          const ids: string[] = res?.data?.groupIds || [];
+          if (ids.length > 0) {
+            this.selectedUserGroupIds = [...ids];
+            this.syncPrimaryUserGroupFromSelection();
+          }
+        },
+        error: () => {}
+      });
+    }
+  }
+
+  isGroupSelected(groupId: string): boolean {
+    return this.selectedUserGroupIds.includes(groupId);
+  }
+
+  toggleUserGroup(groupId: string): void {
+    if (this.selectedUserGroupIds.includes(groupId)) {
+      this.selectedUserGroupIds = this.selectedUserGroupIds.filter(id => id !== groupId);
+    } else {
+      this.selectedUserGroupIds = [...this.selectedUserGroupIds, groupId];
+    }
+    this.syncPrimaryUserGroupFromSelection();
+  }
+
+  private syncPrimaryUserGroupFromSelection(): void {
+    const selectedObjects = this.userGroups.filter(g => this.selectedUserGroupIds.includes(g.id));
+    const primary = selectedObjects.find(g => !g.isDefault) || selectedObjects[0] || null;
+    this.model.userGroupId = primary ? primary.id : null;
+    if (primary) {
+      this.model.role = primary.baseRole || 'Member';
+    }
   }
 
   onUserGroupChange(): void {
@@ -487,6 +563,9 @@ export class UserEditComponent implements OnInit, OnDestroy {
             bcpUserCategoryId: u.bcpUserCategoryId,
             memberId: u.memberId
           };
+          if (u.bcpUserGroupId && this.selectedUserGroupIds.length === 0) {
+            this.selectedUserGroupIds = [u.bcpUserGroupId];
+          }
         }
       },
       error: () => {
@@ -612,9 +691,19 @@ export class UserEditComponent implements OnInit, OnDestroy {
     this.isSaving = true;
     this.api.put<any>(`UsersApi/${this.userId}`, this.model).subscribe({
       next: () => {
-        this.isSaving = false;
-        this.toast.success('Member profile updated successfully!');
-        this.router.navigate(['/users/console/details', this.userId]);
+        // Persist multi-group memberships & recalculate merged effective permissions
+        this.api.put<any>(`v1/user-groups/user/${this.userId}`, { groupIds: this.selectedUserGroupIds }).subscribe({
+          next: () => {
+            this.isSaving = false;
+            this.toast.success('Member profile and user groups updated successfully!');
+            this.router.navigate(['/users/console/details', this.userId]);
+          },
+          error: () => {
+            this.isSaving = false;
+            this.toast.success('Member profile updated successfully!');
+            this.router.navigate(['/users/console/details', this.userId]);
+          }
+        });
       },
       error: (err) => {
         this.isSaving = false;

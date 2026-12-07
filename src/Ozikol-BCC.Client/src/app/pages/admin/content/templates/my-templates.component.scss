@@ -954,26 +954,29 @@
 
     /* Card Footer */
     .card-footer {
-      padding: 12px 18px;
+      padding: 12px 14px;
       background: #f8fafc;
       border-top: 1px solid #e2e8f0;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
     }
     .btn-card-preview {
-      flex: 1;
+      flex: 1 1 auto;
       height: 34px;
+      padding: 0 10px;
       background: #ffffff;
       border: 1.5px solid #cbd5e1;
       border-radius: 7px;
       color: #0f172a;
       font-size: 12px;
       font-weight: 700;
+      white-space: nowrap;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 4px;
       cursor: pointer;
       transition: all 0.15s ease;
     }
@@ -982,18 +985,20 @@
       border-color: #94a3b8;
     }
     .btn-card-edit {
+      flex: 1 1 auto;
       height: 34px;
-      padding: 0 12px;
+      padding: 0 10px;
       background: #eff6ff;
       border: 1.5px solid #bfdbfe;
       border-radius: 7px;
       color: #1d4ed8;
       font-size: 12px;
       font-weight: 700;
+      white-space: nowrap;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
+      gap: 4px;
       cursor: pointer;
       text-decoration: none;
       transition: all 0.15s ease;
@@ -1004,14 +1009,16 @@
       color: #1e40af;
     }
     .btn-card-activate {
-      flex: 1;
+      flex: 1 1 auto;
       height: 34px;
+      padding: 0 12px;
       background: #10b981;
       border: none;
       border-radius: 7px;
       color: #ffffff;
       font-size: 12px;
       font-weight: 700;
+      white-space: nowrap;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -1021,14 +1028,16 @@
     }
     .btn-card-activate:hover { background: #059669; }
     .btn-card-assign {
-      flex: 1;
+      flex: 1 1 auto;
       height: 34px;
+      padding: 0 12px;
       background: #0050e5;
       border: none;
       border-radius: 7px;
       color: #ffffff;
       font-size: 12px;
       font-weight: 700;
+      white-space: nowrap;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -1040,6 +1049,7 @@
     .btn-card-uninstall {
       width: 34px;
       height: 34px;
+      flex-shrink: 0;
       background: #ffffff;
       border: 1.5px solid #cbd5e1;
       border-radius: 7px;

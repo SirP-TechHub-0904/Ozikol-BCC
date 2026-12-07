@@ -69,6 +69,8 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
                 AdminEmail = tenant.AdminEmail,
                 IsActive = tenant.IsActive,
                 MaxStorageQuotaMb = tenant.MaxStorageQuotaMb > 0 ? tenant.MaxStorageQuotaMb : 500,
+                MaxImageFileSizeMb = tenant.MaxImageFileSizeMb > 0 ? tenant.MaxImageFileSizeMb : 10,
+                MaxVideoFileSizeMb = tenant.MaxVideoFileSizeMb > 0 ? tenant.MaxVideoFileSizeMb : 50,
                 ReferredByPartnerCode = tenant.ReferredByPartnerCode,
                 ConnectionString = tenant.ConnectionString,
                 InternalUserTermSingular = !string.IsNullOrWhiteSpace(tenant.InternalUserTermSingular) ? tenant.InternalUserTermSingular : "User",
@@ -179,6 +181,8 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             tenant.AdminEmail = string.IsNullOrWhiteSpace(Input.AdminEmail) ? null : Input.AdminEmail.Trim().ToLowerInvariant();
             tenant.IsActive = Input.IsActive;
             tenant.MaxStorageQuotaMb = Input.MaxStorageQuotaMb > 0 ? Input.MaxStorageQuotaMb : 500;
+            tenant.MaxImageFileSizeMb = Math.Clamp(Input.MaxImageFileSizeMb > 0 ? Input.MaxImageFileSizeMb : 10, 1, 50);
+            tenant.MaxVideoFileSizeMb = Math.Clamp(Input.MaxVideoFileSizeMb > 0 ? Input.MaxVideoFileSizeMb : 50, 1, 200);
             tenant.ReferredByPartnerCode = string.IsNullOrWhiteSpace(Input.ReferredByPartnerCode) ? null : Input.ReferredByPartnerCode.Trim();
             tenant.InternalUserTermSingular = !string.IsNullOrWhiteSpace(Input.InternalUserTermSingular) ? Input.InternalUserTermSingular.Trim() : "User";
             tenant.InternalUserTermPlural = !string.IsNullOrWhiteSpace(Input.InternalUserTermPlural) ? Input.InternalUserTermPlural.Trim() : "Users";
@@ -285,6 +289,14 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             [Range(50, 1000000, ErrorMessage = "Storage quota must be between 50 MB and 1,000,000 MB.")]
             [Display(Name = "CMS File Storage Quota (MB)")]
             public int MaxStorageQuotaMb { get; set; } = 500;
+
+            [Range(1, 50)]
+            [Display(Name = "Max Image File Size (MB)")]
+            public int MaxImageFileSizeMb { get; set; } = 10;
+
+            [Range(1, 200)]
+            [Display(Name = "Max Video File Size (MB)")]
+            public int MaxVideoFileSizeMb { get; set; } = 50;
 
             [StringLength(100)]
             [Display(Name = "Affiliate Referral Code")]

@@ -1,5 +1,6 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytics-header.component';
@@ -13,7 +14,7 @@ import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytic
 @Component({
   selector: 'app-store-product-analytics',
   standalone: true,
-  imports: [CommonModule, RouterModule, StoreAnalyticsHeaderComponent],
+  imports: [CommonModule, FormsModule, RouterModule, StoreAnalyticsHeaderComponent],
   template: `
     <div class="store-analytics-page">
       <app-store-analytics-header
@@ -80,10 +81,21 @@ import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytic
         <div class="panel-card">
           <div class="panel-head">
             <div>
-              <h3><span class="material-symbols-outlined">emoji_events</span> Top Selling Products</h3>
+              <h3>
+                <span class="material-symbols-outlined">emoji_events</span> Top Selling Products
+                <span class="count-pill" *ngIf="topSelling.length > 0">{{ displayedTopSelling.length }} of {{ topSelling.length }}</span>
+              </h3>
               <p class="panel-sub">Ranked by net item revenue in selected date range ({{ comparisonLabel }})</p>
             </div>
-            <a routerLink="/store/console/products" class="panel-link">Full Catalog</a>
+            <div class="panel-tools">
+              <select class="page-size-sel" [(ngModel)]="topLimit" title="Filter number of top selling products">
+                <option [ngValue]="10">Top 10</option>
+                <option [ngValue]="20">Top 20</option>
+                <option [ngValue]="50">Top 50</option>
+                <option [ngValue]="0">All Selling ({{ topSelling.length }})</option>
+              </select>
+              <a routerLink="/store/console/products" class="panel-link">Full Catalog</a>
+            </div>
           </div>
 
           <div *ngIf="topSelling.length === 0" class="empty-box">
@@ -97,15 +109,26 @@ import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytic
               <thead>
                 <tr>
                   <th style="width: 44px;">#</th>
-                  <th>Product</th>
-                  <th>Category</th>
-                  <th class="text-right">Qty Sold</th>
-                  <th class="text-right">Revenue</th>
-                  <th class="text-right">Growth</th>
+                  <th class="sortable" (click)="sortTop('title')">
+                    Product <span class="sort-ind">{{ getSortIcon(topSortCol, topSortDir, 'title') }}</span>
+                  </th>
+                  <th class="sortable" (click)="sortTop('categoryTitle')">
+                    Category <span class="sort-ind">{{ getSortIcon(topSortCol, topSortDir, 'categoryTitle') }}</span>
+                  </th>
+                  <th class="text-right sortable" (click)="sortTop('qtySold')">
+                    Qty Sold <span class="sort-ind">{{ getSortIcon(topSortCol, topSortDir, 'qtySold') }}</span>
+                  </th>
+                  <th class="text-right sortable" (click)="sortTop('revenue')">
+                    Revenue <span class="sort-ind">{{ getSortIcon(topSortCol, topSortDir, 'revenue') }}</span>
+                  </th>
+                  <th class="text-right sortable" (click)="sortTop('growthPct')">
+                    Growth <span class="sort-ind">{{ getSortIcon(topSortCol, topSortDir, 'growthPct') }}</span>
+                  </th>
+                  <th class="text-right">Action</th>
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let p of topSelling; let i = index">
+                <tr *ngFor="let p of displayedTopSelling; let i = index">
                   <td>
                     <span class="rank-badge" [class.top3]="i < 3">{{ i + 1 }}</span>
                   </td>
@@ -137,6 +160,21 @@ import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytic
                     <span class="delta-pill" [class.pos]="p.growthPct > 0" [class.neg]="p.growthPct < 0">
                       {{ p.growthPct > 0 ? '+' : '' }}{{ p.growthPct }}%
                     </span>
+                  </td>
+                  <td class="text-right">
+                    <div class="action-pills">
+                      <a
+                        routerLink="/store/console/orders"
+                        [queryParams]="{ productId: p.productId, productName: p.title, startDate: activeStartDate, endDate: activeEndDate }"
+                        class="act-btn"
+                        title="View all orders containing this product"
+                      >
+                        <span class="material-symbols-outlined">receipt_long</span> Orders
+                      </a>
+                      <a [routerLink]="['/store/console/products/details', p.productId]" class="act-btn" title="View Product Details">
+                        <span class="material-symbols-outlined">visibility</span> Details
+                      </a>
+                    </div>
                   </td>
                 </tr>
               </tbody>
@@ -183,10 +221,35 @@ import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytic
       <div class="panel-card">
         <div class="panel-head">
           <div>
-            <h3><span class="material-symbols-outlined">trending_down</span> Low-Selling &amp; Zero-Sale Products (Needs Attention)</h3>
-            <p class="panel-sub">Published items with 0–2 units sold in this date range — link them as "Would you like to add?" add-ons on top sellers or run a coupon</p>
+            <h3>
+              <span class="material-symbols-outlined">trending_down</span>
+              Low-Selling &amp; Zero-Sale Products (Needs Attention)
+              <span class="count-pill">{{ filteredLowSelling.length }} of {{ lowSelling.length }}</span>
+            </h3>
+            <p class="panel-sub">Published items with 0–2 units sold in this date range — click any column header to sort</p>
           </div>
-          <a routerLink="/store/console/products" [queryParams]="{ status: 1, stockFilter: 'zero-sale' }" class="panel-link">View All Zero-Sale</a>
+          <div class="panel-tools">
+            <input
+              type="search"
+              class="table-search"
+              [(ngModel)]="lowSearch"
+              (ngModelChange)="lowPage = 1"
+              placeholder="Search product or category..."
+            />
+            <select class="page-size-sel" [(ngModel)]="lowSalesFilter" (ngModelChange)="lowPage = 1" title="Filter zero-sale vs low-selling items">
+              <option value="all">All (Zero + Low-Selling)</option>
+              <option value="zero">Zero-Sale Only (0 sold)</option>
+              <option value="low">Low-Selling Only (1–2 sold)</option>
+            </select>
+            <select class="page-size-sel" [(ngModel)]="lowPageSize" (ngModelChange)="lowPage = 1" title="Rows per page">
+              <option [ngValue]="10">Top 10</option>
+              <option [ngValue]="20">Top 20</option>
+              <option [ngValue]="50">Top 50</option>
+              <option [ngValue]="100">Top 100</option>
+              <option [ngValue]="0">Show All ({{ filteredLowSelling.length }})</option>
+            </select>
+            <a routerLink="/store/console/products" [queryParams]="{ status: 1, stockFilter: 'zero-sale' }" class="panel-link">View All Zero-Sale</a>
+          </div>
         </div>
 
         <div *ngIf="lowSelling.length === 0" class="empty-box">
@@ -199,16 +262,24 @@ import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytic
             <thead>
               <tr>
                 <th style="width: 48px;">S/N</th>
-                <th>Product</th>
-                <th>Category</th>
-                <th class="text-right">Price</th>
-                <th class="text-right">Qty Sold</th>
-                <th class="text-right">Quick Growth Actions</th>
+                <th class="sortable" (click)="sortLow('title')">
+                  Product <span class="sort-ind">{{ getSortIcon(lowSortCol, lowSortDir, 'title') }}</span>
+                </th>
+                <th class="sortable" (click)="sortLow('categoryTitle')">
+                  Category <span class="sort-ind">{{ getSortIcon(lowSortCol, lowSortDir, 'categoryTitle') }}</span>
+                </th>
+                <th class="text-right sortable" (click)="sortLow('price')">
+                  Price <span class="sort-ind">{{ getSortIcon(lowSortCol, lowSortDir, 'price') }}</span>
+                </th>
+                <th class="text-right sortable" (click)="sortLow('qtySold')">
+                  Qty Sold <span class="sort-ind">{{ getSortIcon(lowSortCol, lowSortDir, 'qtySold') }}</span>
+                </th>
+                <th class="text-right">Action</th>
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let p of lowSelling; let i = index">
-                <td class="muted-xs">{{ i + 1 }}</td>
+              <tr *ngFor="let p of pagedLowSelling; let i = index">
+                <td class="muted-xs">{{ lowPageStartIndex + i + 1 }}</td>
                 <td>
                   <a [routerLink]="['/store/console/products/details', p.productId]" class="prod-cell">
                     <img *ngIf="p.coverImageUrl" [src]="p.coverImageUrl" [alt]="p.title" class="prod-thumb" />
@@ -234,20 +305,34 @@ import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytic
                 </td>
                 <td class="text-right">
                   <div class="action-pills">
-                    <a [routerLink]="['/store/console/products/details', p.productId]" class="act-btn" title="Open Product Details & Related Add-Ons">
-                      <span class="material-symbols-outlined">hub</span> Add-Ons
+                    <a
+                      *ngIf="p.qtySold > 0"
+                      routerLink="/store/console/orders"
+                      [queryParams]="{ productId: p.productId, productName: p.title, startDate: activeStartDate, endDate: activeEndDate }"
+                      class="act-btn"
+                      title="View orders containing this product"
+                    >
+                      <span class="material-symbols-outlined">receipt_long</span> Orders
                     </a>
-                    <a routerLink="/store/console/coupons" class="act-btn" title="Create Promotional Coupon">
-                      <span class="material-symbols-outlined">confirmation_number</span> Coupon
-                    </a>
-                    <a [routerLink]="['/store/console/products/edit', p.productId]" class="act-btn" title="Edit Price or Feature Flag">
-                      <span class="material-symbols-outlined">edit</span> Edit
+                    <a [routerLink]="['/store/console/products/details', p.productId]" class="act-btn" title="View Product Details">
+                      <span class="material-symbols-outlined">visibility</span> Details
                     </a>
                   </div>
                 </td>
               </tr>
             </tbody>
           </table>
+
+          <div class="pager-bar" *ngIf="lowPageSize > 0 && filteredLowSelling.length > lowPageSize">
+            <span class="muted-xs">
+              Showing {{ lowPageStartIndex + 1 }}–{{ Math.min(lowPageStartIndex + lowPageSize, filteredLowSelling.length) }} of {{ filteredLowSelling.length }} products
+            </span>
+            <div class="pager-btns">
+              <button type="button" class="pg-btn" [disabled]="lowPage <= 1" (click)="lowPage = lowPage - 1">Prev</button>
+              <span class="pg-info">Page {{ lowPage }} / {{ lowTotalPages }}</span>
+              <button type="button" class="pg-btn" [disabled]="lowPage >= lowTotalPages" (click)="lowPage = lowPage + 1">Next</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -352,10 +437,40 @@ import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytic
     .act-btn:hover { border-color: #0050e5; color: #0050e5; background: rgba(0,80,229,0.04); }
     .act-btn .material-symbols-outlined { font-size: 14px; }
 
+    /* Sortable Headers, Search & Pagination */
+    th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+    th.sortable:hover { color: #0050e5; }
+    .sort-ind { display: inline-block; margin-left: 4px; font-size: 11px; color: #0050e5; }
+    .count-pill {
+      display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px;
+      background: #eff6ff; color: #0050e5; font-size: 11.5px; font-weight: 700; margin-left: 6px;
+    }
+    .panel-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .table-search {
+      padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12.5px; width: 220px; outline: none;
+    }
+    .table-search:focus { border-color: #0050e5; }
+    .page-size-sel {
+      padding: 7px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12.5px; background: #fff; color: #0f172a; font-weight: 600;
+    }
+    .pager-bar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+      padding: 12px 4px 2px; border-top: 1px solid #f1f5f9; margin-top: 8px;
+    }
+    .pager-btns { display: flex; align-items: center; gap: 8px; }
+    .pg-btn {
+      padding: 5px 12px; border-radius: 7px; border: 1px solid #cbd5e1; background: #fff;
+      font-size: 12px; font-weight: 700; color: #0f172a; cursor: pointer;
+    }
+    .pg-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .pg-btn:not(:disabled):hover { border-color: #0050e5; color: #0050e5; }
+    .pg-info { font-size: 12px; font-weight: 700; color: #475569; }
+
     @media (max-width: 640px) {
       .panel-card { padding: 14px; }
       .kpi-card { padding: 14px; }
       .kpi-val { font-size: 20px; }
+      .table-search { width: 100%; }
     }
   `]
 })
@@ -376,6 +491,21 @@ export class StoreProductAnalyticsComponent {
   topSelling: any[] = [];
   lowSelling: any[] = [];
   categoryShare: any[] = [];
+  Math = Math;
+
+  // Sorting & Pagination State
+  topSortCol: string = 'revenue';
+  topSortDir: 'asc' | 'desc' = 'desc';
+  topLimit: number = 10;
+
+  lowSortCol: string = 'qtySold';
+  lowSortDir: 'asc' | 'desc' = 'asc';
+  lowSalesFilter: 'all' | 'zero' | 'low' = 'all';
+  lowSearch: string = '';
+  lowPage: number = 1;
+  lowPageSize: number = 20;
+  activeStartDate: string = '';
+  activeEndDate: string = '';
 
   constructor(private api: ApiService) {}
 
@@ -384,7 +514,87 @@ export class StoreProductAnalyticsComponent {
     return Math.round((this.summary.distinctProductsSold / this.summary.publishedProducts) * 1000) / 10;
   }
 
+  get sortedTopSelling(): any[] {
+    return this.sortList(this.topSelling, this.topSortCol, this.topSortDir);
+  }
+
+  get displayedTopSelling(): any[] {
+    const list = this.sortedTopSelling;
+    return this.topLimit > 0 ? list.slice(0, this.topLimit) : list;
+  }
+
+  get filteredLowSelling(): any[] {
+    let base = this.lowSelling;
+    if (this.lowSalesFilter === 'zero') {
+      base = base.filter(p => (Number(p.qtySold) || 0) === 0);
+    } else if (this.lowSalesFilter === 'low') {
+      base = base.filter(p => (Number(p.qtySold) || 0) > 0 && (Number(p.qtySold) || 0) <= 2);
+    }
+    const q = (this.lowSearch || '').trim().toLowerCase();
+    if (q) {
+      base = base.filter(p =>
+        String(p.title || '').toLowerCase().includes(q) ||
+        String(p.categoryTitle || '').toLowerCase().includes(q));
+    }
+    return this.sortList(base, this.lowSortCol, this.lowSortDir);
+  }
+
+  get lowTotalPages(): number {
+    if (!this.lowPageSize || this.lowPageSize <= 0) return 1;
+    return Math.max(1, Math.ceil(this.filteredLowSelling.length / this.lowPageSize));
+  }
+
+  get lowPageStartIndex(): number {
+    if (!this.lowPageSize || this.lowPageSize <= 0) return 0;
+    const clamped = Math.min(Math.max(1, this.lowPage), this.lowTotalPages);
+    return (clamped - 1) * this.lowPageSize;
+  }
+
+  get pagedLowSelling(): any[] {
+    const list = this.filteredLowSelling;
+    if (!this.lowPageSize || this.lowPageSize <= 0) return list;
+    return list.slice(this.lowPageStartIndex, this.lowPageStartIndex + this.lowPageSize);
+  }
+
+  sortTop(col: string): void {
+    if (this.topSortCol === col) {
+      this.topSortDir = this.topSortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      this.topSortCol = col;
+      this.topSortDir = col === 'title' || col === 'categoryTitle' ? 'asc' : 'desc';
+    }
+  }
+
+  sortLow(col: string): void {
+    if (this.lowSortCol === col) {
+      this.lowSortDir = this.lowSortDir === 'asc' ? 'desc' : 'asc';
+    } else {
+      this.lowSortCol = col;
+      this.lowSortDir = col === 'title' || col === 'categoryTitle' ? 'asc' : 'desc';
+    }
+    this.lowPage = 1;
+  }
+
+  getSortIcon(activeCol: string, dir: 'asc' | 'desc', col: string): string {
+    if (activeCol !== col) return '↕';
+    return dir === 'asc' ? '▲' : '▼';
+  }
+
+  private sortList(items: any[], col: string, dir: 'asc' | 'desc'): any[] {
+    const mult = dir === 'asc' ? 1 : -1;
+    return [...items].sort((a, b) => {
+      const av = a?.[col];
+      const bv = b?.[col];
+      if (typeof av === 'number' || typeof bv === 'number') {
+        return ((Number(av) || 0) - (Number(bv) || 0)) * mult;
+      }
+      return String(av ?? '').localeCompare(String(bv ?? ''), undefined, { sensitivity: 'base' }) * mult;
+    });
+  }
+
   onDateRangeChanged(filter: StoreDateFilter): void {
+    this.activeStartDate = filter.startDate;
+    this.activeEndDate = filter.endDate;
     this.loadProductAnalytics(filter.startDate, filter.endDate);
   }
 

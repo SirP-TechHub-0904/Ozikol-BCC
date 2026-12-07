@@ -893,6 +893,7 @@ export class UniversalPreviewModalComponent implements OnInit, OnDestroy {
       case 'store_nav':
       case 'store_banner':
       case 'store_catalog':
+      case 'store_menu':
       case 'store_product_detail':
       case 'store_cart':
       case 'store_checkout': {
@@ -975,8 +976,17 @@ export class UniversalPreviewModalComponent implements OnInit, OnDestroy {
           imageUrl: custom.imageUrl || 'https://images.unsplash.com/photo-1607082348824-0a96f2a4b9da?w=900&auto=format&fit=crop&q=80'
         };
         const tenantBrand = custom.brandName || localStorage.getItem('tenant_name') || 'Official Store';
+        const sampleMenuCategories = sampleCategories.map(c => ({
+          ...c,
+          description: `Curated ${c.title} selections ready to order.`,
+          imageUrl: sampleProducts.find(p => p.categoryId === c.id)?.coverImageUrl || '',
+          products: sampleProducts.filter(p => p.categoryId === c.id)
+        })).filter(c => c.products.length > 0);
         const sampleStore = {
           displayName: custom.storeDisplayName || tenantBrand,
+          menuPageTitle: custom.menuPageTitle || `${custom.storeDisplayName || tenantBrand} Menu`,
+          menuPageSubtitle: custom.menuPageSubtitle || 'Browse by category and tap Order Now to go straight to checkout.',
+          menuCategories: sampleMenuCategories,
           isDefaultLanding: false,
           isLoggedIn: true,
           customerName: 'Jordan Taylor',
@@ -1033,6 +1043,7 @@ export class UniversalPreviewModalComponent implements OnInit, OnDestroy {
       case 'store_nav': return 'storefront';
       case 'store_banner': return 'campaign';
       case 'store_catalog': return 'shopping_bag';
+      case 'store_menu': return 'restaurant_menu';
       case 'store_product_detail': return 'inventory_2';
       case 'store_cart': return 'shopping_cart';
       case 'store_checkout': return 'point_of_sale';
@@ -1053,6 +1064,7 @@ export class UniversalPreviewModalComponent implements OnInit, OnDestroy {
       case 'store_nav': return 'Store Navigation';
       case 'store_banner': return 'Store Banner';
       case 'store_catalog': return 'Storefront & Catalog';
+      case 'store_menu': return 'Store Menu & Price List';
       case 'store_product_detail': return 'Product Details';
       case 'store_cart': return 'Shopping Cart';
       case 'store_checkout': return 'Store Checkout & Tracker';

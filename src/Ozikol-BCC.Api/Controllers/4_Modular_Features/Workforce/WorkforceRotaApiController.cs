@@ -17,6 +17,7 @@ using Ozikol.MasterPersistence.EF.MasterSQL;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Application.Interfaces.Services;
 using Ozikol_BCC.Domain.Models;
+using Ozikol_BCC.Api.Attributes;
 using Ozikol_BCC.Api.Authorization;
 using Ozikol_BCC.Infrastructure.TenantSupport;
 using Ozikol_BCC.Persistence.EF.SQL;
@@ -1010,6 +1011,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Creates or updates a client site profile, including GPS geofence boundary coordinates and emergency contact details.
         /// </summary>
         [HttpPost("sites")]
+        [RequireFeaturePermission("Workforce.Sites", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<Guid>>> UpsertSite([FromBody] UpsertClientSiteRequest request, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(request.SiteName))
@@ -1103,6 +1105,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="ct">Cancellation token.</param>
         /// <returns>API response confirming the site's new active status.</returns>
         [HttpPost("sites/{id:guid}/archive")]
+        [RequireFeaturePermission("Workforce.Sites", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> ArchiveSite(Guid id, [FromQuery] bool archive = true, CancellationToken ct = default)
         {
             var site = await _db.BcpClientSites.FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
@@ -1129,6 +1132,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="ct">Cancellation token.</param>
         /// <returns>API response confirming permanent deletion.</returns>
         [HttpDelete("sites/{id:guid}")]
+        [RequireFeaturePermission("Workforce.Sites", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> DeleteSite(Guid id, CancellationToken ct = default)
         {
             var site = await _db.BcpClientSites.FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
@@ -1645,6 +1649,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// and rest-period/double-booking conflict checks.
         /// </summary>
         [HttpPost("shifts")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<Guid>>> CreateShift([FromBody] CreateShiftRequest request, CancellationToken ct)
         {
             if (request.ClientSiteId == Guid.Empty || request.StartsAtUtc >= request.EndsAtUtc)
@@ -1897,6 +1902,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("shifts/{id:guid}/broadcast")]
         [HttpPost("rota/shifts/{id:guid}/broadcast")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> BroadcastOpenShift(Guid id, CancellationToken ct)
         {
             var shift = await _db.BcpShifts
@@ -1987,6 +1993,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Accepted, started, or completed shifts cannot be revoked.
         /// </summary>
         [HttpPost("shifts/{id:guid}/revoke")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> RevokeShiftAssignment(Guid id, [FromQuery] string? userId, CancellationToken ct)
         {
             var shift = await _db.BcpShifts
@@ -2040,6 +2047,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// When rejected, the shift returns to the Open shifts pool.
         /// </summary>
         [HttpPost("shifts/{id:guid}/review-claim")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> ReviewShiftClaim(
             Guid id,
             [FromBody] ReviewShiftClaimRequest request,
@@ -2401,6 +2409,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="ct">Cancellation token.</param>
         /// <returns>ID of the updated shift.</returns>
         [HttpPut("shifts/{id:guid}")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<Guid>>> UpdateShift(Guid id, [FromBody] UpdateShiftRequest request, CancellationToken ct)
         {
             var shift = await _db.BcpShifts.FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
@@ -2646,6 +2655,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="ct">Cancellation token.</param>
         /// <returns>Success confirmation.</returns>
         [HttpDelete("shifts/{id:guid}")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> DeleteShift(Guid id, CancellationToken ct)
         {
             var shift = await _db.BcpShifts
@@ -2662,17 +2672,21 @@ namespace Ozikol_BCC.Api.Controllers
             var shiftCode = shift.ShiftCode;
             var shiftDate = shift.StartsAtUtc;
 
-            // If an active attendance record exists, cancel rather than hard-deleting
-            if (shift.AttendanceRecord != null)
+            // If the shift is worked/completed, archive instead of hard-deleting to preserve attendance & payroll audit trails
+            var isWorkedOrDone = shift.AttendanceRecord != null
+                || string.Equals(shift.Status, "Completed", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(shift.Status, "Done", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(shift.Status, "Closed", StringComparison.OrdinalIgnoreCase);
+
+            if (isWorkedOrDone)
             {
-                shift.Status = "Cancelled";
+                shift.Status = "Archived";
                 shift.UpdatedUtc = DateTime.UtcNow;
-            }
-            else
-            {
-                _db.BcpShifts.Remove(shift);
+                await _db.SaveChangesAsync(ct);
+                return Ok(ApiResponse<bool>.SuccessResponse(true, $"Shift {shiftCode} archived safely (attendance and payroll records preserved)."));
             }
 
+            _db.BcpShifts.Remove(shift);
             await _db.SaveChangesAsync(ct);
 
             // Notify assigned officer of shift cancellation across In-App, Push, and Email
@@ -2688,7 +2702,62 @@ namespace Ozikol_BCC.Api.Controllers
                     ct);
             }
 
-            return Ok(ApiResponse<bool>.SuccessResponse(true, "Shift removed successfully."));
+            return Ok(ApiResponse<bool>.SuccessResponse(true, "Unworked shift deleted successfully."));
+        }
+
+        /// <summary>
+        /// Archives a completed or worked shift without deleting attendance, GPS, or payroll records.
+        /// </summary>
+        /// <param name="id">Shift identifier.</param>
+        /// <param name="ct">Cancellation token.</param>
+        /// <returns>Success confirmation.</returns>
+        [HttpPost("shifts/{id:guid}/archive")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
+        public async Task<ActionResult<ApiResponse<bool>>> ArchiveShift(Guid id, CancellationToken ct)
+        {
+            var shift = await _db.BcpShifts
+                .FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
+
+            if (shift == null)
+            {
+                return NotFound(ApiResponse<bool>.FailureResponse("Shift not found.", errorCode: "ERR-2004"));
+            }
+
+            shift.Status = "Archived";
+            shift.UpdatedUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+
+            return Ok(ApiResponse<bool>.SuccessResponse(true, $"Shift {shift.ShiftCode} archived safely."));
+        }
+
+        /// <summary>
+        /// Restores an archived shift back to its appropriate active or completed status.
+        /// </summary>
+        /// <param name="id">Shift identifier.</param>
+        /// <param name="ct">Cancellation token.</param>
+        /// <returns>The restored shift status.</returns>
+        [HttpPost("shifts/{id:guid}/restore")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
+        public async Task<ActionResult<ApiResponse<string>>> RestoreShift(Guid id, CancellationToken ct)
+        {
+            var shift = await _db.BcpShifts
+                .Include(s => s.AttendanceRecord)
+                .FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
+
+            if (shift == null)
+            {
+                return NotFound(ApiResponse<string>.FailureResponse("Shift not found.", errorCode: "ERR-2004"));
+            }
+
+            var restoredStatus = (shift.AttendanceRecord != null && shift.AttendanceRecord.ClockOutUtc.HasValue)
+                ? "Completed"
+                : "Scheduled";
+
+            shift.Status = restoredStatus;
+            shift.UpdatedUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+
+            return Ok(ApiResponse<string>.SuccessResponse(restoredStatus, $"Shift {shift.ShiftCode} restored to {restoredStatus}."));
         }
 
         /// <summary>
@@ -2699,6 +2768,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="ct">Cancellation token.</param>
         /// <returns>Collection of created shift IDs and generated summary.</returns>
         [HttpPost("shifts/batch-schedule")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<List<Guid>>>> BatchCreateShiftSchedule(
             [FromBody] BatchCreateShiftScheduleRequest request,
             CancellationToken ct)
@@ -2933,6 +3003,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("swaps/{id}/review")]
         [HttpPost("rota/swaps/{id}/review")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> ReviewSwap(
             Guid id,
             [FromBody] ReviewSwapRequest review,
@@ -3096,6 +3167,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("leave/requests/{id:guid}/review")]
         [HttpPost("rota/leave/requests/{id:guid}/review")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> ReviewLeaveRequest(
             Guid id,
             [FromBody] ReviewLeaveRequest review,
@@ -3197,6 +3269,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// contracted hours, default hourly rate, and triggers a transactional onboarding email.
         /// </summary>
         [HttpPost("members/enroll")]
+        [RequireFeaturePermission("Workforce.Staff", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<Guid>>> EnrollStaffMember([FromBody] EnrollStaffMemberRequest request, CancellationToken ct)
         {
             var userId = request.UserId?.Trim();
@@ -3325,6 +3398,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("members/invite")]
         [HttpPost("rota/members/invite")]
+        [RequireFeaturePermission("Workforce.Staff", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<object>>> InviteWorkforceMember([FromBody] InviteWorkforceMemberRequest request, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(request.Email))
@@ -3636,6 +3710,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("members/direct-enroll")]
         [HttpPost("rota/members/direct-enroll")]
+        [RequireFeaturePermission("Workforce.Staff", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<Guid>>> DirectEnrollMember([FromBody] DirectEnrollMemberRequest request, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(request.Email))
@@ -4432,6 +4507,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Computes graphical analytics, KPIs, fulfillment rates, punctuality scores, and labor spend for administrators.
         /// </summary>
         [HttpGet("analytics")]
+        [RequireFeaturePermission("Workforce.Analytics", BcpActionRole.ReadOnly)]
         public async Task<ActionResult<ApiResponse<WorkforceAnalyticsDto>>> GetWorkforceAnalytics(CancellationToken ct)
         {
             var nowUtc = DateTime.UtcNow;
@@ -5182,6 +5258,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Updates the tenant's operational workforce policies (Working hours, shift windows, breaks, custom forms).
         /// </summary>
         [HttpPut("settings/policies")]
+        [RequireFeaturePermission("Workforce.Settings", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<BcpWorkforcePolicySettingDto>>> UpdateWorkforcePolicies(
             [FromBody] UpdateWorkforcePolicyRequest request,
             CancellationToken ct)
@@ -6116,6 +6193,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// banking remittance, job role designation, contracted hours override, and 48-hour opt-out status.
         /// </summary>
         [HttpPut("members/{userId}")]
+        [RequireFeaturePermission("Workforce.Staff", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> UpdateStaffMemberDetail(
             string userId,
             [FromBody] UpdateStaffMemberDetailRequest request,
@@ -6291,6 +6369,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpGet("messages")]
         [HttpGet("rota/messages")]
+        [RequireFeaturePermission("Workforce.Messages", BcpActionRole.ReadOnly)]
         public async Task<ActionResult<ApiResponse<List<WorkforceMessageTicketDto>>>> GetAllWorkforceMessages(CancellationToken ct)
         {
             var tickets = await LoadAndProcessTicketsAsync(null, ct);
@@ -6558,6 +6637,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPut("messages/{ticketId:guid}/status")]
         [HttpPut("rota/messages/{ticketId:guid}/status")]
+        [RequireFeaturePermission("Workforce.Messages", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<WorkforceMessageTicketDto>>> UpdateWorkforceTicketStatus(
             Guid ticketId,
             [FromBody] UpdateWorkforceTicketStatusRequest request,

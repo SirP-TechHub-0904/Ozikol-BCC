@@ -1,8 +1,17 @@
-.oz-scat {
-  background: #f8fafc;
+:root {
+  --oz-store-bg: #f8fafc;
+  --oz-store-surface: #ffffff;
+  --oz-store-border: #e2e8f0;
+  --oz-store-text: #0f172a;
+  --oz-store-muted: #64748b;
+  --oz-store-accent: #0050e5;
+}
+.oz-scat,
+.oz-store-bg {
+  background: var(--oz-store-bg, #f8fafc);
   padding: 28px 0 56px;
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #0f172a;
+  color: var(--oz-store-text, #0f172a);
 }
 .oz-scat-wrap {
   max-width: 1280px;

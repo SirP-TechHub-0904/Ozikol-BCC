@@ -420,6 +420,50 @@
     border-color: rgba(0, 0, 0, 0.08);
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08);
 }
+.oz-dashboard-showcase-wrap {
+    max-width: 1080px;
+    margin: 0 auto 36px auto;
+    perspective: 1600px;
+}
+.oz-dashboard-showcase-frame {
+    border-radius: 22px;
+    overflow: hidden;
+    background: #ffffff;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    box-shadow:
+        0 30px 70px -15px rgba(15, 23, 42, 0.22),
+        0 12px 28px -8px rgba(0, 80, 229, 0.12);
+    transform: rotateX(2.5deg) translateY(0);
+    transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.45s ease;
+}
+.oz-dashboard-showcase-frame:hover {
+    transform: rotateX(0deg) translateY(-6px);
+    box-shadow:
+        0 38px 85px -15px rgba(15, 23, 42, 0.28),
+        0 16px 36px -8px rgba(0, 80, 229, 0.18);
+}
+.oz-dashboard-showcase-img {
+    width: 100%;
+    height: auto;
+    display: block;
+    border-radius: 22px;
+}
+
+.oz-tab-preview-box--image {
+    padding: 0;
+    display: flex;
+    align-items: stretch;
+    min-height: 280px;
+}
+.oz-tab-preview-img {
+    width: 100%;
+    height: 100%;
+    min-height: 280px;
+    max-height: 340px;
+    object-fit: cover;
+    display: block;
+    border-radius: 15px;
+}
 .oz-preview-header {
     display: flex;
     align-items: center;
@@ -740,17 +784,102 @@
     margin: 0;
 }
 
-/* Section 7: Testimonials */
+/* Section 7: Trustpilot Reviews & Testimonials */
+.oz-trustpilot-banner {
+    max-width: 1150px;
+    margin: 0 auto 32px auto;
+    padding: 18px 24px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    flex-wrap: wrap;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+}
+.oz-trustpilot-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.oz-trustpilot-star-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: #00b67a;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+.oz-trustpilot-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: #0f172a;
+}
+.oz-trustpilot-sub {
+    font-size: 13px;
+    color: #64748b;
+}
+.oz-trustpilot-widget-slot {
+    flex: 1 1 240px;
+    min-width: 220px;
+    max-width: 340px;
+}
+.oz-trustpilot-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+}
+.oz-trustpilot-btn-write {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: #00b67a;
+    color: #ffffff !important;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background 0.2s ease, transform 0.2s ease;
+}
+.oz-trustpilot-btn-write:hover {
+    background: #009966;
+    transform: translateY(-1px);
+}
+.oz-trustpilot-link-all {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #0050e5;
+    text-decoration: none;
+}
+.oz-trustpilot-link-all:hover {
+    text-decoration: underline;
+}
 .oz-testimonials-grid {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 28px;
     max-width: 1150px;
     margin: 0 auto;
+    align-items: stretch;
 }
 @media (max-width: 900px) {
     .oz-testimonials-grid {
         grid-template-columns: 1fr;
+    }
+    .oz-trustpilot-banner {
+        flex-direction: column;
+        align-items: flex-start;
+    }
+    .oz-trustpilot-widget-slot {
+        width: 100%;
+        max-width: none;
     }
 }
 .oz-testimonial-card {
@@ -760,8 +889,40 @@
     padding: 32px;
     display: flex;
     flex-direction: column;
+    height: 100%;
     transition: all 0.3s ease;
     box-shadow: 0 8px 30px rgba(0, 0, 0, 0.04);
+}
+.oz-tp-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+}
+.oz-tp-stars {
+    display: flex;
+    gap: 3px;
+}
+.oz-tp-star-box {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    background: #00b67a;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.oz-tp-verified-badge {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #047857;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    padding: 3px 9px;
+    border-radius: 999px;
 }
 .oz-testimonial-card:hover {
     transform: translateY(-4px);
@@ -1525,16 +1686,68 @@
     }
 }
 .oz-why-card {
-    background: #ffffff;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
     border: 1px solid #e2e8f0;
     border-radius: 20px;
-    padding: 28px 22px;
+    padding: 30px 24px;
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
     transition: all 0.3s ease;
 }
 .oz-why-card:hover {
     transform: translateY(-4px);
-    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.05);
-    border-color: rgba(0, 80, 229, 0.3);
+    box-shadow: 0 16px 36px rgba(0, 80, 229, 0.1);
+    border-color: rgba(0, 80, 229, 0.35);
+}
+.oz-pricing-cta-box--sweet {
+    background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #0050e5 100%) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    border-radius: 28px !important;
+    padding: 56px 36px !important;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25) !important;
+}
+.oz-pricing-cta-pill {
+    display: inline-block;
+    padding: 5px 14px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #dbeafe;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+}
+.oz-pricing-cta-box--sweet h2 {
+    color: #ffffff !important;
+    font-size: 34px !important;
+    font-weight: 800 !important;
+    margin-bottom: 12px !important;
+}
+.oz-pricing-cta-box--sweet p {
+    color: #cbd5e1 !important;
+    max-width: 620px;
+    margin: 0 auto 28px auto !important;
+    font-size: 16px !important;
+}
+.oz-cta-btn-glow {
+    background: #ffffff !important;
+    color: #0050e5 !important;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22) !important;
+}
+.oz-cta-btn-glow:hover {
+    background: #eff6ff !important;
+    transform: translateY(-2px);
+}
+.oz-cta-btn-glass {
+    background: rgba(255, 255, 255, 0.1) !important;
+    color: #ffffff !important;
+    border: 1px solid rgba(255, 255, 255, 0.32) !important;
+}
+.oz-cta-btn-glass:hover {
+    background: rgba(255, 255, 255, 0.2) !important;
 }
 .oz-why-icon-wrap {
     width: 44px;
@@ -5643,10 +5856,113 @@ body.oz-modal-open {
     gap: 24px;
 }
 
+.oz-metrics-grid.oz-metrics-grid--3 {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 28px;
+    max-width: 1120px;
+    margin: 0 auto;
+    align-items: stretch;
+}
+
 @media (max-width: 900px) {
     .oz-metrics-grid {
         grid-template-columns: repeat(2, 1fr);
     }
+    .oz-metrics-grid.oz-metrics-grid--3 {
+        grid-template-columns: 1fr;
+        max-width: 520px;
+    }
+}
+
+.oz-metric-card--impact {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    padding: 32px 28px;
+    border-radius: 20px;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+    border: 1px solid #e2e8f0;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+    position: relative;
+    overflow: hidden;
+}
+
+.oz-metric-card--impact::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #0050e5 0%, #3b82f6 100%);
+    opacity: 0.85;
+}
+
+.oz-metric-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+}
+
+.oz-metric-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.oz-metric-icon--blue {
+    background: rgba(0, 80, 229, 0.1);
+    color: #0050e5;
+}
+
+.oz-metric-icon--emerald {
+    background: rgba(16, 185, 129, 0.12);
+    color: #059669;
+}
+
+.oz-metric-icon--indigo {
+    background: rgba(99, 102, 241, 0.12);
+    color: #4f46e5;
+}
+
+.oz-metric-pill {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(0, 80, 229, 0.08);
+    color: #0050e5;
+}
+
+.oz-metric-pill--emerald {
+    background: rgba(16, 185, 129, 0.1);
+    color: #047857;
+}
+
+.oz-metric-pill--indigo {
+    background: rgba(99, 102, 241, 0.1);
+    color: #4338ca;
+}
+
+.oz-metric-card--impact .oz-metric-number {
+    font-size: 48px;
+    margin-bottom: 10px;
+}
+
+.oz-metric-card--impact .oz-metric-title {
+    font-size: 18px;
+    margin-bottom: 8px;
+}
+
+.oz-metric-card--impact .oz-metric-desc {
+    font-size: 14px;
+    line-height: 1.6;
 }
 
 @media (max-width: 540px) {

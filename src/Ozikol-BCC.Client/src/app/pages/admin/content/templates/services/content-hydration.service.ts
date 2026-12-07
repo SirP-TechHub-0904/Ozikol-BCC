@@ -11,9 +11,11 @@ import {
   hydrateStoreNav,
   hydrateStoreBanner,
   hydrateStoreCatalog,
+  hydrateStoreMenu,
   hydrateStoreProductDetail,
   hydrateStoreCart,
-  hydrateStoreCheckout
+  hydrateStoreCheckout,
+  hydrateEmbeddedStoreTokens
 } from './hydrators/store-hydrator';
 
 export type { HydrationContext } from './hydrators/hydration-core.utils';
@@ -45,23 +47,25 @@ export class ContentHydrationService {
     if (!rawTemplate) return '';
     const ctx: HydrationContext = context || {};
     const cat = (category || '').toLowerCase().trim();
+    const isDedicatedStoreCategory = cat.startsWith('store_') || cat.startsWith('store-') || cat === 'storefront' || cat === 'product_detail';
+    const compiledTemplate = isDedicatedStoreCategory ? rawTemplate : hydrateEmbeddedStoreTokens(rawTemplate, ctx);
 
     switch (cat) {
       case 'menu':
       case 'navigation':
       case 'navbar':
       case 'header':
-        return hydrateNavigation(rawTemplate, ctx);
+        return hydrateNavigation(compiledTemplate, ctx);
 
       case 'hero':
       case 'herosection':
-        return hydrateHero(rawTemplate, ctx);
+        return hydrateHero(compiledTemplate, ctx);
 
       case 'breadcrumb':
       case 'breadcrumbs':
       case 'pagebanner':
       case 'page_banner':
-        return hydrateBreadcrumb(rawTemplate, ctx);
+        return hydrateBreadcrumb(compiledTemplate, ctx);
 
       case 'body':
       case 'bodysections':
@@ -71,16 +75,16 @@ export class ContentHydrationService {
       case 'pricing':
       case 'testimonials':
       case 'accordion':
-        return hydrateBodySections(rawTemplate, ctx);
+        return hydrateBodySections(compiledTemplate, ctx);
 
       case 'footer':
       case 'megafooter':
-        return hydrateFooter(rawTemplate, ctx);
+        return hydrateFooter(compiledTemplate, ctx);
 
       case 'blog':
       case 'blog_feed':
       case 'articles':
-        return hydrateBlogFeed(rawTemplate, ctx);
+        return hydrateBlogFeed(compiledTemplate, ctx);
 
       case 'blog_detail':
       case 'blog-detail':
@@ -88,7 +92,7 @@ export class ContentHydrationService {
       case 'blog-details':
       case 'article_detail':
       case 'post_detail':
-        return hydrateBlogDetail(rawTemplate, ctx);
+        return hydrateBlogDetail(compiledTemplate, ctx);
 
       case 'store_nav':
       case 'store-nav':
@@ -105,6 +109,10 @@ export class ContentHydrationService {
       case 'storefront':
         return hydrateStoreCatalog(rawTemplate, ctx);
 
+      case 'store_menu':
+      case 'store-menu':
+        return hydrateStoreMenu(rawTemplate, ctx);
+
       case 'store_product_detail':
       case 'store-product-detail':
       case 'product_detail':
@@ -120,27 +128,27 @@ export class ContentHydrationService {
 
       default:
         // Smart Auto-Detection if category not explicitly provided
-        if (rawTemplate.includes('NavItems') || rawTemplate.includes('MainMenuItems')) {
-          return hydrateNavigation(rawTemplate, ctx);
+        if (compiledTemplate.includes('NavItems') || compiledTemplate.includes('MainMenuItems')) {
+          return hydrateNavigation(compiledTemplate, ctx);
         }
-        if (rawTemplate.includes('Breadcrumbs') || rawTemplate.includes('BreadcrumbTrail') || rawTemplate.includes('PageTitle')) {
-          return hydrateBreadcrumb(rawTemplate, ctx);
+        if (compiledTemplate.includes('Breadcrumbs') || compiledTemplate.includes('BreadcrumbTrail') || compiledTemplate.includes('PageTitle')) {
+          return hydrateBreadcrumb(compiledTemplate, ctx);
         }
-        if (rawTemplate.includes('PageSectionLists') || rawTemplate.includes('{{#each Items}}')) {
-          return hydrateBodySections(rawTemplate, ctx);
+        if (compiledTemplate.includes('PageSectionLists') || compiledTemplate.includes('{{#each Items}}')) {
+          return hydrateBodySections(compiledTemplate, ctx);
         }
-        if (rawTemplate.includes('LegalPages') || rawTemplate.includes('CategoryPages')) {
-          return hydrateFooter(rawTemplate, ctx);
+        if (compiledTemplate.includes('LegalPages') || compiledTemplate.includes('CategoryPages')) {
+          return hydrateFooter(compiledTemplate, ctx);
         }
-        if (rawTemplate.includes('Articles') || rawTemplate.includes('BlogCategories')) {
-          return hydrateBlogFeed(rawTemplate, ctx);
+        if (compiledTemplate.includes('Articles') || compiledTemplate.includes('BlogCategories')) {
+          return hydrateBlogFeed(compiledTemplate, ctx);
         }
-        if (rawTemplate.includes('AuthorBio') || rawTemplate.includes('RecentArticles')) {
-          return hydrateBlogDetail(rawTemplate, ctx);
+        if (compiledTemplate.includes('AuthorBio') || compiledTemplate.includes('RecentArticles')) {
+          return hydrateBlogDetail(compiledTemplate, ctx);
         }
 
         // Fallback to Hero/General scalar hydrator
-        return hydrateHero(rawTemplate, ctx);
+        return hydrateHero(compiledTemplate, ctx);
     }
   }
 }

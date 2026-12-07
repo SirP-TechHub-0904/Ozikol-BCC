@@ -118,6 +118,11 @@ namespace Ozikol_BCC.Domain.Models
         public bool EnablePayAtCounter { get; set; } = true;
 
         /// <summary>
+        /// Enables Cash on Delivery so buyers can pay in cash when their delivered order arrives.
+        /// </summary>
+        public bool EnableCashOnDelivery { get; set; } = false;
+
+        /// <summary>
         /// Enables manual bank transfer checkout instructions.
         /// </summary>
         public bool EnableBankTransfer { get; set; } = false;

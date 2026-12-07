@@ -104,6 +104,10 @@ export function hydrateStoreNav(template: string, ctx: HydrationContext): string
 
   let out = template;
 
+  const brandIcon = String((ctx as any).BrandIcon || (ctx as any).brandIcon || (ctx as any).CompanyIconUrl || '').trim();
+  out = resolveDepthAwareIf(out, 'BrandIcon', Boolean(brandIcon));
+  out = out.replace(/\{\{\s*BrandIcon\s*\}\}/gi, escapeHtml(brandIcon));
+
   // 1. Category-Only Links: {{#each StoreNavCategories}}...{{/each}}
   out = replaceDepthAwareEach(out, matchEach('StoreNavCategories'), (inner) => {
     return categories.map(c => {
@@ -141,7 +145,7 @@ export function hydrateStoreNav(template: string, ctx: HydrationContext): string
   const cartCount = Number(store.cartCount || 0);
   const cartTotal = formatMoney(store.cartTotal || 0);
   const cartBadgeHtml =
-    `<button type="button" class="oz-store-cart-badge" data-oz-open-cart="true" aria-label="Open Cart">` +
+    `<button type="button" class="oz-store-cart-badge" data-oz-open-cart="true" data-oz-cart-url="${escapeHtml(cartUrl)}" aria-label="Open Cart">` +
     `<span class="material-symbols-outlined">shopping_cart</span>` +
     `<span class="oz-cart-count" data-oz-cart-count="true">${cartCount}</span>` +
     `</button>`;
@@ -167,6 +171,7 @@ export function hydrateStoreNav(template: string, ctx: HydrationContext): string
       `<div class="oz-snav-profile-dd" data-oz-profile-dd="true">` +
       `<div class="oz-snav-profile-head"><strong>${escapeHtml(customerName || 'My Account')}</strong><span>Store Account</span></div>` +
       `<a href="${escapeHtml(accountUrl)}?tab=profile" class="oz-snav-profile-link"><span class="material-symbols-outlined">person</span>My Profile</a>` +
+      `<a href="${escapeHtml(accountUrl)}?tab=addresses" class="oz-snav-profile-link"><span class="material-symbols-outlined">location_on</span>Delivery Addresses</a>` +
       `<a href="${escapeHtml(accountUrl)}?tab=orders" class="oz-snav-profile-link"><span class="material-symbols-outlined">receipt_long</span>My Orders</a>` +
       `<a href="${escapeHtml(accountUrl)}?tab=coupons" class="oz-snav-profile-link"><span class="material-symbols-outlined">confirmation_number</span>My Coupon History</a>` +
       `<a href="${escapeHtml(accountUrl)}?tab=transactions" class="oz-snav-profile-link"><span class="material-symbols-outlined">payments</span>Transaction History</a>` +
@@ -181,6 +186,7 @@ export function hydrateStoreNav(template: string, ctx: HydrationContext): string
   const scalars: Record<string, string> = {
     StoreDisplayName: escapeHtml(store.displayName || ctx['companyName'] || 'Store'),
     StoreUrl: basePath,
+    StoreMenuUrl: store.isDefaultLanding ? '/menu' : '/store/menu',
     StoreCartUrl: cartUrl,
     StoreCheckoutUrl: checkoutUrl,
     StoreTrackOrderUrl: trackUrl,
@@ -231,6 +237,103 @@ export function hydrateStoreBanner(template: string, ctx: HydrationContext): str
 }
 
 /**
+ * Hydrates Store Menu & Price List (store_menu):
+ * Groups live Store Categories with their child Products and wires direct-to-checkout Order/Buy buttons.
+ */
+export function hydrateStoreMenu(template: string, ctx: HydrationContext): string {
+  if (!template) return '';
+  const store: any = (ctx as any).store || {};
+  const basePath = store.isDefaultLanding ? '/' : '/store';
+  const menuUrl = store.isDefaultLanding ? '/menu' : '/store/menu';
+  const cartUrl = store.isDefaultLanding ? '/cart' : '/store/cart';
+  const checkoutUrl = store.isDefaultLanding ? '/checkout' : '/store/checkout';
+  const sym = store.currencySymbol || '';
+  const categories: any[] = store.categories || [];
+  const products: any[] = store.products || [];
+  const cartQtyMap: Record<string, number> = store.cartQtyMap || {};
+
+  // Build grouped categories with their matching products if not pre-grouped
+  const groupedCategories: any[] = Array.isArray(store.menuCategories) && store.menuCategories.length > 0
+    ? store.menuCategories
+    : categories
+        .map(c => ({
+          ...c,
+          products: products.filter(p => String(p.categoryId || '') === String(c.id || ''))
+        }))
+        .filter(c => (c.products || []).length > 0);
+
+  let out = template;
+
+  out = replaceDepthAwareEach(out, matchEach('StoreCategories'), (inner) => {
+    return categories.map(c => {
+      const cid = escapeHtml(c.id || '');
+      const cImg = escapeHtml(c.imageUrl || c.bannerImageUrl || '');
+      return inner
+        .replace(/\{\{\s*CategoryId\s*\}\}/gi, cid)
+        .replace(/\{\{\s*CategoryTitle\s*\}\}/gi, escapeHtml(c.title || c.name || ''))
+        .replace(/\{\{\s*CategorySlug\s*\}\}/gi, escapeHtml(c.slug || ''))
+        .replace(/\{\{\s*CategoryDescription\s*\}\}/gi, escapeHtml(c.description || ''))
+        .replace(/\{\{\s*CategoryImageUrl\s*\}\}/gi, cImg)
+        .replace(/\{\{\s*CategoryProductCount\s*\}\}/gi, String(c.productCount ?? 0));
+    }).join('');
+  });
+
+  out = replaceDepthAwareEach(out, matchEach('StoreMenuCategories'), (inner) => {
+    return groupedCategories.map(c => {
+      const cid = escapeHtml(c.id || '');
+      const cTitle = escapeHtml(c.title || c.name || '');
+      const cDesc = escapeHtml(c.description || '');
+      const cImg = escapeHtml(c.imageUrl || c.bannerImageUrl || '');
+      const cUrl = escapeHtml(`${basePath}?category=${encodeURIComponent(c.id || '')}`);
+      const catProducts: any[] = c.products || [];
+
+      let block = inner;
+      block = resolveDepthAwareIf(block, 'CategoryDescription', !!cDesc);
+      block = resolveDepthAwareIf(block, 'CategoryImageUrl', !!cImg);
+      block = replaceDepthAwareEach(block, matchEach('Products'), (pInner) => {
+        return catProducts.map(p => hydrateProductCardTokens(pInner, p, sym, basePath, checkoutUrl, cartQtyMap)).join('');
+      });
+      block = replaceDepthAwareEach(block, matchEach('CategoryProducts'), (pInner) => {
+        return catProducts.map(p => hydrateProductCardTokens(pInner, p, sym, basePath, checkoutUrl, cartQtyMap)).join('');
+      });
+
+      return block
+        .replace(/\{\{\s*CategoryId\s*\}\}/gi, cid)
+        .replace(/\{\{\s*CategoryTitle\s*\}\}/gi, cTitle)
+        .replace(/\{\{\s*CategorySlug\s*\}\}/gi, escapeHtml(c.slug || ''))
+        .replace(/\{\{\s*CategoryDescription\s*\}\}/gi, cDesc)
+        .replace(/\{\{\s*CategoryImageUrl\s*\}\}/gi, cImg)
+        .replace(/\{\{\s*CategoryUrl\s*\}\}/gi, cUrl)
+        .replace(/\{\{\s*CategoryProductCount\s*\}\}/gi, String(catProducts.length));
+    }).join('');
+  });
+
+  out = replaceDepthAwareEach(out, matchEach('StoreProducts'), (inner) => {
+    return products.map(p => hydrateProductCardTokens(inner, p, sym, basePath, checkoutUrl, cartQtyMap)).join('');
+  });
+
+  const rawTitleBase = String(store.displayName || ctx['companyName'] || 'Our').trim();
+  const computedMenuTitle = /\bmenu$/i.test(rawTitleBase) ? rawTitleBase : `${rawTitleBase} Menu`;
+  const scalars: Record<string, string> = {
+    StoreDisplayName: escapeHtml(store.displayName || ctx['companyName'] || 'Menu'),
+    MenuPageTitle: escapeHtml(store.menuPageTitle || computedMenuTitle),
+    MenuPageSubtitle: escapeHtml(store.menuPageSubtitle || 'Browse by category and order directly to checkout.'),
+    StoreCurrencySymbol: escapeHtml(sym),
+    StoreUrl: basePath,
+    StoreMenuUrl: menuUrl,
+    StoreCartUrl: cartUrl,
+    StoreCheckoutUrl: checkoutUrl
+  };
+
+  for (const [k, v] of Object.entries(scalars)) {
+    out = out.replace(new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`, 'gi'), v);
+  }
+
+  out = replaceCommonScalars(out, ctx);
+  return scrubRemainingTokens(out);
+}
+
+/**
  * Hydrates Storefront & Product Catalog (store_catalog).
  */
 export function hydrateStoreCatalog(template: string, ctx: HydrationContext): string {
@@ -270,15 +373,16 @@ export function hydrateStoreCatalog(template: string, ctx: HydrationContext): st
   });
 
   // Banner Slots & Interactive Mounts
+  const bannerOff = Boolean(store.bannerDisabled);
   const slots: Record<string, string> = {
     StoreDisplayName: escapeHtml(store.displayName || ctx['companyName'] || 'Store'),
     StoreCurrencySymbol: escapeHtml(sym),
     StoreUrl: basePath,
-    StoreSearchInput: `<input type="search" class="oz-store-search-input" data-oz-store-search="true" placeholder="Search products..." />`,
-    StoreBannerFull: store.bannerFullHtml || `<div class="oz-slot-banner-full" data-oz-slot="store-banner-full"></div>`,
-    StoreBannerShort: store.bannerShortHtml || `<div class="oz-slot-banner-short" data-oz-slot="store-banner-short"></div>`,
-    StoreBannerInlineSlot: store.bannerShortHtml || `<div class="oz-slot-banner-short" data-oz-slot="store-banner-short"></div>`,
-    StoreBannerVertical: store.bannerVerticalHtml || `<div class="oz-slot-banner-vertical" data-oz-slot="store-banner-vertical"></div>`,
+    StoreSearchInput: `<input type="search" class="oz-store-search-input" data-oz-store-search="true" placeholder="Search products..." value="${escapeHtml(store.searchQuery || '')}" />`,
+    StoreBannerFull: bannerOff ? '' : (store.bannerFullHtml || `<div class="oz-slot-banner-full" data-oz-slot="store-banner-full"></div>`),
+    StoreBannerShort: bannerOff ? '' : (store.bannerShortHtml || `<div class="oz-slot-banner-short" data-oz-slot="store-banner-short"></div>`),
+    StoreBannerInlineSlot: bannerOff ? '' : (store.bannerShortHtml || `<div class="oz-slot-banner-short" data-oz-slot="store-banner-short"></div>`),
+    StoreBannerVertical: bannerOff ? '' : (store.bannerVerticalHtml || `<div class="oz-slot-banner-vertical" data-oz-slot="store-banner-vertical"></div>`),
     StoreCartWidgetSlot: `<div class="oz-slot-cart-widget" data-oz-slot="store-cart-widget"></div>`
   };
 
@@ -375,4 +479,105 @@ export function hydrateStoreCheckout(template: string, ctx: HydrationContext): s
   }
   out = replaceCommonScalars(out, ctx);
   return scrubRemainingTokens(out);
+}
+
+/**
+ * Compiles Store / Shop placeholders (`{{#if StoreEnabled}}`, `{{#each StoreCategories}}`,
+ * `{{#each StoreProducts}}`, `{{#each FeaturedProducts}}`, `{{StoreUrl}}`, `{{StoreCartBadgeSlot}}`, etc.)
+ * inside any non-Store Website section template (`menu`, `hero`, `breadcrumb`, `body`, `footer`, `blog`).
+ * Strictly hides/strips all Store blocks and tokens when Store is not installed/enabled on the tenant.
+ */
+export function hydrateEmbeddedStoreTokens(template: string, ctx: HydrationContext): string {
+  if (!template) return '';
+  if (!/(StoreEnabled|HasStore|StoreCategories|StoreProducts|FeaturedProducts|StoreUrl|StoreCartUrl|StoreCheckoutUrl|StoreTrackOrderUrl|StoreAccountUrl|StoreCartBadgeSlot|StoreSearchInput|StoreDisplayName|StoreCurrencySymbol|StoreCartCount|StoreCartTotal)/i.test(template)) {
+    return template;
+  }
+
+  const store: any = (ctx as any).store || {};
+  const isEnabled = store.enabled !== undefined
+    ? Boolean(store.enabled)
+    : Boolean((store.categories && store.categories.length > 0) || (store.products && store.products.length > 0) || store.displayName);
+
+  let out = template;
+  out = resolveDepthAwareIf(out, 'StoreEnabled', isEnabled);
+  out = resolveDepthAwareIf(out, 'HasStore', isEnabled);
+
+  if (!isEnabled) {
+    out = replaceDepthAwareEach(out, matchEach('StoreCategories'), () => '');
+    out = replaceDepthAwareEach(out, matchEach('StoreProducts'), () => '');
+    out = replaceDepthAwareEach(out, matchEach('FeaturedProducts'), () => '');
+    const emptyTokens = [
+      'StoreDisplayName', 'StoreUrl', 'StoreCartUrl', 'StoreCheckoutUrl',
+      'StoreTrackOrderUrl', 'StoreAccountUrl', 'StoreCurrencySymbol',
+      'StoreCartCount', 'StoreCartTotal', 'StoreCartBadgeSlot', 'StoreSearchInput'
+    ];
+    for (const k of emptyTokens) {
+      out = out.replace(new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`, 'gi'), '');
+    }
+    return out;
+  }
+
+  const basePath = store.isDefaultLanding ? '/' : '/store';
+  const cartUrl = store.isDefaultLanding ? '/cart' : '/store/cart';
+  const checkoutUrl = store.isDefaultLanding ? '/checkout' : '/store/checkout';
+  const trackUrl = store.isDefaultLanding ? '/track-order' : '/store/track-order';
+  const accountUrl = store.isDefaultLanding ? '/my-orders' : '/store/account';
+  const sym = store.currencySymbol || '';
+  const categories: any[] = store.categories || [];
+  const products: any[] = store.products || [];
+  const featured: any[] = products.filter((p: any) => p.isFeatured);
+  const cartQtyMap: Record<string, number> = store.cartQtyMap || {};
+  const cartCount = Number(store.cartCount || 0);
+
+  out = replaceDepthAwareEach(out, matchEach('StoreCategories'), (inner) => {
+    return categories.map((c: any) => {
+      const cid = escapeHtml(c.id || '');
+      const cUrl = escapeHtml(`${basePath}?category=${encodeURIComponent(c.id || '')}`);
+      const cImg = escapeHtml(c.imageUrl || c.bannerImageUrl || '');
+      return inner
+        .replace(/\{\{\s*CategoryId\s*\}\}/gi, cid)
+        .replace(/\{\{\s*CategoryTitle\s*\}\}/gi, escapeHtml(c.title || c.name || ''))
+        .replace(/\{\{\s*CategorySlug\s*\}\}/gi, escapeHtml(c.slug || ''))
+        .replace(/\{\{\s*CategoryIcon\s*\}\}/gi, escapeHtml(c.icon || 'category'))
+        .replace(/\{\{\s*CategoryImageUrl\s*\}\}/gi, cImg)
+        .replace(/\{\{\s*CategoryUrl\s*\}\}/gi, cUrl)
+        .replace(/\{\{\s*CategoryProductCount\s*\}\}/gi, String(c.productCount ?? 0))
+        .replace(/\{\{\s*CategoryActiveClass\s*\}\}/gi, '');
+    }).join('');
+  });
+
+  out = replaceDepthAwareEach(out, matchEach('StoreProducts'), (inner) => {
+    return products.map((p: any) => hydrateProductCardTokens(inner, p, sym, basePath, checkoutUrl, cartQtyMap)).join('');
+  });
+
+  out = replaceDepthAwareEach(out, matchEach('FeaturedProducts'), (inner) => {
+    return (featured.length > 0 ? featured : products).map((p: any) => hydrateProductCardTokens(inner, p, sym, basePath, checkoutUrl, cartQtyMap)).join('');
+  });
+
+  const cartBadgeHtml =
+    `<button type="button" class="oz-store-cart-badge" data-oz-open-cart="true" data-oz-cart-url="${escapeHtml(cartUrl)}" aria-label="Open Cart">` +
+    `<span class="material-symbols-outlined">shopping_cart</span>` +
+    `<span class="oz-cart-count" data-oz-cart-count="true">${cartCount}</span>` +
+    `</button>`;
+
+  const scalars: Record<string, string> = {
+    StoreDisplayName: escapeHtml(store.displayName || ctx['companyName'] || 'Store'),
+    StoreUrl: basePath,
+    StoreMenuUrl: store.isDefaultLanding ? '/menu' : '/store/menu',
+    StoreCartUrl: cartUrl,
+    StoreCheckoutUrl: checkoutUrl,
+    StoreTrackOrderUrl: trackUrl,
+    StoreAccountUrl: accountUrl,
+    StoreCurrencySymbol: escapeHtml(sym),
+    StoreCartCount: String(cartCount),
+    StoreCartTotal: `${escapeHtml(sym)}${formatMoney(store.cartTotal ?? 0)}`,
+    StoreCartBadgeSlot: cartBadgeHtml,
+    StoreSearchInput: `<input type="search" class="oz-store-search-input" data-oz-store-search="true" placeholder="Search products..." />`
+  };
+
+  for (const [k, v] of Object.entries(scalars)) {
+    out = out.replace(new RegExp(`\\{\\{\\s*${k}\\s*\\}\\}`, 'gi'), v);
+  }
+
+  return out;
 }

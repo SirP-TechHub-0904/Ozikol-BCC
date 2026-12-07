@@ -103,6 +103,7 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
     public DbSet<BcpKpiPeriod> BcpKpiPeriods { get; set; } = null!;
     public DbSet<BcpUserGroup> BcpUserGroups { get; set; } = null!;
     public DbSet<BcpUserGroupPermission> BcpUserGroupPermissions { get; set; } = null!;
+    public DbSet<BcpUserGroupMembership> BcpUserGroupMemberships { get; set; } = null!;
     public DbSet<BcpUserFeatureRole> BcpUserFeatureRoles { get; set; }
     public DbSet<BcpUserNote> BcpUserNotes { get; set; }
     public DbSet<BcpActivityLog> BcpActivityLogs { get; set; }
@@ -811,6 +812,22 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
                   .WithOne(p => p.BcpUserGroup)
                   .HasForeignKey(p => p.BcpUserGroupId)
                   .OnDelete(DeleteBehavior.SetNull);
+
+            entity.HasMany(g => g.GroupMemberships)
+                  .WithOne(m => m.BcpUserGroup)
+                  .HasForeignKey(m => m.BcpUserGroupId)
+                  .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<BcpUserGroupMembership>(entity =>
+        {
+            entity.HasIndex(m => new { m.ProfileId, m.BcpUserGroupId }).IsUnique();
+            entity.HasIndex(m => m.BcpUserGroupId);
+
+            entity.HasOne(m => m.Profile)
+                  .WithMany(p => p.GroupMemberships)
+                  .HasForeignKey(m => m.ProfileId)
+                  .OnDelete(DeleteBehavior.Cascade);
         });
 
         // --- Audit & Operational Log Indexes for Fast Telemetry Queries ---

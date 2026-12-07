@@ -90,6 +90,52 @@ ${context.rawHtml}`;
   }
 }
 
+export class StoreMenuAiRule implements ICategoryAiRule {
+  readonly categoryKey = 'store_menu';
+  readonly displayName = 'Store Menu & Price List';
+  readonly targetPlaceholders = [
+    '{{ StoreDisplayName }}',
+    '{{ MenuPageTitle }}',
+    '{{ MenuPageSubtitle }}',
+    '{{ StoreUrl }}',
+    '{{ StoreMenuUrl }}',
+    '{{#each StoreCategories}}',
+    '{{#each StoreMenuCategories}}',
+    '{{ CategoryId }}',
+    '{{ CategoryTitle }}',
+    '{{ CategoryDescription }}',
+    '{{ CategoryImageUrl }}',
+    '{{#each Products}}',
+    '{{ ProductId }}',
+    '{{ ProductTitle }}',
+    '{{ ProductUrl }}',
+    '{{ ProductImageUrl }}',
+    '{{ ProductShortDescription }}',
+    '{{ ProductCurrencySymbol }}',
+    '{{ ProductPrice }}',
+    'data-oz-buy-now="{{ ProductId }}"'
+  ];
+
+  buildSurgicalPrompt(context: AiRuleContext): string {
+    return `You are an expert Ozikol Storefront CMS template engineer.
+Transform the provided HTML menu page into a canonical Ozikol Store Menu & Price List template (category: store_menu) while preserving 100% of its CSS classes and visual design.
+
+SURGICAL RULES:
+1. Keep ONE category section block inside {{#each StoreMenuCategories}}...{{/each}} using {{ CategoryId }}, {{ CategoryTitle }}, {{#if CategoryDescription}}{{ CategoryDescription }}{{/if}}, and {{#if CategoryImageUrl}}<img src="{{ CategoryImageUrl }}" ... />{{/if}}.
+2. Inside that category section, keep ONE menu item card/row inside {{#each Products}}...{{/each}} using:
+   - Image -> src="{{ ProductImageUrl }}" alt="{{ ProductTitle }}"
+   - Title & link -> href="{{ ProductUrl }}", {{ ProductTitle }}
+   - Description -> {{ ProductShortDescription }}
+   - Price -> {{ ProductCurrencySymbol }}{{ ProductPrice }}
+   - Order / Buy button -> attach data-oz-buy-now="{{ ProductId }}" (clicking takes the customer straight to checkout with the selected item!).
+3. If there is a category jump bar/tabs, keep ONE item inside {{#each StoreCategories}}...{{/each}} linking to #menu-cat-{{ CategoryId }}.
+4. Return ONLY clean transformed HTML (no markdown fences).
+
+HTML TO TRANSFORM:
+${context.rawHtml}`;
+  }
+}
+
 /**
  * AI Transformation Rule for Storefront & Product Catalog (store_catalog).
  */

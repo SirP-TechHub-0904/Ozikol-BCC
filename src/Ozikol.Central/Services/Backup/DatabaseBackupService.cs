@@ -508,18 +508,42 @@ public class DatabaseBackupService : IDatabaseBackupService
                     _logger.LogInformation("☁️ [Backup] Streaming snapshot to Cloudflare R2 ({Bucket} / {Key})...",
                         record.CloudBucketName, record.CloudStorageKey);
 
-                    var s3Client = CreateR2Client();
+                    using var s3Client = CreateR2Client();
                     using var fileTransferUtility = new TransferUtility(s3Client);
 
-                    await fileTransferUtility.UploadAsync(new TransferUtilityUploadRequest
+                    // Retry briefly if SQL Server or another reader still holds a transient handle on the .bak file
+                    const int maxUploadAttempts = 3;
+                    for (var attempt = 1; attempt <= maxUploadAttempts; attempt++)
                     {
-                        FilePath = actualLocalPath,
-                        BucketName = record.CloudBucketName,
-                        Key = record.CloudStorageKey,
-                        ContentType = "application/octet-stream",
-                        CannedACL = S3CannedACL.NoACL,
-                        DisablePayloadSigning = true
-                    }, token);
+                        try
+                        {
+                            await using var uploadStream = new FileStream(
+                                actualLocalPath,
+                                FileMode.Open,
+                                FileAccess.Read,
+                                FileShare.ReadWrite,
+                                bufferSize: 81920,
+                                useAsync: true);
+
+                            await fileTransferUtility.UploadAsync(new TransferUtilityUploadRequest
+                            {
+                                InputStream = uploadStream,
+                                AutoCloseStream = false,
+                                BucketName = record.CloudBucketName,
+                                Key = record.CloudStorageKey,
+                                ContentType = "application/octet-stream",
+                                CannedACL = S3CannedACL.NoACL,
+                                DisablePayloadSigning = true
+                            }, token);
+                            break;
+                        }
+                        catch (IOException) when (attempt < maxUploadAttempts)
+                        {
+                            _logger.LogWarning("⏳ [Backup] Transient file lock uploading {LocalFilePath} (attempt {Attempt}/{MaxAttempts}); retrying in {DelaySeconds}s...",
+                                actualLocalPath, attempt, maxUploadAttempts, attempt * 2);
+                            await Task.Delay(TimeSpan.FromSeconds(attempt * 2), token);
+                        }
+                    }
 
                     record.Status = "SyncedToCloud";
                     record.ErrorMessage = null;

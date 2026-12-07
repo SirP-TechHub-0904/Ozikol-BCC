@@ -1668,6 +1668,7 @@ export class PageSectionEditComponent implements OnInit, AfterViewInit {
     { name: 'Member Registration', url: '/auth/register' },
     { name: 'News & Blog Articles', url: '/blog' },
     { name: 'Commerce Storefront', url: '/store' },
+    { name: 'Store Menu & Price List', url: '/store/menu' },
     { name: 'Contact Us', url: '/contact' },
     { name: 'Service & Project Request', url: '/service-request' },
     { name: 'Committees & Working Groups', url: '/join-committee' }

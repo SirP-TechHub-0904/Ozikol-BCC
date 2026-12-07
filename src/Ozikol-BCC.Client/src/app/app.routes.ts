@@ -147,6 +147,8 @@ import { WorkstationsConsoleComponent } from './pages/admin/workstations/worksta
 
 // Public Storefront
 import { StoreCatalogComponent } from './pages/store/store-catalog.component';
+import { StoreMenuComponent } from './pages/store/store-menu.component';
+import { StorefrontShellComponent, StorefrontWebsiteShellComponent } from './pages/store/storefront-shell.component';
 import { StoreProductDetailsComponent } from './pages/store/store-product-details.component';
 import { StoreCartComponent } from './pages/store/store-cart.component';
 import { StoreCheckoutComponent } from './pages/store/store-checkout.component';
@@ -207,20 +209,35 @@ export const routes: Routes = [
   { path: 'feature-unavailable', redirectTo: 'auth/feature-unavailable', pathMatch: 'full' },
   { path: 'feature-not-available', redirectTo: 'auth/feature-unavailable', pathMatch: 'full' },
 
-  // Public Storefront & Commerce Catalog (both clean root paths for Default Landing Mode & /store/* aliases)
-  { path: 'store', title: 'Store', component: StoreCatalogComponent },
-  { path: 'store/product/:slug', title: 'Product Details', component: StoreProductDetailsComponent },
-  { path: 'store/cart', title: 'Shopping Cart', component: StoreCartComponent },
-  { path: 'store/checkout', title: 'Checkout', component: StoreCheckoutComponent },
-  { path: 'store/track', title: 'Track Order', component: StoreOrderTrackComponent },
-  { path: 'store/track/:orderNumber', title: 'Track Order', component: StoreOrderTrackComponent },
-  { path: 'store/account', title: 'My Orders & Account', component: StoreCustomerAccountComponent },
-  { path: 'product/:slug', title: 'Product Details', component: StoreProductDetailsComponent },
-  { path: 'cart', title: 'Shopping Cart', component: StoreCartComponent },
-  { path: 'checkout', title: 'Checkout', component: StoreCheckoutComponent },
-  { path: 'track', title: 'Track Order', component: StoreOrderTrackComponent },
-  { path: 'track/:orderNumber', title: 'Track Order', component: StoreOrderTrackComponent },
-  { path: 'my-orders', title: 'My Orders & Account', component: StoreCustomerAccountComponent },
+  // Public Storefront & Commerce Catalog wrapped in StorefrontShellComponent
+  // (hydrates active store_nav header + active Store page template + active CMS footer; leaves / landing page untouched)
+  {
+    path: '',
+    component: StorefrontWebsiteShellComponent,
+    children: [
+      { path: 'store/menu', title: 'Menu', component: StoreMenuComponent },
+      { path: 'menu', title: 'Menu', component: StoreMenuComponent },
+    ]
+  },
+  {
+    path: '',
+    component: StorefrontShellComponent,
+    children: [
+      { path: 'store', title: 'Store', component: StoreCatalogComponent },
+      { path: 'store/product/:slug', title: 'Product Details', component: StoreProductDetailsComponent },
+      { path: 'store/cart', title: 'Shopping Cart', component: StoreCartComponent },
+      { path: 'store/checkout', title: 'Checkout', component: StoreCheckoutComponent },
+      { path: 'store/track', title: 'Track Order', component: StoreOrderTrackComponent },
+      { path: 'store/track/:orderNumber', title: 'Track Order', component: StoreOrderTrackComponent },
+      { path: 'store/account', title: 'My Orders & Account', component: StoreCustomerAccountComponent },
+      { path: 'product/:slug', title: 'Product Details', component: StoreProductDetailsComponent },
+      { path: 'cart', title: 'Shopping Cart', component: StoreCartComponent },
+      { path: 'checkout', title: 'Checkout', component: StoreCheckoutComponent },
+      { path: 'track', title: 'Track Order', component: StoreOrderTrackComponent },
+      { path: 'track/:orderNumber', title: 'Track Order', component: StoreOrderTrackComponent },
+      { path: 'my-orders', title: 'My Orders & Account', component: StoreCustomerAccountComponent }
+    ]
+  },
 
   // Unified Application Shell (Console & Workspace)
   {

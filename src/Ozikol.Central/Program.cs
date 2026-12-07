@@ -62,9 +62,12 @@ builder.Services.AddScoped<ITemplateHydrationService, TemplateHydrationService>(
 builder.Services.AddMailcowSupport();
 builder.Services.AddSingleton<Ozikol_BCC.Infrastructure.Services.Email.IMailInfrastructureCredentialProvider, Ozikol.Central.Services.MasterPlatformEmailInfrastructureCredentialProvider>();
 
-// Register Dedicated Cloudinary Media Services
+// Register Dedicated Cloudinary & Cloudflare R2 Media Services
 Ozikol_BCC.CloudinaryServices.DependencyInjection.AddCloudinaryServices(builder.Services, builder.Configuration);
+builder.Services.Configure<Ozikol_BCC.Application.Configuration.CloudflareR2Settings>(builder.Configuration.GetSection("CloudflareR2"));
+builder.Services.AddScoped<Ozikol_BCC.Application.Services.Cloudflare.ICloudflareR2StorageService, Ozikol_BCC.Application.Services.Cloudflare.CloudflareR2StorageService>();
 builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<Ozikol_BCC.Application.Configuration.CloudinarySettings>, Ozikol.Central.Services.MasterPlatformCloudinaryPostConfigure>();
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<Ozikol_BCC.Application.Configuration.CloudflareR2Settings>, Ozikol.Central.Services.MasterPlatformCloudflareR2PostConfigure>();
 builder.Services.AddSingleton<Microsoft.Extensions.Options.IPostConfigureOptions<Sentry.AspNetCore.SentryAspNetCoreOptions>, Ozikol.Central.Services.MasterPlatformSentryPostConfigure>();
 
 // Configure Antiforgery Header to allow seamless AJAX submissions across Razor Pages

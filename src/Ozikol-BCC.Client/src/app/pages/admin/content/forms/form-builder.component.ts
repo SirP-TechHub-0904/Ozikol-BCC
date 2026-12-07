@@ -808,6 +808,8 @@ export class FormBuilderComponent implements OnInit, AfterViewInit {
   /** Built-in system routes available in the After-Submit Route dropdown. */
   readonly systemPages: Array<{ label: string; route: string }> = [
     { label: 'Home Page', route: '/' },
+    { label: 'Storefront', route: '/store' },
+    { label: 'Store Menu & Price List', route: '/store/menu' },
     { label: 'Blog', route: '/blog' },
     { label: 'Login', route: '/login' },
     { label: 'Register', route: '/register' },

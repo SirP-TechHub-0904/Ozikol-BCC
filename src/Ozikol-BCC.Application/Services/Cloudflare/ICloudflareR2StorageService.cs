@@ -43,6 +43,22 @@ namespace Ozikol_BCC.Application.Services.Cloudflare
         Task<bool> DeleteAssetAsync(string key);
 
         /// <summary>
+        /// Soft-deletes a Cloudflare R2 asset by moving it into the <c>trash/</c> bin prefix
+        /// (so a Cloudflare R2 30-day lifecycle rule can purge it automatically) and removing the live object key.
+        /// </summary>
+        /// <param name="keyOrUrl">The object key or public CDN URL of the asset.</param>
+        /// <returns><c>true</c> if moved to the R2 trash prefix; otherwise, <c>false</c>.</returns>
+        Task<bool> MoveToTrashAsync(string keyOrUrl);
+
+        /// <summary>
+        /// Permanently deletes all Cloudflare R2 objects under a tenant's isolated folder prefix (<c>tenants/{tenantKey}/</c>).
+        /// Invoked when a tenant is permanently purged from the platform.
+        /// </summary>
+        /// <param name="tenantKey">The tenant slug/key whose R2 folder should be deleted.</param>
+        /// <returns>The number of Cloudflare R2 objects deleted.</returns>
+        Task<int> DeleteTenantFolderAsync(string tenantKey);
+
+        /// <summary>
         /// Retrieves the raw text content of an asset from Cloudflare R2 given its object key or CDN URL.
         /// </summary>
         /// <param name="keyOrUrl">The object key or public CDN URL of the asset.</param>
