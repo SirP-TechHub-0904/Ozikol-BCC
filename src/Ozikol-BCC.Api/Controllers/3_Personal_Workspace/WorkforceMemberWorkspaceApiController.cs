@@ -315,7 +315,10 @@ namespace Ozikol_BCC.Api.Controllers
                     .Include(s => s.ClientSite)
                     .Include(s => s.Assignments)
                     .Where(s => s.TenantKey == CurrentTenantKey &&
-                                (s.Assignments.Count < s.RequiredStaffCount || s.Status == "Open" || s.Status == "PartiallyFilled" || s.Status == "Draft") &&
+                                s.Assignments.Count < s.RequiredStaffCount &&
+                                s.Status != "Cancelled" &&
+                                s.Status != "Completed" &&
+                                s.Status != "Archived" &&
                                 !s.Assignments.Any(a => a.UserId == CurrentUserId) &&
                                 s.EndsAtUtc >= nowUtc)
                     .OrderBy(s => s.StartsAtUtc)
@@ -357,8 +360,11 @@ namespace Ozikol_BCC.Api.Controllers
                 var fallbackOpen = await _db.BcpShifts
                     .AsNoTracking()
                     .Include(s => s.ClientSite)
+                    .Include(s => s.Assignments)
                     .Where(s => s.TenantKey == CurrentTenantKey &&
+                                s.Assignments.Count < s.RequiredStaffCount &&
                                 (s.Status == "Open" || s.Status == "PartiallyFilled") &&
+                                !s.Assignments.Any(a => a.UserId == CurrentUserId) &&
                                 s.EndsAtUtc >= nowUtc)
                     .OrderBy(s => s.StartsAtUtc)
                     .Select(s => new ShiftDto

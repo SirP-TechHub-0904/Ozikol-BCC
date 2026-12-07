@@ -91,9 +91,9 @@
     <meta name="twitter:image" content="https://ozikol.cloud/images/ozikol.png" />
 
     <!-- Favicon & Brand Icons -->
-    <link rel="icon" type="image/png" href="/images/oz-logo.png" />
-    <link rel="shortcut icon" type="image/png" href="/images/oz-logo.png" />
-    <link rel="apple-touch-icon" href="/images/oz-logo.png" />
+    <link rel="icon" type="image/png" href="~/images/oz-logo.png" asp-append-version="true" />
+    <link rel="shortcut icon" type="image/x-icon" href="~/favicon.ico" asp-append-version="true" />
+    <link rel="apple-touch-icon" href="~/images/oz-logo.png" asp-append-version="true" />
 
     <!-- Stylesheets -->
     <link rel="stylesheet" href="~/css/fonts.css" asp-append-version="true" />
@@ -185,8 +185,6 @@
         </div>
     </div>
 </div>    
-</li><li class="mega-menu__link-wrap">
-    <a href='/marketplace' class='mega-menu__link mega-menu__link--bold'>@SharedLocalizer["Nav_Marketplace"]</a>
 </li>
 <li class="mega-menu__link-wrap">
     <a href='/pricing' class='mega-menu__link mega-menu__link--bold'>@SharedLocalizer["Nav_Pricing"]</a>
@@ -511,7 +509,6 @@
                     <h3 class="oz-ms-col-title">@SharedLocalizer["Footer_ColPricing"]</h3>
                     <ul class="oz-ms-col-links">
                         <li><a href="/pricing" class="oz-ms-highlight-link">@SharedLocalizer["Footer_Subscription"]</a></li>
-                        <li><a href="/marketplace">@SharedLocalizer["Nav_Marketplace"]</a></li>
                         <li><a href="/marketplace/creator-program">@SharedLocalizer["Footer_CreatorProgram"]</a></li>
                         <li><a href="/developer-api">@SharedLocalizer["Footer_DeveloperApi"]</a></li>
                     </ul>

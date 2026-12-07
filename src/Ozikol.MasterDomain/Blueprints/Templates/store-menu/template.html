@@ -1,0 +1,60 @@
+<section class="oz-store-menu-page {{ CustomClass }}">
+  <div class="oz-store-menu-container">
+    <div class="oz-store-menu-header">
+      <span class="oz-store-menu-eyebrow">{{ StoreDisplayName }}</span>
+      <h1 class="oz-store-menu-title">{{ MenuPageTitle }}</h1>
+      <p class="oz-store-menu-subtitle">{{ MenuPageSubtitle }}</p>
+      {{#if StoreCategories}}
+      <div class="oz-store-menu-jump">
+        <a href="{{ StoreUrl }}" class="oz-store-menu-jump-pill">Full Storefront</a>
+        {{#each StoreCategories}}
+        <a href="#menu-cat-{{ CategoryId }}" class="oz-store-menu-jump-pill">{{ CategoryTitle }}</a>
+        {{/each}}
+      </div>
+      {{/if}}
+    </div>
+
+    {{#each StoreMenuCategories}}
+    <div id="menu-cat-{{ CategoryId }}" class="oz-store-menu-category-block">
+      <div class="oz-store-menu-cat-head">
+        {{#if CategoryImageUrl}}
+        <img src="{{ CategoryImageUrl }}" alt="{{ CategoryTitle }}" class="oz-store-menu-cat-thumb" />
+        {{/if}}
+        <div>
+          <h2 class="oz-store-menu-cat-title">{{ CategoryTitle }}</h2>
+          {{#if CategoryDescription}}
+          <p class="oz-store-menu-cat-desc">{{ CategoryDescription }}</p>
+          {{/if}}
+        </div>
+      </div>
+
+      <div class="oz-store-menu-items-grid">
+        {{#each Products}}
+        <article class="oz-store-menu-item-card">
+          {{#if ProductImageUrl}}
+          <a href="{{ ProductUrl }}" class="oz-store-menu-item-img-wrap">
+            <img src="{{ ProductImageUrl }}" alt="{{ ProductTitle }}" class="oz-store-menu-item-img" loading="lazy" />
+          </a>
+          {{/if}}
+          <div class="oz-store-menu-item-body">
+            <div class="oz-store-menu-item-top">
+              <h3 class="oz-store-menu-item-title">
+                <a href="{{ ProductUrl }}">{{ ProductTitle }}</a>
+              </h3>
+              <span class="oz-store-menu-item-price">{{ ProductCurrencySymbol }}{{ ProductPrice }}</span>
+            </div>
+            {{#if ProductShortDescription}}
+            <p class="oz-store-menu-item-desc">{{ ProductShortDescription }}</p>
+            {{/if}}
+            <div class="oz-store-menu-item-actions">
+              <button type="button" class="oz-store-menu-order-btn" data-oz-buy-now="{{ ProductId }}">Order Now</button>
+              <a href="{{ ProductUrl }}" class="oz-store-menu-details-link">Details</a>
+            </div>
+          </div>
+        </article>
+        {{/each}}
+      </div>
+    </div>
+    {{/each}}
+  </div>
+</section>

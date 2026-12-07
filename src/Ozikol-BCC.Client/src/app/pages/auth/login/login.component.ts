@@ -6,7 +6,7 @@ import { ApiService } from '../../../core/services/api.service';
 import { TenantStateService } from '../../../core/services/tenant-state.service';
 import { MultiWorkspaceService } from '../../../core/services/multi-workspace.service';
 import { OneSignalService } from '../../../core/services/onesignal.service';
-import { getReturnUrlForRole, getStoredUserRoles, canAccessRoute, canAccessConsole } from '../../../core/utils/user-role.utils';
+import { getReturnUrlForRole, getStoredUserRoles, canAccessRoute, canAccessConsole, clearUserSessionStorage } from '../../../core/utils/user-role.utils';
 import { TranslatePipe } from '../../../core/pipes/translate.pipe';
 
 @Component({
@@ -1025,23 +1025,11 @@ export class LoginComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    // If already authenticated with valid token, navigate to dashboard immediately
-    const token = localStorage.getItem('access_token');
-    if (token) {
-      try {
-        const parts = token.split('.');
-        if (parts.length === 3) {
-          const payload = JSON.parse(atob(parts[1]));
-          if (!payload.exp || Date.now() < payload.exp * 1000) {
-            const uid = payload.sub || payload.nameid || localStorage.getItem('user_id');
-            if (uid) {
-              this.oneSignal.login(uid, localStorage.getItem('tenant_key') || undefined);
-            }
-            this.navigateAfterLogin();
-            return;
-          }
-        }
-      } catch {}
+    // Option A (Strict): Entering /auth/login always clears any previous user's saved session
+    // so the Sign In form renders cleanly and never hijacks into an old account.
+    const currentUrl = (this.router.url || '').toLowerCase();
+    if (!currentUrl.includes('/console/') && !currentUrl.includes('/admin/')) {
+      clearUserSessionStorage();
     }
 
     // Load Brand Identity if available

@@ -93,6 +93,23 @@ namespace Ozikol_BCC.Api.Controllers
             delivery ??= new BcpTenantDeliverySetting();
             payment ??= new BcpTenantPaymentSetting();
 
+            StoreBannerDto? activeBanner = null;
+            try
+            {
+                var bannerTpl = await _db.TenantInstalledTemplates
+                    .AsNoTracking()
+                    .Where(t => t.CategoryKey.ToLower() == "store_banner")
+                    .OrderByDescending(t => t.IsActive)
+                    .FirstOrDefaultAsync();
+                if (!string.IsNullOrWhiteSpace(bannerTpl?.DefaultContentJson))
+                {
+                    activeBanner = System.Text.Json.JsonSerializer.Deserialize<StoreBannerDto>(
+                        bannerTpl.DefaultContentJson,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                }
+            }
+            catch { }
+
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
                 brandName = !string.IsNullOrWhiteSpace(site?.BrandName) ? site.BrandName : (site?.CompanyName ?? "Store"),
@@ -105,6 +122,7 @@ namespace Ozikol_BCC.Api.Controllers
                 averagePrepTimeMinutes = delivery.AveragePrepTimeMinutes,
                 temporarilyPaused = delivery.TemporarilyPaused,
                 pauseNoticeMessage = delivery.PauseNoticeMessage,
+                activeBanner,
                 fulfillment = new
                 {
                     delivery.EnableClickAndCollect,
@@ -128,6 +146,7 @@ namespace Ozikol_BCC.Api.Controllers
                     paystack = new { enabled = payment.PaystackEnabled && !string.IsNullOrWhiteSpace(payment.PaystackPublicKey), publicKey = payment.PaystackPublicKey },
                     flutterwave = new { enabled = payment.FlutterwaveEnabled && !string.IsNullOrWhiteSpace(payment.FlutterwavePublicKey), publicKey = payment.FlutterwavePublicKey },
                     payAtCounter = payment.EnablePayAtCounter,
+                    cashOnDelivery = payment.EnableCashOnDelivery,
                     bankTransfer = new { enabled = payment.EnableBankTransfer, instructions = payment.BankTransferInstructions }
                 },
                 tax = new
@@ -568,8 +587,8 @@ namespace Ozikol_BCC.Api.Controllers
                 TaxAmount = taxAmount,
                 TotalAmount = totalAmount,
                 Currency = currCode,
-                PaymentMethod = string.IsNullOrWhiteSpace(dto.PaymentProvider) ? "CashAtCounter" : dto.PaymentProvider.Trim(),
-                PaymentProvider = string.IsNullOrWhiteSpace(dto.PaymentProvider) ? "CashAtCounter" : dto.PaymentProvider.Trim(),
+                PaymentMethod = string.IsNullOrWhiteSpace(dto.PaymentProvider) ? (isDelivery ? "CashOnDelivery" : "CashAtCounter") : dto.PaymentProvider.Trim(),
+                PaymentProvider = string.IsNullOrWhiteSpace(dto.PaymentProvider) ? (isDelivery ? "CashOnDelivery" : "CashAtCounter") : dto.PaymentProvider.Trim(),
                 PaymentStatus = PaymentStatus.Pending,
                 OrderStatus = ProductOrderStatus.Pending,
                 CreatedAtUtc = DateTime.UtcNow,
@@ -807,6 +826,7 @@ namespace Ozikol_BCC.Api.Controllers
 
             var fullName = $"{user.FirstName} {user.LastName}".Trim();
             if (string.IsNullOrWhiteSpace(fullName)) fullName = user.Email ?? user.UserName ?? "Customer";
+            var savedAddresses = ReadSavedAddresses(user);
 
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
@@ -817,6 +837,7 @@ namespace Ozikol_BCC.Api.Controllers
                 email = user.Email ?? string.Empty,
                 phoneNumber = user.PhoneNumber ?? string.Empty,
                 lastLoginUtc = user.LastLogin,
+                savedAddresses,
                 lastDeliveryAddress = latestDeliveryOrder == null ? null : new
                 {
                     addressLine1 = latestDeliveryOrder.ShippingAddressLine1,
@@ -860,6 +881,216 @@ namespace Ozikol_BCC.Api.Controllers
                 lastName = user.LastName ?? string.Empty,
                 phoneNumber = user.PhoneNumber ?? string.Empty
             }, "Profile updated successfully."));
+        }
+
+        private async Task<Profile?> GetCurrentStoreUserAsync(bool asTracking = false)
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+            var userEmail = User.FindFirstValue(ClaimTypes.Email);
+            IQueryable<Profile> q = asTracking ? _db.Users : _db.Users.AsNoTracking();
+            Profile? user = null;
+            if (!string.IsNullOrWhiteSpace(userId))
+                user = await q.FirstOrDefaultAsync(u => u.Id == userId);
+            if (user == null && !string.IsNullOrWhiteSpace(userEmail))
+                user = await q.FirstOrDefaultAsync(u => u.Email != null && u.Email.ToLower() == userEmail.ToLower());
+            return user;
+        }
+
+        private static List<StoreCustomerAddressDto> ReadSavedAddresses(Profile user)
+        {
+            if (string.IsNullOrWhiteSpace(user.CustomAttributesJson))
+                return new List<StoreCustomerAddressDto>();
+
+            try
+            {
+                var root = System.Text.Json.Nodes.JsonNode.Parse(user.CustomAttributesJson)?.AsObject();
+                var arrNode = root?["deliveryAddresses"];
+                if (arrNode == null) return new List<StoreCustomerAddressDto>();
+
+                var list = System.Text.Json.JsonSerializer.Deserialize<List<StoreCustomerAddressDto>>(
+                    arrNode.ToJsonString(),
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                return list ?? new List<StoreCustomerAddressDto>();
+            }
+            catch
+            {
+                return new List<StoreCustomerAddressDto>();
+            }
+        }
+
+        private static void WriteSavedAddresses(Profile user, List<StoreCustomerAddressDto> addresses)
+        {
+            System.Text.Json.Nodes.JsonObject root;
+            try
+            {
+                root = (!string.IsNullOrWhiteSpace(user.CustomAttributesJson)
+                    ? System.Text.Json.Nodes.JsonNode.Parse(user.CustomAttributesJson)?.AsObject()
+                    : null) ?? new System.Text.Json.Nodes.JsonObject();
+            }
+            catch
+            {
+                root = new System.Text.Json.Nodes.JsonObject();
+            }
+
+            var jsonOpts = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
+            root["deliveryAddresses"] = System.Text.Json.JsonSerializer.SerializeToNode(addresses, jsonOpts);
+            user.CustomAttributesJson = root.ToJsonString();
+        }
+
+        /// <summary>
+        /// Retrieves the signed-in Store Customer's saved delivery addresses.
+        /// </summary>
+        [HttpGet("my-addresses")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> GetMyAddresses()
+        {
+            var user = await GetCurrentStoreUserAsync(false);
+            if (user == null)
+                return Unauthorized(ApiResponse<object>.FailureResponse("Please sign in to view saved addresses."));
+
+            return Ok(ApiResponse<object>.SuccessResponse(ReadSavedAddresses(user), "Saved delivery addresses retrieved."));
+        }
+
+        /// <summary>
+        /// Adds a new titled delivery address to the signed-in Store Customer's address book.
+        /// </summary>
+        [HttpPost("my-addresses")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> AddMyAddress([FromBody] StoreCustomerAddressDto dto)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.AddressLine1) || string.IsNullOrWhiteSpace(dto.City) || string.IsNullOrWhiteSpace(dto.PostalCode))
+                return BadRequest(ApiResponse<object>.FailureResponse("Address title, street address, city, and postal code are required."));
+
+            var user = await GetCurrentStoreUserAsync(true);
+            if (user == null)
+                return Unauthorized(ApiResponse<object>.FailureResponse("Please sign in to save addresses."));
+
+            var list = ReadSavedAddresses(user);
+            var item = new StoreCustomerAddressDto
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Title = dto.Title.Trim(),
+                RecipientName = dto.RecipientName?.Trim() ?? string.Empty,
+                RecipientPhone = dto.RecipientPhone?.Trim() ?? string.Empty,
+                AddressLine1 = dto.AddressLine1.Trim(),
+                AddressLine2 = dto.AddressLine2?.Trim() ?? string.Empty,
+                City = dto.City.Trim(),
+                State = dto.State?.Trim() ?? string.Empty,
+                PostalCode = dto.PostalCode.Trim(),
+                Country = dto.Country?.Trim() ?? string.Empty,
+                DeliveryInstructions = dto.DeliveryInstructions?.Trim() ?? string.Empty,
+                IsDefault = dto.IsDefault || list.Count == 0
+            };
+
+            if (item.IsDefault)
+            {
+                foreach (var a in list) a.IsDefault = false;
+            }
+            list.Add(item);
+            WriteSavedAddresses(user, list);
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(list, "Delivery address saved."));
+        }
+
+        /// <summary>
+        /// Updates an existing saved delivery address for the signed-in Store Customer.
+        /// </summary>
+        [HttpPut("my-addresses/{id}")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> UpdateMyAddress(string id, [FromBody] StoreCustomerAddressDto dto)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.AddressLine1) || string.IsNullOrWhiteSpace(dto.City) || string.IsNullOrWhiteSpace(dto.PostalCode))
+                return BadRequest(ApiResponse<object>.FailureResponse("Address title, street address, city, and postal code are required."));
+
+            var user = await GetCurrentStoreUserAsync(true);
+            if (user == null)
+                return Unauthorized(ApiResponse<object>.FailureResponse("Please sign in to update addresses."));
+
+            var list = ReadSavedAddresses(user);
+            var existing = list.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (existing == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Delivery address not found."));
+
+            existing.Title = dto.Title.Trim();
+            existing.RecipientName = dto.RecipientName?.Trim() ?? string.Empty;
+            existing.RecipientPhone = dto.RecipientPhone?.Trim() ?? string.Empty;
+            existing.AddressLine1 = dto.AddressLine1.Trim();
+            existing.AddressLine2 = dto.AddressLine2?.Trim() ?? string.Empty;
+            existing.City = dto.City.Trim();
+            existing.State = dto.State?.Trim() ?? string.Empty;
+            existing.PostalCode = dto.PostalCode.Trim();
+            existing.Country = dto.Country?.Trim() ?? string.Empty;
+            existing.DeliveryInstructions = dto.DeliveryInstructions?.Trim() ?? string.Empty;
+
+            if (dto.IsDefault)
+            {
+                foreach (var a in list) a.IsDefault = false;
+                existing.IsDefault = true;
+            }
+            else if (!list.Any(a => a.IsDefault) && list.Count > 0)
+            {
+                list[0].IsDefault = true;
+            }
+
+            WriteSavedAddresses(user, list);
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(list, "Delivery address updated."));
+        }
+
+        /// <summary>
+        /// Sets one of the signed-in Store Customer's saved addresses as the default delivery address.
+        /// </summary>
+        [HttpPut("my-addresses/{id}/default")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> SetDefaultMyAddress(string id)
+        {
+            var user = await GetCurrentStoreUserAsync(true);
+            if (user == null)
+                return Unauthorized(ApiResponse<object>.FailureResponse("Please sign in to update addresses."));
+
+            var list = ReadSavedAddresses(user);
+            var target = list.FirstOrDefault(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (target == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Delivery address not found."));
+
+            foreach (var a in list) a.IsDefault = false;
+            target.IsDefault = true;
+            WriteSavedAddresses(user, list);
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(list, "Default delivery address updated."));
+        }
+
+        /// <summary>
+        /// Deletes a saved delivery address from the signed-in Store Customer's address book.
+        /// </summary>
+        [HttpDelete("my-addresses/{id}")]
+        [Authorize]
+        [AllowMemberAccess]
+        public async Task<IActionResult> DeleteMyAddress(string id)
+        {
+            var user = await GetCurrentStoreUserAsync(true);
+            if (user == null)
+                return Unauthorized(ApiResponse<object>.FailureResponse("Please sign in to delete addresses."));
+
+            var list = ReadSavedAddresses(user);
+            var removed = list.RemoveAll(a => string.Equals(a.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (removed == 0)
+                return NotFound(ApiResponse<object>.FailureResponse("Delivery address not found."));
+
+            if (list.Count > 0 && !list.Any(a => a.IsDefault))
+                list[0].IsDefault = true;
+
+            WriteSavedAddresses(user, list);
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(list, "Delivery address removed."));
         }
 
         /// <summary>
@@ -1151,5 +1382,34 @@ namespace Ozikol_BCC.Api.Controllers
         public string CurrentPassword { get; set; } = string.Empty;
         /// <summary>Desired new account password.</summary>
         public string NewPassword { get; set; } = string.Empty;
+    }
+
+    /// <summary>Represents a titled delivery address saved in a Store Customer's address book.</summary>
+    public class StoreCustomerAddressDto
+    {
+        /// <summary>Unique identifier of the saved address.</summary>
+        public string Id { get; set; } = string.Empty;
+        /// <summary>Short label for the address (e.g., Home, Office, Mom's House).</summary>
+        public string Title { get; set; } = string.Empty;
+        /// <summary>Optional recipient full name when delivering to someone else.</summary>
+        public string? RecipientName { get; set; }
+        /// <summary>Optional recipient contact phone number.</summary>
+        public string? RecipientPhone { get; set; }
+        /// <summary>Street address line 1.</summary>
+        public string AddressLine1 { get; set; } = string.Empty;
+        /// <summary>Optional apartment, suite, or building details.</summary>
+        public string? AddressLine2 { get; set; }
+        /// <summary>City or town name.</summary>
+        public string City { get; set; } = string.Empty;
+        /// <summary>Optional state, county, or province.</summary>
+        public string? State { get; set; }
+        /// <summary>Postal or ZIP code.</summary>
+        public string PostalCode { get; set; } = string.Empty;
+        /// <summary>Optional country name.</summary>
+        public string? Country { get; set; }
+        /// <summary>Optional delivery notes or gate/buzzer instructions.</summary>
+        public string? DeliveryInstructions { get; set; }
+        /// <summary>Indicates whether this address is the customer's default delivery address.</summary>
+        public bool IsDefault { get; set; }
     }
 }

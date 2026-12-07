@@ -217,6 +217,18 @@ public class MasterTenantCatalog
     public int MaxStorageQuotaMb { get; set; } = 500;
 
     /// <summary>
+    /// Maximum allowed single image file upload size in megabytes (MB) for this tenant (CMS &amp; Store media).
+    /// Defaults to 10 MB. Configurable per tenant from Ozikol Central.
+    /// </summary>
+    public int MaxImageFileSizeMb { get; set; } = 10;
+
+    /// <summary>
+    /// Maximum allowed single video file upload size in megabytes (MB) for this tenant (Store &amp; media uploads).
+    /// Defaults to 50 MB. Configurable per tenant from Ozikol Central.
+    /// </summary>
+    public int MaxVideoFileSizeMb { get; set; } = 50;
+
+    /// <summary>
     /// Indicates whether this tenant has connected their own Bring-Your-Own-Storage (BYOS) credentials
     /// instead of consuming Ozikol Central's platform cloud storage (Cloudflare R2 / Central Cloudinary).
     /// </summary>

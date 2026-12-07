@@ -226,6 +226,119 @@ namespace Ozikol_BCC.Application.Services.Cloudflare
             }
         }
 
+        /// <inheritdoc />
+        public async Task<bool> MoveToTrashAsync(string keyOrUrl)
+        {
+            if (!IsConfigured() || string.IsNullOrWhiteSpace(keyOrUrl)) return false;
+
+            var sourceKey = ExtractObjectKey(keyOrUrl);
+            if (string.IsNullOrWhiteSpace(sourceKey) ||
+                sourceKey == "asset" ||
+                sourceKey.StartsWith("trash/", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var trashKey = $"trash/{DateTime.UtcNow:yyyy-MM-dd}/{sourceKey.TrimStart('/')}";
+
+            try
+            {
+                var credentials = new BasicAWSCredentials(_settings.AccessKeyId, _settings.SecretAccessKey);
+                var s3Config = new AmazonS3Config
+                {
+                    ServiceURL = $"https://{_settings.AccountId.Trim()}.r2.cloudflarestorage.com",
+                    AuthenticationRegion = "auto",
+                    ForcePathStyle = true
+                };
+
+                using var s3Client = new AmazonS3Client(credentials, s3Config);
+
+                await s3Client.CopyObjectAsync(new CopyObjectRequest
+                {
+                    SourceBucket = _settings.BucketName,
+                    SourceKey = sourceKey,
+                    DestinationBucket = _settings.BucketName,
+                    DestinationKey = trashKey
+                });
+
+                await s3Client.DeleteObjectAsync(new DeleteObjectRequest
+                {
+                    BucketName = _settings.BucketName,
+                    Key = sourceKey
+                });
+
+                _logger.LogInformation("Moved Cloudflare R2 asset {SourceKey} to trash bin {TrashKey}", sourceKey, trashKey);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to move asset {SourceKey} to Cloudflare R2 trash bin", sourceKey);
+                return false;
+            }
+        }
+
+        /// <inheritdoc />
+        public async Task<int> DeleteTenantFolderAsync(string tenantKey)
+        {
+            if (!IsConfigured() || string.IsNullOrWhiteSpace(tenantKey)) return 0;
+
+            var safeKey = Regex.Replace(tenantKey.Trim().ToLowerInvariant(), @"[^a-z0-9\-_]", "");
+            if (string.IsNullOrWhiteSpace(safeKey)) return 0;
+
+            var prefix = $"tenants/{safeKey}/";
+            int deletedCount = 0;
+
+            try
+            {
+                var credentials = new BasicAWSCredentials(_settings.AccessKeyId, _settings.SecretAccessKey);
+                var s3Config = new AmazonS3Config
+                {
+                    ServiceURL = $"https://{_settings.AccountId.Trim()}.r2.cloudflarestorage.com",
+                    AuthenticationRegion = "auto",
+                    ForcePathStyle = true
+                };
+
+                using var s3Client = new AmazonS3Client(credentials, s3Config);
+                string? continuationToken = null;
+
+                do
+                {
+                    var listResponse = await s3Client.ListObjectsV2Async(new ListObjectsV2Request
+                    {
+                        BucketName = _settings.BucketName,
+                        Prefix = prefix,
+                        ContinuationToken = continuationToken
+                    });
+
+                    var objects = listResponse.S3Objects?
+                        .Where(o => !string.IsNullOrWhiteSpace(o.Key))
+                        .Select(o => new KeyVersion { Key = o.Key })
+                        .ToList();
+
+                    if (objects != null && objects.Count > 0)
+                    {
+                        await s3Client.DeleteObjectsAsync(new DeleteObjectsRequest
+                        {
+                            BucketName = _settings.BucketName,
+                            Objects = objects
+                        });
+                        deletedCount += objects.Count;
+                    }
+
+                    continuationToken = listResponse.IsTruncated == true ? listResponse.NextContinuationToken : null;
+                }
+                while (!string.IsNullOrWhiteSpace(continuationToken));
+
+                _logger.LogInformation("Deleted {Count} Cloudflare R2 objects under tenant folder {Prefix}", deletedCount, prefix);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to delete Cloudflare R2 folder {Prefix} during tenant purge.", prefix);
+            }
+
+            return deletedCount;
+        }
+
         /// <summary>
         /// Retrieves the raw text content of an asset from Cloudflare R2 given its object key or public CDN URL.
         /// </summary>

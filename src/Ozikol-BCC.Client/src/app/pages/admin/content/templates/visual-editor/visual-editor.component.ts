@@ -139,15 +139,18 @@ export interface SectionPreset {
         <!-- Left Panel: Monaco Code Editor / Mock Data JSON -->
         <div class="editor-pane">
           <!-- Quick Token Insertion Chips Bar (Row 1: Individual Placeholders) -->
-          <div class="token-chips-bar" *ngIf="specificTokens && specificTokens.length > 0 && activeTab === 'html'">
+          <div class="token-chips-bar" *ngIf="effectiveTokens && effectiveTokens.length > 0 && activeTab === 'html'">
             <span class="chips-label">Insert Token:</span>
             <div class="chips-scroll">
               <button
                 type="button"
                 class="token-chip"
-                *ngFor="let t of specificTokens"
+                [style.background]="t.isStore ? '#ecfdf5' : null"
+                [style.color]="t.isStore ? '#047857' : null"
+                [style.border-color]="t.isStore ? '#a7f3d0' : null"
+                *ngFor="let t of effectiveTokens"
                 (click)="onTokenChipClick(t)"
-                [title]="t.label"
+                [title]="t.description || t.label"
               >
                 + {{ t.label }}
               </button>
@@ -428,6 +431,46 @@ export class VisualEditorComponent implements OnInit, OnDestroy, AfterViewInit, 
   showPresetConfirmModal: boolean = false;
   selectedPresetForApply: SectionPreset | null = null;
 
+  isStoreInstalled: boolean = false;
+  previewStoreContext: any = { enabled: false, categories: [], products: [] };
+
+  private readonly embeddedStoreTokenChips: Array<{ label: string; token: string; htmlSnippet?: string; description?: string; isStore?: boolean }> = [
+    { label: 'Store URL', token: '{{ StoreUrl }}', description: 'Public Storefront URL (/store or /)', isStore: true },
+    { label: 'Store Cart URL', token: '{{ StoreCartUrl }}', description: 'Store Cart URL', isStore: true },
+    { label: 'Store Cart Badge', token: '{{ StoreCartBadgeSlot }}', description: 'Live interactive cart badge button', isStore: true },
+    {
+      label: 'Store Categories Loop',
+      token: '{{#each StoreCategories}}',
+      htmlSnippet: `<div class="oz-store-cats-grid">\n  {{#each StoreCategories}}\n  <a href="{{ CategoryUrl }}" class="oz-store-cat-card">\n    <img src="{{ CategoryImageUrl }}" alt="{{ CategoryTitle }}" />\n    <span>{{ CategoryTitle }}</span>\n  </a>\n  {{/each}}\n</div>`,
+      description: 'Loops active Store Categories (only renders when Store is installed)',
+      isStore: true
+    },
+    {
+      label: 'Store Products Loop',
+      token: '{{#each StoreProducts}}',
+      htmlSnippet: `<div class="oz-store-prods-grid">\n  {{#each StoreProducts}}\n  <div class="oz-store-prod-card">\n    <a href="{{ ProductUrl }}"><img src="{{ ProductImageUrl }}" alt="{{ ProductTitle }}" /></a>\n    <h4>{{ ProductTitle }}</h4>\n    <div>{{ ProductCurrencySymbol }}{{ ProductPrice }}</div>\n    {{ AddToCartButton }}\n  </div>\n  {{/each}}\n</div>`,
+      description: 'Loops live Store Products (only renders when Store is installed)',
+      isStore: true
+    },
+    {
+      label: 'Store Installed Guard',
+      token: '{{#if StoreEnabled}}',
+      htmlSnippet: `{{#if StoreEnabled}}\n  <!-- Store content shown only when Store is installed -->\n{{/if}}`,
+      description: 'Wraps any Store block so it hides automatically if Store is not installed',
+      isStore: true
+    }
+  ];
+
+  get effectiveTokens(): Array<{ label: string; token: string; htmlSnippet?: string; description?: string; isStore?: boolean }> {
+    const base = this.specificTokens || [];
+    const cat = (this.category || '').toLowerCase();
+    const isDedicatedStore = cat.startsWith('store_') || cat.startsWith('store-');
+    if (!this.isStoreInstalled || isDedicatedStore) {
+      return base;
+    }
+    return [...base, ...this.embeddedStoreTokenChips];
+  }
+
   private monacoHtmlInstance: any = null;
   private monacoCssInstance: any = null;
   private monacoJsInstance: any = null;
@@ -451,7 +494,38 @@ export class VisualEditorComponent implements OnInit, OnDestroy, AfterViewInit, 
     } catch {
       this.rawJsonText = '{}';
     }
+    this.detectStoreAvailability();
     this.updatePreviewIframe();
+  }
+
+  private detectStoreAvailability(): void {
+    this.api.get<any>('StorePublicApi/bootstrap').subscribe({
+      next: (res) => {
+        const boot = res?.data;
+        this.isStoreInstalled = !!(res?.isSuccess && boot?.storefrontEnabled);
+        if (this.isStoreInstalled) {
+          this.api.get<any>('ProductsApi/public/catalog?pageSize=8').subscribe({
+            next: (catRes) => {
+              const d = catRes?.data || {};
+              this.previewStoreContext = {
+                enabled: true,
+                isDefaultLanding: boot?.storeOperatingMode === 'landing',
+                displayName: boot?.storeDisplayName || 'Store',
+                currencySymbol: d.currencySymbol || boot?.currencySymbol || '',
+                cartCount: 0,
+                categories: d.categories || [],
+                products: d.items || []
+              };
+              this.updatePreviewIframe();
+            }
+          });
+        }
+        this.cdr.detectChanges();
+      },
+      error: () => {
+        this.isStoreInstalled = false;
+      }
+    });
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -751,13 +825,18 @@ export class VisualEditorComponent implements OnInit, OnDestroy, AfterViewInit, 
     const rawCss = this.cssStyles || '';
     const rawJs = this.jsScript || '';
 
+    const previewData = {
+      ...(this.sampleContent || {}),
+      store: this.isStoreInstalled ? this.previewStoreContext : { enabled: false, categories: [], products: [] }
+    };
+
     // Hydrate template using Master Hydration Service with editor tokens and mock data
     const hydratedHtml = this.hydrationService.hydrateTemplate(
       rawHtml,
-      this.sampleContent,
+      previewData,
       {
         editorTokens: this.editorTokens,
-        previewMenuContent: this.sampleContent,
+        previewMenuContent: previewData,
         currentTenantBrandName: this.sampleContent?.brandName || 'Your Organization'
       }
     );
@@ -905,7 +984,13 @@ export class VisualEditorComponent implements OnInit, OnDestroy, AfterViewInit, 
         this.monacoHtmlInstance?.setValue(transformedHtml);
         this.htmlTemplateChange.emit(transformedHtml);
         this.updatePreviewIframe();
-        this.toast.success(`✨ Successfully injected placeholders for ${this.categoryName}!`);
+        const meta = this.templateAiService.lastExecutionInfo;
+        const metaParts: string[] = [];
+        if (meta?.providerUsed) metaParts.push(meta.providerUsed);
+        if (typeof meta?.latencyMs === 'number') metaParts.push(`${(meta.latencyMs / 1000).toFixed(1)}s`);
+        if (typeof meta?.completionTokens === 'number') metaParts.push(`${meta.completionTokens.toLocaleString()} tokens`);
+        const suffix = metaParts.length ? ` (${metaParts.join(' • ')})` : '';
+        this.toast.success(`✨ Successfully injected placeholders for ${this.categoryName}${suffix}!`);
         this.cdr.detectChanges();
       },
       error: (err) => {

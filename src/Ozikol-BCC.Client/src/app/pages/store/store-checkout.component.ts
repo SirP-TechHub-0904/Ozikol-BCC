@@ -1,11 +1,13 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { RouterModule } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { CartService, CartItem } from '../../core/services/cart.service';
 import { ApiService } from '../../core/services/api.service';
 import { ToastService } from '../../core/services/toast.service';
 import { StorePresenceService } from '../../core/services/store-presence.service';
+import { ContentHydrationService } from '../admin/content/templates/services/content-hydration.service';
 
 /**
  * Universal Store Checkout Component (/store/checkout).
@@ -17,8 +19,9 @@ import { StorePresenceService } from '../../core/services/store-presence.service
   standalone: true,
   imports: [CommonModule, RouterModule, FormsModule],
   template: `
-    <div class="checkout-shell">
-      <h1 class="page-title">Store Checkout</h1>
+    <div *ngIf="checkoutPrefixHtml" [innerHTML]="checkoutPrefixHtml" (click)="onHydratedClick($event)"></div>
+    <div class="checkout-shell" [class.in-custom-shell]="!!checkoutPrefixHtml">
+      <h1 class="page-title" *ngIf="!checkoutPrefixHtml">Store Checkout</h1>
 
       <!-- COMPLETED ORDER VIEW -->
       <div *ngIf="completedOrder" class="success-card">
@@ -74,6 +77,35 @@ import { StorePresenceService } from '../../core/services/store-presence.service
             </div>
 
             <div *ngIf="form.fulfillmentType !== 'ClickAndCollect'" class="delivery-fields">
+              <!-- Saved Address Picker (when logged in with saved addresses) -->
+              <div class="saved-addr-picker" *ngIf="savedAddresses.length > 0">
+                <div class="saved-addr-head">
+                  <label>Saved Delivery Addresses</label>
+                  <a [routerLink]="isLandingMode ? '/my-orders' : '/store/account'" [queryParams]="{ tab: 'addresses' }" class="manage-addr-link">Manage Addresses</a>
+                </div>
+                <div class="saved-addr-chips">
+                  <button
+                    type="button"
+                    *ngFor="let addr of savedAddresses"
+                    class="saved-addr-chip"
+                    [class.active]="selectedAddressId === addr.id"
+                    (click)="selectSavedAddress(addr)"
+                  >
+                    <strong>{{ addr.title }} <span class="def-dot" *ngIf="addr.isDefault">• Default</span></strong>
+                    <small>{{ addr.addressLine1 }}, {{ addr.postalCode }}</small>
+                  </button>
+                  <button
+                    type="button"
+                    class="saved-addr-chip"
+                    [class.active]="selectedAddressId === 'custom'"
+                    (click)="useCustomAddress()"
+                  >
+                    <strong>+ Other Address</strong>
+                    <small>Enter manually</small>
+                  </button>
+                </div>
+              </div>
+
               <div class="row-2">
                 <div class="field">
                   <label>Postal / ZIP Code *</label>
@@ -146,9 +178,13 @@ import { StorePresenceService } from '../../core/services/store-presence.service
                 <input type="radio" name="payProv" value="Flutterwave" [(ngModel)]="form.paymentProvider" />
                 <span><strong>Flutterwave</strong></span>
               </label>
-              <label class="pay-opt" *ngIf="bootstrap?.paymentMethods?.payAtCounter !== false">
+              <label class="pay-opt" *ngIf="form.fulfillmentType === 'ClickAndCollect' && bootstrap?.paymentMethods?.payAtCounter !== false">
                 <input type="radio" name="payProv" value="CashAtCounter" [(ngModel)]="form.paymentProvider" />
                 <span><strong>Pay at Counter</strong> (Cash or Card Machine on pickup)</span>
+              </label>
+              <label class="pay-opt" *ngIf="form.fulfillmentType !== 'ClickAndCollect' && bootstrap?.paymentMethods?.cashOnDelivery">
+                <input type="radio" name="payProv" value="CashOnDelivery" [(ngModel)]="form.paymentProvider" />
+                <span><strong>Cash on Delivery</strong> (Pay in cash when your order is delivered)</span>
               </label>
               <label class="pay-opt" *ngIf="bootstrap?.paymentMethods?.bankTransfer?.enabled">
                 <input type="radio" name="payProv" value="BankTransfer" [(ngModel)]="form.paymentProvider" />
@@ -219,19 +255,25 @@ import { StorePresenceService } from '../../core/services/store-presence.service
         </aside>
       </div>
     </div>
+    <div *ngIf="checkoutSuffixHtml" [innerHTML]="checkoutSuffixHtml" (click)="onHydratedClick($event)"></div>
   `,
   styles: [`
-    .checkout-shell { width: 100%; padding: 24px; box-sizing: border-box; }
-    .page-title { font-size: 24px; font-weight: 800; color: #0f172a; margin-bottom: 20px; }
+    .checkout-shell { width: 100%; padding: 24px; box-sizing: border-box; background: var(--oz-store-bg, #f8fafc); color: var(--oz-store-text, #0f172a); }
+    .checkout-shell.in-custom-shell { max-width: 1080px; margin: 0 auto; padding: 0 20px 24px; background: transparent; }
+    :host ::ng-deep .oz-schk { padding-bottom: 12px !important; }
+    :host ::ng-deep .oz-schk-surface,
+    :host ::ng-deep .oz-schk-tracker:empty { display: none !important; }
+    .page-title { font-size: 24px; font-weight: 800; color: var(--oz-store-text, #0f172a); margin-bottom: 20px; }
     .checkout-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 22px; align-items: start; }
     @media (max-width: 900px) { .checkout-grid { grid-template-columns: 1fr; } }
     .left-col { display: flex; flex-direction: column; gap: 16px; }
-    .box-card, .summary-card, .success-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 20px; }
+    .box-card, .summary-card, .success-card { background: var(--oz-store-surface, #fff); border: 1px solid var(--oz-store-border, #e2e8f0); border-radius: 14px; padding: 20px; }
     .box-card h3, .summary-card h3 { margin: 0 0 14px; font-size: 15px; display: flex; align-items: center; gap: 8px; color: #0f172a; }
     .box-card h3 .material-symbols-outlined { color: #0050e5; }
     .fulfill-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 14px; }
-    .f-tab { text-align: left; border: 2px solid #e2e8f0; border-radius: 10px; padding: 12px; background: #f8fafc; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
-    .f-tab.active { border-color: #0050e5; background: rgba(0,80,229,0.05); }
+    .f-tab { text-align: left; border: 2px solid #e2e8f0; border-radius: 10px; padding: 12px; background: #f8fafc; color: #0f172a; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+    .f-tab strong { color: #0f172a; }
+    .f-tab.active { border-color: #0050e5; background: rgba(0,80,229,0.05); color: #0f172a; }
     .f-tab .material-symbols-outlined { color: #0050e5; }
     .f-tab small { color: #64748b; }
     .pickup-info { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; font-size: 13px; }
@@ -244,6 +286,17 @@ import { StorePresenceService } from '../../core/services/store-presence.service
     .quote-row input { flex: 1; }
     .quote-banner { padding: 9px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 600; background: #dcfce7; color: #166534; }
     .quote-banner.err { background: #fee2e2; color: #dc2626; }
+    .saved-addr-picker { margin-bottom: 14px; padding: 12px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; }
+    .saved-addr-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .saved-addr-head label { font-size: 12.5px; font-weight: 700; color: #334155; }
+    .manage-addr-link { font-size: 12px; font-weight: 600; color: #0050e5; text-decoration: none; }
+    .manage-addr-link:hover { text-decoration: underline; }
+    .saved-addr-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+    .saved-addr-chip { text-align: left; padding: 8px 12px; border-radius: 9px; border: 1.5px solid #cbd5e1; background: #fff; color: #0f172a; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 140px; }
+    .saved-addr-chip.active { border-color: #0050e5; background: #eff6ff; color: #0f172a; }
+    .saved-addr-chip strong { font-size: 12.5px; color: #0f172a; }
+    .saved-addr-chip small { font-size: 11px; color: #64748b; }
+    .def-dot { color: #0050e5; font-weight: 700; }
     .pay-options { display: flex; flex-direction: column; gap: 10px; }
     .pay-opt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 13px; cursor: pointer; }
     .bank-box { margin-top: 10px; padding: 10px 12px; background: #f8fafc; border-radius: 8px; font-size: 12.5px; white-space: pre-wrap; }
@@ -274,10 +327,17 @@ import { StorePresenceService } from '../../core/services/store-presence.service
     .btn-outline { background: #fff; color: #0f172a; border: 1px solid #cbd5e1; padding: 9px 14px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 13px; cursor: pointer; }
   `]
 })
-export class StoreCheckoutComponent implements OnInit {
+export class StoreCheckoutComponent implements OnInit, OnDestroy {
   cartItems: CartItem[] = [];
   bootstrap: any = null;
   currencySymbol = '';
+  isLandingMode = false;
+
+  // Active DB Template Hydration State (store_checkout)
+  activeCheckoutTemplate: any = null;
+  checkoutPrefixHtml: SafeHtml | null = null;
+  checkoutSuffixHtml: SafeHtml | null = null;
+  private readonly styleElementId = 'oz-store-checkout-tpl-css';
   deliveryFee = 0;
   quoteEligible = true;
   quoteMessage = '';
@@ -289,6 +349,9 @@ export class StoreCheckoutComponent implements OnInit {
   isValidatingCoupon = false;
   appliedCoupon: { code: string; title: string; couponScope: string; discountAmount: number; message: string } | null = null;
   couponError = '';
+  savedAddresses: any[] = [];
+  selectedAddressId = '';
+  private loggedInProfile: any = null;
 
   form: any = {
     fulfillmentType: 'ClickAndCollect',
@@ -308,7 +371,10 @@ export class StoreCheckoutComponent implements OnInit {
     private cartService: CartService,
     private api: ApiService,
     private toast: ToastService,
-    private presence: StorePresenceService
+    private presence: StorePresenceService,
+    private router: Router,
+    private sanitizer: DomSanitizer,
+    private contentHydrator: ContentHydrationService
   ) {}
 
   ngOnInit(): void {
@@ -319,14 +385,143 @@ export class StoreCheckoutComponent implements OnInit {
         if (res?.isSuccess && res.data) {
           this.bootstrap = res.data;
           this.currencySymbol = res.data.currencySymbol || '';
-          if (res.data.paymentMethods?.stripe?.enabled) this.form.paymentProvider = 'Stripe';
-          else if (res.data.paymentMethods?.paystack?.enabled) this.form.paymentProvider = 'Paystack';
-          else if (res.data.paymentMethods?.paypal?.enabled) this.form.paymentProvider = 'PayPal';
-          else if (res.data.paymentMethods?.flutterwave?.enabled) this.form.paymentProvider = 'Flutterwave';
-          else this.form.paymentProvider = 'CashAtCounter';
+          this.isLandingMode = res.data.storeOperatingMode === 'landing';
+          this.selectDefaultPaymentProvider();
+          if (this.activeCheckoutTemplate) this.rebuildHydratedCheckout();
         }
       }
     });
+    this.prefillLoggedInCustomer();
+    this.api.get<any>('WebsiteContentApi/theme/active-templates').subscribe({
+      next: (res) => {
+        const list: any[] = res?.data || [];
+        const tpl = list.find(t => (t.categoryKey || '').toLowerCase() === 'store_checkout' && t.htmlTemplate);
+        if (tpl) {
+          this.activeCheckoutTemplate = tpl;
+          this.injectTemplateCss(tpl.cssStyles || '');
+          this.rebuildHydratedCheckout();
+        }
+      },
+      error: () => { /* gracefully stay on built-in checkout */ }
+    });
+  }
+
+  ngOnDestroy(): void {
+    const el = document.getElementById(this.styleElementId);
+    if (el) el.remove();
+  }
+
+  private prefillLoggedInCustomer(): void {
+    const token = localStorage.getItem('token') || localStorage.getItem('access_token') || localStorage.getItem('oz_token');
+    if (!token || token.length <= 10) return;
+
+    this.api.get<any>('StorePublicApi/my-profile').subscribe({
+      next: (res) => {
+        const d = res?.data;
+        if (!d) return;
+        this.loggedInProfile = d;
+        const fullName = (d.fullName || `${d.firstName || ''} ${d.lastName || ''}`.trim()).trim();
+        if (!this.form.customerName && fullName) {
+          this.form.customerName = fullName;
+        }
+        if (!this.form.customerEmail && d.email) {
+          this.form.customerEmail = d.email;
+        }
+        if (!this.form.customerPhone && d.phoneNumber) {
+          this.form.customerPhone = d.phoneNumber;
+        }
+        this.savedAddresses = Array.isArray(d.savedAddresses) ? d.savedAddresses : [];
+        if (this.savedAddresses.length > 0 && !this.form.shippingAddressLine1) {
+          const def = this.savedAddresses.find((a: any) => a.isDefault) || this.savedAddresses[0];
+          this.selectSavedAddress(def, false);
+        }
+      },
+      error: () => { /* guest or expired session — leave editable */ }
+    });
+  }
+
+  selectSavedAddress(addr: any, triggerQuote = true): void {
+    if (!addr) return;
+    this.selectedAddressId = addr.id;
+    this.form.shippingAddressLine1 = [addr.addressLine1, addr.addressLine2].filter(Boolean).join(', ');
+    this.form.shippingCity = addr.city || '';
+    this.form.shippingPostalCode = addr.postalCode || '';
+    if (addr.recipientName) {
+      this.form.customerName = addr.recipientName;
+    } else if (this.loggedInProfile) {
+      this.form.customerName = (this.loggedInProfile.fullName || `${this.loggedInProfile.firstName || ''} ${this.loggedInProfile.lastName || ''}`.trim()).trim();
+    }
+    if (addr.recipientPhone) {
+      this.form.customerPhone = addr.recipientPhone;
+    } else if (this.loggedInProfile?.phoneNumber) {
+      this.form.customerPhone = this.loggedInProfile.phoneNumber;
+    }
+    if (addr.deliveryInstructions) {
+      this.form.customerOrderNotes = addr.deliveryInstructions;
+    }
+    if (triggerQuote && this.form.fulfillmentType !== 'ClickAndCollect') {
+      this.checkDeliveryQuote();
+    }
+  }
+
+  useCustomAddress(): void {
+    this.selectedAddressId = 'custom';
+    this.form.shippingAddressLine1 = '';
+    this.form.shippingCity = '';
+    this.form.shippingPostalCode = '';
+    if (this.loggedInProfile) {
+      this.form.customerName = (this.loggedInProfile.fullName || `${this.loggedInProfile.firstName || ''} ${this.loggedInProfile.lastName || ''}`.trim()).trim();
+      this.form.customerPhone = this.loggedInProfile.phoneNumber || '';
+    }
+  }
+
+  private injectTemplateCss(css: string): void {
+    let styleEl = document.getElementById(this.styleElementId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = this.styleElementId;
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = css || '';
+  }
+
+  private rebuildHydratedCheckout(): void {
+    if (!this.activeCheckoutTemplate?.htmlTemplate) {
+      this.checkoutPrefixHtml = null;
+      this.checkoutSuffixHtml = null;
+      return;
+    }
+
+    const html = this.contentHydrator.hydrate(
+      this.activeCheckoutTemplate.htmlTemplate,
+      {
+        companyName: localStorage.getItem('tenant_name') || 'Store',
+        store: { isDefaultLanding: this.isLandingMode }
+      } as any,
+      'store_checkout'
+    );
+
+    const slotMarker = '<div class="oz-slot-checkout" data-oz-slot="store-checkout"></div>';
+    const idx = html.indexOf(slotMarker);
+    if (idx >= 0) {
+      this.checkoutPrefixHtml = this.sanitizer.bypassSecurityTrustHtml(html.slice(0, idx));
+      this.checkoutSuffixHtml = this.sanitizer.bypassSecurityTrustHtml(html.slice(idx + slotMarker.length));
+    } else {
+      this.checkoutPrefixHtml = this.sanitizer.bypassSecurityTrustHtml(html);
+      this.checkoutSuffixHtml = null;
+    }
+  }
+
+  onHydratedClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    const link = target?.closest('a[href]') as HTMLAnchorElement | null;
+    if (link) {
+      const href = link.getAttribute('href') || '';
+      if (href.startsWith('/')) {
+        event.preventDefault();
+        this.router.navigateByUrl(href);
+      }
+    }
   }
 
   get subtotal(): number {
@@ -351,8 +546,26 @@ export class StoreCheckoutComponent implements OnInit {
     return Math.max(0, this.subtotal + fee + addTax - this.couponDiscount);
   }
 
+  private selectDefaultPaymentProvider(): void {
+    const pm = this.bootstrap?.paymentMethods;
+    if (!pm) return;
+    if (pm.stripe?.enabled) this.form.paymentProvider = 'Stripe';
+    else if (pm.paystack?.enabled) this.form.paymentProvider = 'Paystack';
+    else if (pm.paypal?.enabled) this.form.paymentProvider = 'PayPal';
+    else if (pm.flutterwave?.enabled) this.form.paymentProvider = 'Flutterwave';
+    else if (this.form.fulfillmentType === 'ClickAndCollect' && pm.payAtCounter !== false) this.form.paymentProvider = 'CashAtCounter';
+    else if (this.form.fulfillmentType !== 'ClickAndCollect' && pm.cashOnDelivery) this.form.paymentProvider = 'CashOnDelivery';
+    else if (pm.bankTransfer?.enabled) this.form.paymentProvider = 'BankTransfer';
+    else this.form.paymentProvider = this.form.fulfillmentType === 'ClickAndCollect' ? 'CashAtCounter' : 'CashOnDelivery';
+  }
+
   setFulfillment(mode: 'ClickAndCollect' | 'LocalDelivery'): void {
     this.form.fulfillmentType = mode;
+    if (mode === 'ClickAndCollect' && this.form.paymentProvider === 'CashOnDelivery') {
+      this.selectDefaultPaymentProvider();
+    } else if (mode !== 'ClickAndCollect' && this.form.paymentProvider === 'CashAtCounter') {
+      this.selectDefaultPaymentProvider();
+    }
     if (mode === 'ClickAndCollect') {
       this.deliveryFee = 0;
       this.quoteEligible = true;

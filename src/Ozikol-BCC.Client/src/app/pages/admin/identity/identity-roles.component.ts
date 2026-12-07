@@ -46,6 +46,8 @@ interface CapabilityScope {
   description: string;
   scope: 'None' | 'ReadOnly' | 'FeatureEdit' | 'GlobalEdit';
   isPaid?: boolean;
+  isSubRole?: boolean;
+  parentKey?: string;
 }
 
 /**
@@ -305,18 +307,67 @@ interface GroupMemberPreview {
                 </div>
               </div>
 
-              <!-- Section 1: System Roles (Core Modules) -->
+              <!-- Unified Capability & Feature Roles Matrix -->
               <div class="blueprint-subsection">
                 <div class="subsection-header">
-                  <div class="header-icon-pill" style="background: rgba(67,56,202,0.08); color: #4338ca;">
-                    <span class="material-symbols-outlined">dataset</span>
+                  <div class="header-icon-pill" style="background: rgba(0,80,229,0.08); color: #0050e5;">
+                    <span class="material-symbols-outlined">shield_person</span>
                   </div>
                   <div>
                     <div class="header-title-row">
-                      <h5>System Roles (Core Modules)</h5>
-                      <span class="section-count-badge badge-identity">{{ editingCoreCapabilities.length }} Roles</span>
+                      <h5>System &amp; Feature Roles</h5>
+                      <span class="section-count-badge badge-identity">{{ editingGroupCapabilities.length }} Total</span>
                     </div>
-                    <p class="subsection-desc">Standard built-in platform capabilities matching the core workspace sidebar navigation.</p>
+                    <p class="subsection-desc">Unified permission matrix across core System modules and active Features. Enabling Full Access on a feature automatically locks its sub-roles.</p>
+                  </div>
+                </div>
+
+                <!-- Search & Type Filter Toolbar -->
+                <div class="paid-roles-toolbar">
+                  <div class="paid-search-box">
+                    <span class="material-symbols-outlined search-icon">search</span>
+                    <input
+                      type="text"
+                      class="paid-search-input"
+                      [(ngModel)]="paidRoleSearchTerm"
+                      (ngModelChange)="onPaidRoleSearchChange()"
+                      placeholder="Search system roles, features, or sub-roles (e.g. Store, Refunds, Shifts)..."
+                    />
+                    <button
+                      type="button"
+                      class="paid-search-clear"
+                      *ngIf="paidRoleSearchTerm"
+                      (click)="paidRoleSearchTerm = ''; onPaidRoleSearchChange()"
+                      title="Clear search"
+                    >
+                      <span class="material-symbols-outlined">close</span>
+                    </button>
+                  </div>
+                  <div class="role-filter-pills">
+                    <button
+                      type="button"
+                      class="role-filter-pill"
+                      [class.active]="roleTypeFilter === 'all'"
+                      (click)="setRoleTypeFilter('all')"
+                    >
+                      All ({{ editingGroupCapabilities.length }})
+                    </button>
+                    <button
+                      type="button"
+                      class="role-filter-pill"
+                      [class.active]="roleTypeFilter === 'system'"
+                      (click)="setRoleTypeFilter('system')"
+                    >
+                      System ({{ editingCoreCapabilities.length }})
+                    </button>
+                    <button
+                      type="button"
+                      class="role-filter-pill"
+                      [class.active]="roleTypeFilter === 'feature'"
+                      (click)="setRoleTypeFilter('feature')"
+                    >
+                      Feature ({{ editingPaidCapabilities.length }})
+                    </button>
                   </div>
                 </div>
 
@@ -324,155 +375,139 @@ interface GroupMemberPreview {
                   <table class="blueprint-table">
                     <thead>
                       <tr>
-                        <th style="min-width: 240px;">System Role</th>
-                        <th style="min-width: 260px;">Description &amp; Operational Scope</th>
-                        <th style="width: 360px;">Assigned Action Role</th>
+                        <th style="min-width: 240px;">Role / Capability</th>
+                        <th style="width: 155px;">Type</th>
+                        <th style="min-width: 240px;">Description &amp; Scope</th>
+                        <th style="width: 340px;">Assigned Action Role</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr *ngFor="let item of editingCoreCapabilities">
+                      <tr *ngFor="let item of paginatedUnifiedCapabilities"
+                          [class.parent-feature-row]="item.isPaid && !item.isSubRole"
+                          [class.sub-role-row]="item.isSubRole"
+                          [class.sub-role-locked]="isSubRoleLocked(item)">
                         <td>
-                          <div class="feat-cell">
-                            <span class="material-symbols-outlined feat-icon" [style.color]="editingGroup.colorBadge || '#0050E5'">{{ item.icon }}</span>
-                            <div>
+                          <div class="feat-cell" [class.sub-role-indent]="item.isSubRole">
+                            <span *ngIf="item.isSubRole" class="sub-tree-branch" aria-hidden="true"></span>
+                            <span class="material-symbols-outlined feat-icon"
+                                  [style.color]="!item.isPaid ? (editingGroup.colorBadge || '#0050E5') : (item.isSubRole ? '#64748B' : '#059669')">{{ item.icon }}</span>
+                            <div class="feat-title-inline">
                               <strong>{{ item.name }}</strong>
-                              <span class="cat-tag">{{ item.category }}</span>
+                              <span *ngIf="item.isPaid && !item.isSubRole" class="full-access-tag">Full Access</span>
                             </div>
                           </div>
+                        </td>
+                        <td>
+                          <span *ngIf="!item.isPaid" class="role-type-badge role-type-system">System</span>
+                          <span *ngIf="item.isPaid && !item.isSubRole" class="role-type-badge role-type-feature">Feature</span>
+                          <span *ngIf="item.isPaid && item.isSubRole" class="role-type-badge role-type-sub">Feature &middot; Sub-Role</span>
                         </td>
                         <td>
                           <span class="feat-desc">{{ item.description }}</span>
                         </td>
                         <td>
-                          <div class="segmented-role-control">
-                            <button
-                              type="button"
-                              class="seg-btn seg-none"
-                              [class.active]="item.scope === 'None'"
-                              (click)="item.scope = 'None'"
-                              [disabled]="editingGroup.isAdmin"
-                              title="No access"
-                            >
-                              <span class="material-symbols-outlined">block</span>
-                              <span>None</span>
-                            </button>
-                            <button
-                              type="button"
-                              class="seg-btn seg-readonly"
-                              [class.active]="item.scope === 'ReadOnly'"
-                              (click)="item.scope = 'ReadOnly'"
-                              [disabled]="editingGroup.isAdmin"
-                              title="Read Only access"
-                            >
-                              <span class="material-symbols-outlined">visibility</span>
-                              <span>Read Only</span>
-                            </button>
-                            <button
-                              type="button"
-                              class="seg-btn seg-feature"
-                              [class.active]="item.scope === 'FeatureEdit'"
-                              (click)="item.scope = 'FeatureEdit'"
-                              [disabled]="editingGroup.isAdmin"
-                              title="Feature Editor access"
-                            >
-                              <span class="material-symbols-outlined">edit_note</span>
-                              <span>Feature Editor</span>
-                            </button>
-                          </div>
+                          <ng-container *ngIf="isSubRoleLocked(item); else unlockedRoleControl">
+                            <div class="inherited-pill" [class.inherited-editor]="getParentFeatureScope(item.parentKey) === 'FeatureEdit'">
+                              <span class="material-symbols-outlined">lock</span>
+                              <span>
+                                Inherited: {{ getParentFeatureScope(item.parentKey) === 'FeatureEdit' ? 'Feature Editor' : 'Read Only' }}
+                              </span>
+                            </div>
+                          </ng-container>
+                          <ng-template #unlockedRoleControl>
+                            <div class="segmented-role-control">
+                              <button
+                                type="button"
+                                class="seg-btn seg-none"
+                                [class.active]="item.scope === 'None'"
+                                (click)="item.scope = 'None'"
+                                [disabled]="editingGroup.isAdmin"
+                                title="No access"
+                              >
+                                <span class="material-symbols-outlined">block</span>
+                                <span>None</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="seg-btn seg-readonly"
+                                [class.active]="item.scope === 'ReadOnly'"
+                                (click)="item.scope = 'ReadOnly'"
+                                [disabled]="editingGroup.isAdmin"
+                                title="Read Only access"
+                              >
+                                <span class="material-symbols-outlined">visibility</span>
+                                <span>Read Only</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="seg-btn seg-feature"
+                                [class.active]="item.scope === 'FeatureEdit'"
+                                (click)="item.scope = 'FeatureEdit'"
+                                [disabled]="editingGroup.isAdmin"
+                                title="Feature Editor access"
+                              >
+                                <span class="material-symbols-outlined">edit_note</span>
+                                <span>Feature Editor</span>
+                              </button>
+                            </div>
+                          </ng-template>
+                        </td>
+                      </tr>
+                      <tr *ngIf="paginatedUnifiedCapabilities.length === 0">
+                        <td colspan="4" class="paid-search-empty">
+                          No roles match "{{ paidRoleSearchTerm }}".
                         </td>
                       </tr>
                     </tbody>
                   </table>
-                </div>
-              </div>
 
-              <!-- Section 2: Feature & Paid Roles (Subscribed Modular Add-ons) -->
-              <div class="blueprint-subsection mt-4">
-                <div class="subsection-header">
-                  <div class="header-icon-pill" style="background: rgba(16,185,129,0.08); color: #10b981;">
-                    <span class="material-symbols-outlined">workspace_premium</span>
-                  </div>
-                  <div>
-                    <div class="header-title-row">
-                      <h5>Feature &amp; Paid Roles</h5>
-                      <span class="section-count-badge badge-editor">{{ editingPaidCapabilities.length }} Active</span>
+                  <!-- Canonical Pagination Footer -->
+                  <div class="blueprint-pagination-bar" *ngIf="filteredUnifiedRoleItems.length > 0">
+                    <div class="bp-pg-left">
+                      <span>Show</span>
+                      <select
+                        class="paid-page-select"
+                        [(ngModel)]="paidRolesPerPage"
+                        (ngModelChange)="onPaidRolesPerPageChange()"
+                      >
+                        <option [ngValue]="10">10</option>
+                        <option [ngValue]="20">20</option>
+                        <option [ngValue]="50">50</option>
+                        <option [ngValue]="0">All</option>
+                      </select>
+                      <span>entries per page</span>
+                      <span class="bp-pg-sep">&middot;</span>
+                      <span>Showing <strong>{{ paidRolesRangeStart }}–{{ paidRolesRangeEnd }}</strong> of <strong>{{ filteredUnifiedRoleItems.length }}</strong></span>
                     </div>
-                    <p class="subsection-desc">Dynamic domain capabilities unlocked exclusively by active workspace subscription add-ons.</p>
-                  </div>
-                </div>
-
-                <div class="blueprint-table-wrap" [class.table-disabled]="editingGroup.isAdmin" *ngIf="editingPaidCapabilities.length > 0">
-                  <table class="blueprint-table">
-                    <thead>
-                      <tr>
-                        <th style="min-width: 240px;">Feature Role</th>
-                        <th style="min-width: 260px;">Description &amp; Modular Scope</th>
-                        <th style="width: 360px;">Assigned Action Role</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr *ngFor="let item of editingPaidCapabilities">
-                        <td>
-                          <div class="feat-cell">
-                            <span class="material-symbols-outlined feat-icon" style="color: #10b981;">{{ item.icon }}</span>
-                            <div>
-                              <strong>{{ item.name }}</strong>
-                              <span class="role-pill-badge badge-feature" style="margin-left: 0; margin-top: 3px; display: inline-block;">Paid Feature</span>
-                            </div>
-                          </div>
-                        </td>
-                        <td>
-                          <span class="feat-desc">{{ item.description }}</span>
-                        </td>
-                        <td>
-                          <div class="segmented-role-control">
-                            <button
-                              type="button"
-                              class="seg-btn seg-none"
-                              [class.active]="item.scope === 'None'"
-                              (click)="item.scope = 'None'"
-                              [disabled]="editingGroup.isAdmin"
-                              title="No access"
-                            >
-                              <span class="material-symbols-outlined">block</span>
-                              <span>None</span>
-                            </button>
-                            <button
-                              type="button"
-                              class="seg-btn seg-readonly"
-                              [class.active]="item.scope === 'ReadOnly'"
-                              (click)="item.scope = 'ReadOnly'"
-                              [disabled]="editingGroup.isAdmin"
-                              title="Read Only access"
-                            >
-                              <span class="material-symbols-outlined">visibility</span>
-                              <span>Read Only</span>
-                            </button>
-                            <button
-                              type="button"
-                              class="seg-btn seg-feature"
-                              [class.active]="item.scope === 'FeatureEdit'"
-                              (click)="item.scope = 'FeatureEdit'"
-                              [disabled]="editingGroup.isAdmin"
-                              title="Feature Editor access"
-                            >
-                              <span class="material-symbols-outlined">edit_note</span>
-                              <span>Feature Editor</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-
-                <div class="empty-paid-state-blueprint" *ngIf="editingPaidCapabilities.length === 0">
-                  <div class="empty-paid-icon-sm">
-                    <span class="material-symbols-outlined">workspace_premium</span>
-                  </div>
-                  <div>
-                    <h6>No Active Paid Feature Add-Ons Subscribed</h6>
-                    <p>When paid capabilities (such as Workforce, Shifts &amp; Rotas, Commerce Studio, or Marketing Studio) are activated in Billing &amp; Subscriptions, their dedicated authority roles will automatically appear here for blueprint access assignment.</p>
+                    <div class="bp-pg-right">
+                      <button
+                        type="button"
+                        class="bp-page-num-btn"
+                        [disabled]="paidRolesPage <= 1"
+                        (click)="setPaidRolesPage(paidRolesPage - 1)"
+                        aria-label="Previous page"
+                      >
+                        <span class="material-symbols-outlined">chevron_left</span>
+                      </button>
+                      <button
+                        type="button"
+                        *ngFor="let p of unifiedPageNumbers"
+                        class="bp-page-num-btn"
+                        [class.active]="p === paidRolesPage"
+                        (click)="setPaidRolesPage(p)"
+                      >
+                        {{ p }}
+                      </button>
+                      <button
+                        type="button"
+                        class="bp-page-num-btn"
+                        [disabled]="paidRolesPage >= paidRolesTotalPages"
+                        (click)="setPaidRolesPage(paidRolesPage + 1)"
+                        aria-label="Next page"
+                      >
+                        <span class="material-symbols-outlined">chevron_right</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1512,6 +1547,314 @@ interface GroupMemberPreview {
       vertical-align: middle;
     }
     .blueprint-table tr:last-child td { border-bottom: none; }
+    .blueprint-table tr.parent-feature-row {
+      background: rgba(0, 80, 229, 0.025);
+    }
+    .blueprint-table tr.parent-feature-row td {
+      border-top: 1px solid #e2e8f0;
+    }
+    .blueprint-table tr.sub-role-row td {
+      padding-top: 10px;
+      padding-bottom: 10px;
+      background: #ffffff;
+    }
+    .blueprint-table tr.sub-role-row.sub-role-locked td {
+      opacity: 0.62;
+      background: #f8fafc;
+    }
+    .sub-role-indent {
+      padding-left: 24px;
+      position: relative;
+    }
+    .sub-tree-branch {
+      position: absolute;
+      left: 8px;
+      top: -12px;
+      width: 12px;
+      height: 24px;
+      border-left: 1.5px solid #cbd5e1;
+      border-bottom: 1.5px solid #cbd5e1;
+      border-bottom-left-radius: 5px;
+    }
+    .feat-title-inline {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .full-access-tag {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(0, 80, 229, 0.1);
+      color: #0050e5;
+    }
+    .sub-role-badge {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #e2e8f0;
+    }
+    .inherited-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+    }
+    .inherited-pill.inherited-editor {
+      background: #ecfdf5;
+      color: #047857;
+      border-color: #a7f3d0;
+    }
+    .inherited-pill .material-symbols-outlined {
+      font-size: 15px;
+    }
+
+    /* Feature & Paid Roles Search + Pagination */
+    .paid-roles-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .paid-search-box {
+      position: relative;
+      flex: 1 1 280px;
+      max-width: 440px;
+      display: flex;
+      align-items: center;
+    }
+    .paid-search-box .search-icon {
+      position: absolute;
+      left: 11px;
+      font-size: 18px;
+      color: #64748b;
+      pointer-events: none;
+    }
+    .paid-search-input {
+      width: 100%;
+      height: 38px;
+      padding: 0 34px 0 36px;
+      border-radius: 9px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-size: 13px;
+      color: #0f172a;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .paid-search-input:focus {
+      outline: none;
+      border-color: #0050e5;
+      box-shadow: 0 0 0 3px rgba(0, 80, 229, 0.12);
+    }
+    .paid-search-clear {
+      position: absolute;
+      right: 6px;
+      border: none;
+      background: transparent;
+      color: #64748b;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 4px;
+      border-radius: 6px;
+    }
+    .paid-search-clear:hover { color: #0f172a; background: #f1f5f9; }
+    .paid-search-clear .material-symbols-outlined { font-size: 16px; }
+    .paid-per-page-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #475569;
+    }
+    .paid-page-select {
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .paid-search-empty {
+      text-align: center;
+      padding: 24px 16px !important;
+      color: #64748b;
+      font-size: 13px;
+    }
+    .paid-roles-pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+      padding: 8px 4px 0 4px;
+      font-size: 12.5px;
+      color: #475569;
+    }
+    .pg-filtered-note { color: #64748b; margin-left: 4px; }
+    .paid-pg-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .paid-pg-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 34px;
+      padding: 0 11px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #1e293b;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .paid-pg-btn:hover:not(:disabled) {
+      border-color: #0050e5;
+      color: #0050e5;
+      background: #eff6ff;
+    }
+    .paid-pg-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .paid-pg-btn .material-symbols-outlined { font-size: 17px; }
+    .paid-pg-indicator {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: #334155;
+      padding: 0 4px;
+    }
+
+    /* Unified Roles Table: Type Badges, Filter Pills & Canonical Pagination Bar */
+    .role-filter-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .role-filter-pill {
+      height: 36px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #475569;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .role-filter-pill:hover { border-color: #0050e5; color: #0050e5; }
+    .role-filter-pill.active {
+      background: #0050e5;
+      border-color: #0050e5;
+      color: #ffffff;
+    }
+    .role-type-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .role-type-system {
+      background: #eef2ff;
+      color: #4338ca;
+      border: 1px solid #e0e7ff;
+    }
+    .role-type-feature {
+      background: #ecfdf5;
+      color: #047857;
+      border: 1px solid #d1fae5;
+    }
+    .role-type-sub {
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #e2e8f0;
+    }
+    .blueprint-pagination-bar {
+      padding: 14px 18px;
+      background: #ffffff;
+      border-top: 1px solid #f1f5f9;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .bp-pg-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: #64748b;
+      flex-wrap: wrap;
+    }
+    .bp-pg-sep { color: #cbd5e1; }
+    .bp-pg-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .bp-page-num-btn {
+      min-width: 34px;
+      height: 34px;
+      padding: 0 9px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #475569;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s ease;
+    }
+    .bp-page-num-btn .material-symbols-outlined { font-size: 18px; }
+    .bp-page-num-btn:hover:not(:disabled):not(.active) {
+      border-color: #0050e5;
+      color: #0050e5;
+    }
+    .bp-page-num-btn.active {
+      background: #0050e5;
+      border-color: #0050e5;
+      color: #ffffff;
+    }
+    .bp-page-num-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
     .feat-cell {
       display: flex;
       align-items: center;
@@ -2820,10 +3163,162 @@ export class IdentityRolesComponent implements OnInit {
   }
 
   /**
-   * Filtered list of Subscribed Paid Feature capabilities (dynamic add-ons).
+   * Filtered list of Subscribed Paid Feature capabilities (parent features + their nested sub-roles).
    */
   get editingPaidCapabilities(): CapabilityScope[] {
     return this.editingGroupCapabilities.filter(c => !!c.isPaid);
+  }
+
+  /**
+   * Count of top-level active paid features (excluding nested sub-roles).
+   */
+  get editingPaidFeatureCount(): number {
+    return this.editingGroupCapabilities.filter(c => !!c.isPaid && !c.isSubRole).length;
+  }
+
+  // Unified Item-based Search, Type Filter & Pagination state for System + Feature Roles
+  paidRoleSearchTerm = '';
+  roleTypeFilter: 'all' | 'system' | 'feature' = 'all';
+  paidRolesPerPage = 10;
+  paidRolesPage = 1;
+
+  /**
+   * Unified, searchable & filterable list of all System + Feature + Sub-Role items.
+   */
+  get filteredUnifiedRoleItems(): CapabilityScope[] {
+    let list = this.editingGroupCapabilities;
+    if (this.roleTypeFilter === 'system') {
+      list = list.filter(item => !item.isPaid);
+    } else if (this.roleTypeFilter === 'feature') {
+      list = list.filter(item => !!item.isPaid);
+    }
+
+    const q = (this.paidRoleSearchTerm || '').trim().toLowerCase();
+    if (!q) return list;
+
+    return list.filter(item => {
+      const typeLabel = !item.isPaid ? 'system' : (item.isSubRole ? 'feature sub-role' : 'feature');
+      return (item.name || '').toLowerCase().includes(q) ||
+        (item.key || '').toLowerCase().includes(q) ||
+        (item.description || '').toLowerCase().includes(q) ||
+        typeLabel.includes(q) ||
+        (item.parentKey || '').toLowerCase().includes(q);
+    });
+  }
+
+  get paidRolesTotalPages(): number {
+    const total = this.filteredUnifiedRoleItems.length;
+    if (total === 0 || !this.paidRolesPerPage || this.paidRolesPerPage <= 0) return 1;
+    return Math.max(1, Math.ceil(total / this.paidRolesPerPage));
+  }
+
+  get unifiedPageNumbers(): number[] {
+    const count = this.paidRolesTotalPages;
+    return Array.from({ length: count }, (_, idx) => idx + 1);
+  }
+
+  get paidRolesRangeStart(): number {
+    const total = this.filteredUnifiedRoleItems.length;
+    if (total === 0) return 0;
+    if (!this.paidRolesPerPage || this.paidRolesPerPage <= 0) return 1;
+    return (this.paidRolesPage - 1) * this.paidRolesPerPage + 1;
+  }
+
+  get paidRolesRangeEnd(): number {
+    const total = this.filteredUnifiedRoleItems.length;
+    if (total === 0) return 0;
+    if (!this.paidRolesPerPage || this.paidRolesPerPage <= 0) return total;
+    return Math.min(total, this.paidRolesPage * this.paidRolesPerPage);
+  }
+
+  /**
+   * Paginated slice of unified System & Feature role items for the active page.
+   */
+  get paginatedUnifiedCapabilities(): CapabilityScope[] {
+    const items = this.filteredUnifiedRoleItems;
+    if (items.length === 0) return [];
+    if (!this.paidRolesPerPage || this.paidRolesPerPage <= 0) return items;
+
+    const safePage = Math.min(Math.max(1, this.paidRolesPage), this.paidRolesTotalPages);
+    const start = (safePage - 1) * this.paidRolesPerPage;
+    return items.slice(start, start + this.paidRolesPerPage);
+  }
+
+  setRoleTypeFilter(filter: 'all' | 'system' | 'feature'): void {
+    this.roleTypeFilter = filter;
+    this.paidRolesPage = 1;
+  }
+
+  onPaidRoleSearchChange(): void {
+    this.paidRolesPage = 1;
+  }
+
+  onPaidRolesPerPageChange(): void {
+    this.paidRolesPage = 1;
+  }
+
+  setPaidRolesPage(page: number): void {
+    this.paidRolesPage = Math.min(Math.max(1, page), this.paidRolesTotalPages);
+  }
+
+  /**
+   * Canonical catalog of granular sub-roles nested beneath each developed paid feature.
+   */
+  private readonly paidFeatureSubRolesMap: Record<string, Array<{ key: string; name: string; icon: string; description: string }>> = {
+    'bcp-store-ecommerce': [
+      { key: 'Store.Dashboard', name: 'Store Dashboard & Analytics', icon: 'space_dashboard', description: 'View Live Overview, Statistical Analysis, Product Analytics, and Customer Statistics.' },
+      { key: 'Store.OrdersPos', name: 'Live Orders & Counter POS', icon: 'point_of_sale', description: 'Read Only: view queue & details. Editor: prepare/complete orders & ring up Walk-In POS sales (excludes refunds).' },
+      { key: 'Store.Refunds', name: 'Order Refunds', icon: 'currency_exchange', description: 'Read Only: view refund history. Editor: issue full or partial refunds on paid orders.' },
+      { key: 'Store.Catalog', name: 'Products, Categories & Stock', icon: 'inventory_2', description: 'Read Only: browse catalog & stock. Editor: create/edit/delete products, categories, prices, stock & media.' },
+      { key: 'Store.Coupons', name: 'Coupons & Discounts', icon: 'confirmation_number', description: 'Read Only: view coupon codes & usage. Editor: create, edit, toggle, and delete discount codes.' },
+      { key: 'Store.Customers', name: 'Store Customers', icon: 'group', description: 'Read Only: view customer directory & order history. Editor: manage store customer profiles & notes.' },
+      { key: 'Store.Transactions', name: 'Transactions & Refunds History', icon: 'receipt_long', description: 'Read Only: inspect financial ledger & gateway logs. Editor: reconcile & export transaction history.' },
+      { key: 'Store.Settings', name: 'Store Settings', icon: 'tune', description: 'Read Only: view configuration (keys masked). Editor: modify Storefront mode, Payment Gateways, Delivery, Tax, Refunds & POS Cash Calculator.' }
+    ],
+    'bcp-staff-rota': [
+      { key: 'Workforce.Analytics', name: 'Workforce Analytics', icon: 'analytics', description: 'View Workforce KPIs, hours worked, shift coverage, and attendance reports.' },
+      { key: 'Workforce.Staff', name: 'Staff / User Manager', icon: 'badge', description: 'Read Only: view staff roster & onboarding. Editor: update workforce profiles, qualifications, documents & pay details.' },
+      { key: 'Workforce.Shifts', name: 'Shift Manager & Rota Calendar', icon: 'calendar_month', description: 'Read Only: view shifts, rota calendar & shift history. Editor: create, edit, publish, assign & delete shifts.' },
+      { key: 'Workforce.LiveAttendance', name: 'Live Duty & Attendance', icon: 'radar', description: 'Read Only: monitor live clock-ins & shift history. Editor: override clock-ins/outs & approve timesheets.' },
+      { key: 'Workforce.Messages', name: 'Message Pool', icon: 'forum', description: 'Read Only: read staff message threads. Editor: reply to staff, resolve threads & post announcements.' },
+      { key: 'Workforce.Sites', name: 'Client Sites & Geofences', icon: 'location_on', description: 'Read Only: view client sites & geofence zones. Editor: create/edit sites, GPS geofences & site instructions.' },
+      { key: 'Workforce.Settings', name: 'Rota Settings', icon: 'tune', description: 'Read Only: view rota policies. Editor: configure grace periods, geofence rules, overtime & break policies.' }
+    ],
+    'bcp-workspace': [
+      { key: 'Workspace.Stations', name: 'Connected Workstations', icon: 'devices', description: 'Read Only: monitor live station status & active windows. Editor: remote lock/unlock, assign users & enforce Kiosk mode.' },
+      { key: 'Workspace.Policies', name: 'App Whitelist & Directory Policy', icon: 'rule', description: 'Read Only: view allowed apps & sandbox rules. Editor: manage app whitelist, USB blocking & directory policies.' },
+      { key: 'Workspace.AccessRequests', name: 'Access Requests', icon: 'notification_important', description: 'Read Only: view pending & historical app requests. Editor: approve (timed) or deny staff app access requests.' },
+      { key: 'Workspace.Logs', name: 'Violations & Activity Logs', icon: 'shield_with_heart', description: 'Read Only: inspect interception violations & activity screenshots. Editor: review & export tamper-proof audit logs.' }
+    ]
+  };
+
+  /**
+   * Resolves the canonical parent feature code for a paid feature entry so its sub-roles can be attached.
+   */
+  private resolveCanonicalPaidFeatureCode(featureAreaKey: string, name: string): string {
+    const clean = `${featureAreaKey || ''} ${name || ''}`.toLowerCase();
+    if (clean.includes('bcp-store-ecommerce') || clean.includes('store') || clean.includes('commerce')) return 'bcp-store-ecommerce';
+    if (clean.includes('bcp-staff-rota') || clean.includes('workforce') || clean.includes('rota')) return 'bcp-staff-rota';
+    if (clean.includes('bcp-workspace') || clean.includes('workspace') || clean.includes('workstation')) return 'bcp-workspace';
+    return (featureAreaKey || name || '').trim();
+  }
+
+  /**
+   * Returns the current scope assigned to a parent paid feature row.
+   */
+  getParentFeatureScope(parentKey?: string): 'None' | 'ReadOnly' | 'FeatureEdit' | 'GlobalEdit' {
+    if (!parentKey) return 'None';
+    const parent = this.editingGroupCapabilities.find(c => !c.isSubRole && c.key.toLowerCase() === parentKey.toLowerCase());
+    return parent ? parent.scope : 'None';
+  }
+
+  /**
+   * Determines whether a sub-role row is locked because its parent feature has Full Access (ReadOnly or FeatureEdit) active.
+   */
+  isSubRoleLocked(item: CapabilityScope): boolean {
+    if (!item.isSubRole || !item.parentKey) return false;
+    const parentScope = this.getParentFeatureScope(item.parentKey);
+    return parentScope !== 'None';
   }
 
   /**
@@ -2937,6 +3432,9 @@ export class IdentityRolesComponent implements OnInit {
    * Defaults all unconfigured scopes to 'None'.
    */
   private initEditingGroupCapabilities(permissions: any[] = []): void {
+    this.paidRoleSearchTerm = '';
+    this.roleTypeFilter = 'all';
+    this.paidRolesPage = 1;
     // 1. Core built-in system modules (7 modules)
     const coreCaps: CapabilityScope[] = this.systemFeatures.map(f => {
       const matched = permissions.find((p: any) =>
@@ -2955,36 +3453,73 @@ export class IdentityRolesComponent implements OnInit {
       };
     });
 
-    // 2. Active subscribed paid feature add-ons
-    const paidCaps: CapabilityScope[] = this.paidFeatureRoles.map(pf => {
+    // 2. Active subscribed paid feature add-ons (Parent Full-Access row followed immediately by its Sub-Roles)
+    const paidCaps: CapabilityScope[] = [];
+    for (const pf of this.paidFeatureRoles) {
       const targetKey = pf.featureAreaKey || pf.name;
+      const canonicalCode = this.resolveCanonicalPaidFeatureCode(targetKey, pf.name);
       const cleanTarget = (targetKey || '').toLowerCase().replace(/[-_ ]/g, '');
+      const cleanCanonical = canonicalCode.toLowerCase().replace(/[-_ ]/g, '');
+
+      // Match ONLY parent-level permissions (ignore dotted sub-role keys like Store.OrdersPos)
       const matched = permissions.find((p: any) => {
-        const cleanPerm = (p.featureAreaKey || '').toLowerCase().replace(/[-_ ]/g, '');
+        const rawKey = (p.featureAreaKey || '').trim();
+        if (rawKey.includes('.')) return false;
+        const cleanPerm = rawKey.toLowerCase().replace(/[-_ ]/g, '');
         return cleanPerm === cleanTarget ||
-          cleanPerm.includes(cleanTarget) ||
-          cleanTarget.includes(cleanPerm) ||
-          (cleanTarget.includes('workforce') && (cleanPerm.includes('workforce') || cleanPerm.includes('rota') || cleanPerm.includes('staff')));
+          cleanPerm === cleanCanonical ||
+          (cleanCanonical === 'bcpstaffrota' && (cleanPerm === 'workforce' || cleanPerm === 'staffrota' || cleanPerm === 'workforceshifts')) ||
+          (cleanCanonical === 'bcpstoreecommerce' && (cleanPerm === 'store' || cleanPerm === 'commerce' || cleanPerm === 'storemanager')) ||
+          (cleanCanonical === 'bcpworkspace' && (cleanPerm === 'workspace' || cleanPerm === 'workstations'));
       });
 
       let scope: 'None' | 'ReadOnly' | 'FeatureEdit' = 'None';
       if (matched) {
-        if (matched.actionRole === 'ReadOnly') scope = 'ReadOnly';
-        else if (matched.actionRole === 'FeatureEdit' || matched.actionRole === 'GlobalEdit') scope = 'FeatureEdit';
+        const roleVal = (matched.actionRole || '').toLowerCase();
+        if (roleVal === 'readonly') scope = 'ReadOnly';
+        else if (roleVal === 'featureedit' || roleVal === 'featureeditor' || roleVal === 'globaledit' || roleVal === 'globaleditor') scope = 'FeatureEdit';
       }
 
       const displayName = pf.name.replace(/ Manager$/i, '').trim();
+      const parentRowKey = canonicalCode || targetKey;
 
-      return {
-        key: pf.featureAreaKey || pf.name,
+      paidCaps.push({
+        key: parentRowKey,
         name: displayName,
         category: 'Paid Feature',
         icon: pf.icon || 'calendar_month',
-        description: pf.description || `Feature domain capabilities for '${displayName}'.`,
+        description: pf.description || `Full access across all capabilities in '${displayName}'.`,
         scope,
-        isPaid: true
-      };
-    });
+        isPaid: true,
+        isSubRole: false
+      });
+
+      // Attach granular sub-roles directly below this parent feature
+      const subRoles = this.paidFeatureSubRolesMap[canonicalCode] || [];
+      for (const sr of subRoles) {
+        const srMatched = permissions.find((p: any) =>
+          (p.featureAreaKey || '').trim().toLowerCase() === sr.key.toLowerCase()
+        );
+        let srScope: 'None' | 'ReadOnly' | 'FeatureEdit' = 'None';
+        if (srMatched) {
+          const roleVal = (srMatched.actionRole || '').toLowerCase();
+          if (roleVal === 'readonly') srScope = 'ReadOnly';
+          else if (roleVal === 'featureedit' || roleVal === 'featureeditor' || roleVal === 'globaledit' || roleVal === 'globaleditor') srScope = 'FeatureEdit';
+        }
+
+        paidCaps.push({
+          key: sr.key,
+          name: sr.name,
+          category: 'Sub-Role',
+          icon: sr.icon,
+          description: sr.description,
+          scope: srScope,
+          isPaid: true,
+          isSubRole: true,
+          parentKey: parentRowKey
+        });
+      }
+    }
 
     this.editingGroupCapabilities = [...coreCaps, ...paidCaps];
   }
@@ -3118,11 +3653,13 @@ export class IdentityRolesComponent implements OnInit {
     const colorBadge = isAdmin ? '#0050E5' : (this.editingGroup.colorBadge || '#64748B');
     const icon = isAdmin ? 'admin_panel_settings' : (this.editingGroup.icon || 'groups');
 
-    // When admin, granular permissions are empty because Admin has sovereign global authority
+    // When admin, granular permissions are empty because Admin has sovereign global authority.
+    // For paid features, if the parent Full Access row is active (ReadOnly or FeatureEdit),
+    // child sub-roles inherit it automatically and are NOT redundantly persisted.
     const permissions = isAdmin
       ? []
       : this.editingGroupCapabilities
-          .filter(c => c.scope && c.scope !== 'None')
+          .filter(c => c.scope && c.scope !== 'None' && !this.isSubRoleLocked(c))
           .map(c => ({
             featureAreaKey: c.key,
             actionRole: c.scope

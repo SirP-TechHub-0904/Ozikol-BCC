@@ -19,6 +19,7 @@ using Ozikol.MasterDomain.Models;
 using Ozikol.MasterPersistence.EF.MasterSQL;
 using Ozikol_BCC.Application.Common;
 using Ozikol_BCC.Application.Interfaces.Services;
+using Ozikol_BCC.Domain.Constants;
 using Ozikol_BCC.Domain.Models;
 using Ozikol_BCC.Infrastructure.Services.Recaptcha;
 using Ozikol_BCC.Infrastructure.TenantSupport;
@@ -2829,40 +2830,74 @@ namespace Ozikol_BCC.Api.Controllers
 
             try
             {
-                BcpUserGroup? assignedGroup = null;
+                // Collect ALL assigned User Group IDs (union of BcpUserGroupMemberships + primary Profile.BcpUserGroupId)
+                var assignedGroupIds = new HashSet<Guid>();
                 if (user.BcpUserGroupId.HasValue)
                 {
-                    assignedGroup = await activeDbContext.BcpUserGroups
+                    assignedGroupIds.Add(user.BcpUserGroupId.Value);
+                }
+
+                try
+                {
+                    var membershipIds = await activeDbContext.BcpUserGroupMemberships
+                        .AsNoTracking()
+                        .Where(m => m.ProfileId == user.Id)
+                        .Select(m => m.BcpUserGroupId)
+                        .ToListAsync();
+                    foreach (var gid in membershipIds) assignedGroupIds.Add(gid);
+                }
+                catch
+                {
+                    // Defensive if BcpUserGroupMemberships migration is pending
+                }
+
+                var assignedGroups = new List<BcpUserGroup>();
+                if (assignedGroupIds.Count > 0)
+                {
+                    assignedGroups = await activeDbContext.BcpUserGroups
                         .Include(g => g.Permissions)
-                        .FirstOrDefaultAsync(g => g.Id == user.BcpUserGroupId.Value);
+                        .Where(g => assignedGroupIds.Contains(g.Id))
+                        .ToListAsync();
                 }
                 else
                 {
                     var idRoles = await activeUserManager.GetRolesAsync(user);
                     var isUserAdmin = idRoles.Any(r => string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase) || string.Equals(r, "SuperAdmin", StringComparison.OrdinalIgnoreCase));
 
-                    assignedGroup = isUserAdmin
+                    var fallbackGroup = isUserAdmin
                         ? await activeDbContext.BcpUserGroups.Include(g => g.Permissions).FirstOrDefaultAsync(g => g.Name == "Administrator" || g.BaseRole == "Admin")
                         : await activeDbContext.BcpUserGroups.Include(g => g.Permissions).FirstOrDefaultAsync(g => g.IsDefault)
                           ?? await activeDbContext.BcpUserGroups.Include(g => g.Permissions).FirstOrDefaultAsync(g => g.Name == "Member");
 
-                    if (assignedGroup != null)
+                    if (fallbackGroup != null)
                     {
-                        user.BcpUserGroupId = assignedGroup.Id;
+                        user.BcpUserGroupId = fallbackGroup.Id;
                         await activeDbContext.SaveChangesAsync();
+                        assignedGroups.Add(fallbackGroup);
                     }
                 }
 
-                if (assignedGroup != null)
+                if (assignedGroups.Count > 0)
                 {
-                    var allowedPerms = assignedGroup.Permissions?.Where(p => p.ActionRole != BcpActionRole.None).ToList() ?? new List<BcpUserGroupPermission>();
+                    var isUnrestrictedAdmin = assignedGroups.Any(g =>
+                    {
+                        var gPerms = g.Permissions?.Where(p => p.ActionRole != BcpActionRole.None).ToList() ?? new List<BcpUserGroupPermission>();
+                        return gPerms.Count == 0 && (g.Name.Equals("Administrator", StringComparison.OrdinalIgnoreCase) || string.Equals(g.BaseRole?.Trim(), "Admin", StringComparison.OrdinalIgnoreCase));
+                    });
 
-                    // Clean out any stale feature roles in BcpUserFeatureRoles
+                    var rawPerms = assignedGroups
+                        .SelectMany(g => g.Permissions ?? Enumerable.Empty<BcpUserGroupPermission>())
+                        .Where(p => !string.IsNullOrWhiteSpace(p.FeatureAreaKey) && p.ActionRole != BcpActionRole.None)
+                        .Select(p => (p.FeatureAreaKey, p.ActionRole));
+
+                    var mergedPerms = FeatureSubRoleCatalog.MergePermissions(rawPerms);
+
+                    // Synchronize BcpUserFeatureRoles with the merged multi-group effective permission set
                     var existingFeatureRoles = await activeDbContext.BcpUserFeatureRoles
                         .Where(f => f.ProfileId == user.Id)
                         .ToListAsync();
 
-                    if (allowedPerms.Count == 0)
+                    if (isUnrestrictedAdmin || mergedPerms.Count == 0)
                     {
                         if (existingFeatureRoles.Count > 0)
                         {
@@ -2872,29 +2907,45 @@ namespace Ozikol_BCC.Api.Controllers
                     }
                     else
                     {
-                        var allowedKeys = allowedPerms.Select(p => p.FeatureAreaKey.Trim().ToLowerInvariant()).ToHashSet();
-                        var stale = existingFeatureRoles.Where(f => string.IsNullOrEmpty(f.FeatureAreaKey) || !allowedKeys.Contains(f.FeatureAreaKey.Trim().ToLowerInvariant())).ToList();
-                        if (stale.Count > 0)
+                        var existingByKey = new Dictionary<string, BcpUserFeatureRole>(StringComparer.OrdinalIgnoreCase);
+                        var duplicatesOrStale = new List<BcpUserFeatureRole>();
+
+                        foreach (var fr in existingFeatureRoles)
                         {
-                            activeDbContext.BcpUserFeatureRoles.RemoveRange(stale);
+                            var k = fr.FeatureAreaKey?.Trim() ?? string.Empty;
+                            if (string.IsNullOrEmpty(k) || !mergedPerms.ContainsKey(k) || existingByKey.ContainsKey(k))
+                            {
+                                duplicatesOrStale.Add(fr);
+                            }
+                            else
+                            {
+                                existingByKey[k] = fr;
+                            }
                         }
 
-                        // Ensure all allowed blueprint permissions exist on user
-                        var existingKeys = existingFeatureRoles
-                            .Where(f => !string.IsNullOrEmpty(f.FeatureAreaKey))
-                            .Select(f => f.FeatureAreaKey.Trim().ToLowerInvariant())
-                            .ToHashSet();
-
-                        foreach (var perm in allowedPerms)
+                        if (duplicatesOrStale.Count > 0)
                         {
-                            if (!existingKeys.Contains(perm.FeatureAreaKey.Trim().ToLowerInvariant()))
+                            activeDbContext.BcpUserFeatureRoles.RemoveRange(duplicatesOrStale);
+                        }
+
+                        foreach (var kvp in mergedPerms)
+                        {
+                            if (existingByKey.TryGetValue(kvp.Key, out var existingRole))
+                            {
+                                if (existingRole.ActionRole != kvp.Value || !existingRole.IsActive)
+                                {
+                                    existingRole.ActionRole = kvp.Value;
+                                    existingRole.IsActive = true;
+                                }
+                            }
+                            else
                             {
                                 activeDbContext.BcpUserFeatureRoles.Add(new BcpUserFeatureRole
                                 {
                                     Id = Guid.NewGuid(),
                                     ProfileId = user.Id,
-                                    FeatureAreaKey = perm.FeatureAreaKey,
-                                    ActionRole = perm.ActionRole,
+                                    FeatureAreaKey = kvp.Key,
+                                    ActionRole = kvp.Value,
                                     IsActive = true,
                                     Date = DateTime.UtcNow
                                 });
@@ -2904,10 +2955,31 @@ namespace Ozikol_BCC.Api.Controllers
                         await activeDbContext.SaveChangesAsync();
                     }
 
-                    // Align ASP.NET Identity roles to group base role
-                    var baseRole = assignedGroup.BaseRole?.Trim();
-                    var isUnrestrictedAdmin = allowedPerms.Count == 0 && (assignedGroup.Name.Equals("Administrator", StringComparison.OrdinalIgnoreCase) || string.Equals(baseRole, "Admin", StringComparison.OrdinalIgnoreCase));
-                    var targetRole = isUnrestrictedAdmin ? "Admin" : (!string.IsNullOrWhiteSpace(baseRole) && baseRole != "Admin" ? baseRole : (allowedPerms.Count > 0 ? "Feature Editor" : "Member"));
+                    // Align ASP.NET Identity role to highest effective tier across all assigned groups
+                    string targetRole;
+                    if (isUnrestrictedAdmin)
+                    {
+                        targetRole = "Admin";
+                    }
+                    else if (mergedPerms.Values.Any(v => v == BcpActionRole.GlobalEditor))
+                    {
+                        targetRole = "Global Editor";
+                    }
+                    else if (mergedPerms.Values.Any(v => v == BcpActionRole.FeatureEditor))
+                    {
+                        targetRole = "Feature Editor";
+                    }
+                    else if (mergedPerms.Values.Any(v => v == BcpActionRole.ReadOnly))
+                    {
+                        targetRole = "Read Only";
+                    }
+                    else
+                    {
+                        var nonMemberBase = assignedGroups
+                            .Select(g => g.BaseRole?.Trim())
+                            .FirstOrDefault(r => !string.IsNullOrWhiteSpace(r) && !string.Equals(r, "Member", StringComparison.OrdinalIgnoreCase) && !string.Equals(r, "Admin", StringComparison.OrdinalIgnoreCase));
+                        targetRole = nonMemberBase ?? "Member";
+                    }
 
                     var currentIdentityRoles = await activeUserManager.GetRolesAsync(user);
                     if (!currentIdentityRoles.Contains("SuperAdmin") && !string.IsNullOrWhiteSpace(targetRole))

@@ -1,18 +1,30 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule, ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
+import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
+import { Subscription } from 'rxjs';
 import { ApiService } from '../../core/services/api.service';
 import { CartService } from '../../core/services/cart.service';
 import { ToastService } from '../../core/services/toast.service';
 import { StorePresenceService } from '../../core/services/store-presence.service';
+import { ContentHydrationService } from '../admin/content/templates/services/content-hydration.service';
 
 @Component({
   selector: 'app-store-product-details',
   standalone: true,
   imports: [CommonModule, RouterModule, FormsModule],
   template: `
-    <div class="product-details-container">
+    <!-- Live Hydrated Custom Product Detail Template (when an active store_product_detail template is installed in DB) -->
+    <div
+      *ngIf="!isLoading && product && hydratedPdpHtml"
+      class="oz-hydrated-store-pdp"
+      [innerHTML]="hydratedPdpHtml"
+      (click)="onHydratedClick($event)"
+    ></div>
+
+    <!-- Built-in Product Details UI (fallback when no active store_product_detail template is installed) -->
+    <div class="product-details-container" *ngIf="!hydratedPdpHtml || isLoading">
       <!-- Breadcrumbs -->
       <nav class="breadcrumb-nav">
         <a routerLink="/store" class="crumb-link">Storefront</a>
@@ -544,7 +556,7 @@ import { StorePresenceService } from '../../core/services/store-presence.service
     @keyframes spin { to { transform: rotate(360deg); } }
   `]
 })
-export class StoreProductDetailsComponent implements OnInit {
+export class StoreProductDetailsComponent implements OnInit, OnDestroy {
   product: any = null;
   relatedProducts: any[] = [];
   checkedAddonIds: string[] = [];
@@ -563,6 +575,13 @@ export class StoreProductDetailsComponent implements OnInit {
   currencyCode = '';
   enabledProductTypes: number[] = [2];
   Math = Math;
+
+  // Active DB Template Hydration State
+  isLandingMode = false;
+  activePdpTemplate: any = null;
+  hydratedPdpHtml: SafeHtml | null = null;
+  private cartSub?: Subscription;
+  private readonly styleElementId = 'oz-store-pdp-tpl-css';
 
   get showTypeBadge(): boolean {
     return this.enabledProductTypes.length > 1;
@@ -584,10 +603,38 @@ export class StoreProductDetailsComponent implements OnInit {
     private api: ApiService,
     private cartService: CartService,
     private toast: ToastService,
-    private presence: StorePresenceService
+    private presence: StorePresenceService,
+    private sanitizer: DomSanitizer,
+    private contentHydrator: ContentHydrationService
   ) {}
 
   ngOnInit(): void {
+    this.api.get<any>('StorePublicApi/bootstrap').subscribe({
+      next: (res) => {
+        this.isLandingMode = res?.data?.storeOperatingMode === 'landing';
+        if (this.activePdpTemplate && this.product) this.rebuildHydratedPdp();
+      }
+    });
+
+    this.api.get<any>('WebsiteContentApi/theme/active-templates').subscribe({
+      next: (res) => {
+        const list: any[] = res?.data || [];
+        const tpl = list.find(t => (t.categoryKey || '').toLowerCase() === 'store_product_detail' && t.htmlTemplate);
+        if (tpl) {
+          this.activePdpTemplate = tpl;
+          this.injectTemplateCss(tpl.cssStyles || '');
+          if (this.product) this.rebuildHydratedPdp();
+        }
+      },
+      error: () => { /* gracefully stay on built-in PDP */ }
+    });
+
+    this.cartSub = this.cartService.items$.subscribe(() => {
+      if (this.activePdpTemplate && this.product) {
+        this.rebuildHydratedPdp();
+      }
+    });
+
     this.route.paramMap.subscribe(params => {
       const slug = params.get('slug');
       if (slug) {
@@ -596,6 +643,104 @@ export class StoreProductDetailsComponent implements OnInit {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
+  }
+
+  ngOnDestroy(): void {
+    this.cartSub?.unsubscribe();
+    const el = document.getElementById(this.styleElementId);
+    if (el) el.remove();
+  }
+
+  private injectTemplateCss(css: string): void {
+    let styleEl = document.getElementById(this.styleElementId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = this.styleElementId;
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = css || '';
+  }
+
+  private rebuildHydratedPdp(): void {
+    if (!this.activePdpTemplate?.htmlTemplate || !this.product) {
+      this.hydratedPdpHtml = null;
+      return;
+    }
+
+    const cartQtyMap: Record<string, number> = {};
+    const items: any[] = (this.cartService as any).itemsSubject?.value || [];
+    for (const it of items) {
+      if (it?.productId) {
+        cartQtyMap[it.productId] = Number(it.quantity) || 0;
+      }
+    }
+
+    const prodForHydration = {
+      ...this.product,
+      categoryTitle: this.product.categoryTitle || this.product.category?.title || '',
+      descriptionHtml: this.product.fullDescription || this.product.descriptionHtml || this.product.shortDescription || ''
+    };
+
+    const html = this.contentHydrator.hydrate(
+      this.activePdpTemplate.htmlTemplate,
+      {
+        companyName: localStorage.getItem('tenant_name') || 'Store',
+        store: {
+          isDefaultLanding: this.isLandingMode,
+          currencySymbol: this.currencySymbol,
+          product: prodForHydration,
+          relatedProducts: this.relatedProducts,
+          cartQtyMap
+        }
+      } as any,
+      'store_product_detail'
+    );
+
+    this.hydratedPdpHtml = this.sanitizer.bypassSecurityTrustHtml(html);
+  }
+
+  onHydratedClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+
+    const addBtn = target.closest('[data-oz-add-to-cart]') as HTMLElement | null;
+    if (addBtn) {
+      event.preventDefault();
+      const pid = addBtn.getAttribute('data-oz-add-to-cart');
+      if (this.product && pid === this.product.id) {
+        this.onAddToCart();
+      } else {
+        const rp = this.relatedProducts.find(r => r.id === pid);
+        if (rp) this.addRelatedToCart(rp);
+      }
+      return;
+    }
+
+    const buyBtn = target.closest('[data-oz-buy-now]') as HTMLElement | null;
+    if (buyBtn) {
+      event.preventDefault();
+      const pid = buyBtn.getAttribute('data-oz-buy-now');
+      if (this.product && pid === this.product.id) {
+        this.cartService.addItem(this.product, this.qty);
+        this.router.navigate([this.isLandingMode ? '/checkout' : '/store/checkout']);
+      } else {
+        const rp = this.relatedProducts.find(r => r.id === pid);
+        if (rp) {
+          this.cartService.addItem(rp, 1);
+          this.router.navigate([this.isLandingMode ? '/checkout' : '/store/checkout']);
+        }
+      }
+      return;
+    }
+
+    const link = target.closest('a[href]') as HTMLAnchorElement | null;
+    if (link) {
+      const href = link.getAttribute('href') || '';
+      if (href.startsWith('/')) {
+        event.preventDefault();
+        this.router.navigateByUrl(href);
+      }
+    }
   }
 
   loadProduct(slug: string): void {
@@ -615,6 +760,9 @@ export class StoreProductDetailsComponent implements OnInit {
           this.enabledProductTypes = res.data.enabledProductTypes;
         }
         this.initMedia();
+        if (this.activePdpTemplate && this.product) {
+          this.rebuildHydratedPdp();
+        }
       },
       error: () => {
         this.isLoading = false;

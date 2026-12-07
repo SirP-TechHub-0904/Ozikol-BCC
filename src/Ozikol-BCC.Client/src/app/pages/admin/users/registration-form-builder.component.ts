@@ -307,6 +307,33 @@ interface IndustryTemplate {
             <span class="field-hint">Confirmation on completion</span>
           </div>
         </div>
+
+        <div class="rf-copy-grid" style="margin-top: 12px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px;">
+          <div class="rf-form-group">
+            <label class="rf-form-label">SUBMIT BUTTON TEXT</label>
+            <input
+              type="text"
+              [ngModel]="getCoreLabel('submitButton', '')"
+              (ngModelChange)="setCoreLabel('submitButton', $event)"
+              class="rf-input"
+              placeholder="e.g. Create Account, Sign Up, Register & Join Portal" />
+            <span class="field-hint">Custom label shown on the final submit button</span>
+          </div>
+          <div class="rf-form-group">
+            <label class="rf-form-label">FORM CARD WIDTH</label>
+            <select
+              [ngModel]="getCoreLabel('formWidth', '')"
+              (ngModelChange)="setCoreLabel('formWidth', $event)"
+              class="rf-input">
+              <option value="">Auto (Default)</option>
+              <option value="540px">Compact (540px)</option>
+              <option value="680px">Standard (680px)</option>
+              <option value="820px">Wide (820px)</option>
+              <option value="980px">Extra Wide (980px)</option>
+            </select>
+            <span class="field-hint">Controls the max width of the registration card on desktop</span>
+          </div>
+        </div>
       </div>
 
       <!-- 1-Click Industry Templates Gallery (Compact 1-Line Horizontal Scroll) -->
@@ -1451,7 +1478,7 @@ interface IndustryTemplate {
                            [previewMode]="true"
                            [embeddedPageTitle]="policy.registrationFormTitle || 'Create Your Account'"
                            [embeddedPageSubtitle]="policy.registrationWelcomeMessage || 'Join our member directory and workspace portal.'">
-                <div style="max-width: 580px; margin: 0 auto;">
+                <div [style.max-width]="getCoreLabel('formWidth', '580px')" style="margin: 0 auto;">
                   <ng-container *ngTemplateOutlet="liveSimFormCard"></ng-container>
                 </div>
               </app-landing>
@@ -1718,7 +1745,7 @@ interface IndustryTemplate {
                   <!-- Single Submit Button -->
                   <button type="button" class="rf-sim-btn rf-sim-btn-finish" (click)="testSubmitSimulation()">
                     <span class="material-symbols-outlined">how_to_reg</span>
-                    <span>Register &amp; Join Portal</span>
+                    <span>{{ getCoreLabel('submitButton', 'Register & Join Portal') }}</span>
                   </button>
                 </div>
 
@@ -1787,7 +1814,7 @@ interface IndustryTemplate {
 
                   <button type="button" class="rf-sim-btn rf-sim-btn-finish" (click)="testSubmitSimulation()">
                     <span class="material-symbols-outlined">how_to_reg</span>
-                    <span>Register &amp; Join Portal</span>
+                    <span>{{ getCoreLabel('submitButton', 'Register & Join Portal') }}</span>
                   </button>
                 </div>
 
@@ -2992,7 +3019,7 @@ interface IndustryTemplate {
                        [previewMode]="true"
                        [embeddedPageTitle]="policy.registrationFormTitle || 'Create Your Account'"
                        [embeddedPageSubtitle]="policy.registrationWelcomeMessage || 'Join our member directory and workspace portal.'">
-            <div style="max-width: 580px; margin: 0 auto;">
+            <div [style.max-width]="getCoreLabel('formWidth', '580px')" style="margin: 0 auto;">
               <ng-container *ngTemplateOutlet="liveSimFormCard"></ng-container>
             </div>
           </app-landing>

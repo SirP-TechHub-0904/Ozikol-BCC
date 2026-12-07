@@ -2206,6 +2206,7 @@ export class WebPageEditComponent implements OnInit {
     { title: 'Member / Staff Login', slug: '/auth/login', icon: 'login', desc: 'Authentication and sign-in portal' },
     { title: 'Blog & Articles Feed', slug: '/blog', icon: 'article', desc: 'Editorial article archive and categories' },
     { title: 'Store Catalog', slug: '/store', icon: 'storefront', desc: 'E-commerce products and pricing catalog' },
+    { title: 'Store Menu & Price List', slug: '/store/menu', icon: 'restaurant_menu', desc: 'Categorized Store menu & price list with direct-to-checkout Order buttons' },
     { title: 'Shopping Cart', slug: '/store/cart', icon: 'shopping_cart', desc: 'Customer checkout shopping cart' }
   ];
 

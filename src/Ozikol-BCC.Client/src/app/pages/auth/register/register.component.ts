@@ -7,6 +7,7 @@ import { ApiService } from '../../../core/services/api.service';
 import { ToastService } from '../../../core/services/toast.service';
 import { environment } from '../../../../environments/environment';
 import { TranslatePipe } from '../../../core/pipes/translate.pipe';
+import { clearUserSessionStorage } from '../../../core/utils/user-role.utils';
 import { LandingComponent } from '../../landing/landing.component';
 import { AuthLayoutComponent } from '../../../layouts/auth-layout/auth-layout.component';
 import { PhoneInputComponent } from '../../../shared/components/phone-input/phone-input.component';
@@ -78,7 +79,7 @@ interface WizardStep {
 
     <ng-template #registerBodyTpl>
         <div class="register-container">
-          <div class="register-card" [class.wide-card]="policy.formLayoutMode === 'single' || policy.formLayoutMode === 'sections'">
+          <div class="register-card" [class.wide-card]="policy.formLayoutMode === 'single' || policy.formLayoutMode === 'sections'" [style.max-width]="getFormCardMaxWidth()">
             
             <!-- Hero Header -->
             <div class="card-hero-header">
@@ -194,19 +195,19 @@ interface WizardStep {
                   <span class="meta-label">{{ 'auth.email' | translate:'Email:' }}</span>
                   <span class="meta-val">{{ registeredEmail }}</span>
                 </div>
-                <div class="meta-row" *ngIf="model.organizationType">
+                <div class="meta-row" *ngIf="model.organizationType && !isCoreFieldUnpublished('organizationType')">
                   <span class="meta-label">{{ 'auth.sector' | translate:'Sector:' }}</span>
                   <span class="meta-val">{{ model.organizationType }}</span>
                 </div>
               </div>
               <div class="approval-actions">
-                <a [routerLink]="directLoginToken ? '/users/workspace' : '/auth/login'" class="btn-signin-redirect">
-                  <span class="material-symbols-outlined">{{ directLoginToken ? 'rocket_launch' : 'login' }}</span>
-                  <span>{{ directLoginToken ? ('auth.launch_member_workspace' | translate:'Launch Member Workspace') : ('auth.sign_in_to_portal' | translate:'Sign In to Portal') }}</span>
+                <a [routerLink]="directLoginToken ? postRegisterDestination : '/auth/login'" class="btn-signin-redirect">
+                  <span class="material-symbols-outlined">{{ directLoginToken ? (isStorefrontEnabled ? 'storefront' : 'rocket_launch') : 'login' }}</span>
+                  <span>{{ directLoginToken ? (isStorefrontEnabled ? 'Go to Store Account' : ('auth.launch_member_workspace' | translate:'Launch Member Workspace')) : ('auth.sign_in_to_portal' | translate:'Sign In to Portal') }}</span>
                 </a>
-                <a routerLink="/" class="back-link">
+                <a [routerLink]="isStorefrontEnabled && !isStoreLandingMode ? '/store' : '/'" class="back-link">
                   <span class="material-symbols-outlined">arrow_back</span>
-                  <span>{{ 'auth.return_to_home' | translate:'Return to Home' }}</span>
+                  <span>{{ isStorefrontEnabled ? 'Back to Store' : ('auth.return_to_home' | translate:'Return to Home') }}</span>
                 </a>
               </div>
             </div>
@@ -284,7 +285,7 @@ interface WizardStep {
                 <!-- Section 1: Account Credentials -->
                 <div class="stream-section">
                   <div class="section-divider">
-                    <span class="divider-title">{{ 'auth.account_credentials' | translate:'Account Credentials' }}</span>
+                    <span class="divider-title">{{ policy.coreCategoryTitle || ('auth.account_credentials' | translate:'Account Credentials') }}</span>
                   </div>
 
                   <div class="name-row-flex">
@@ -346,7 +347,7 @@ interface WizardStep {
                   </div>
 
                   <div class="form-group">
-                    <label for="s_email" class="form-label">Work / Primary Email Address <span class="req-star">*</span></label>
+                    <label for="s_email" class="form-label">{{ getCoreLabel('email', 'Email Address') }} <span class="req-star">*</span></label>
                     <div class="input-wrapper">
                       <span class="material-symbols-outlined input-icon">mail</span>
                       <input
@@ -354,7 +355,7 @@ interface WizardStep {
                         type="email"
                         [(ngModel)]="model.email"
                         name="email"
-                        placeholder="name@company.com"
+                        placeholder="you@example.com"
                         class="form-input"
                         required
                         autocomplete="email"
@@ -366,7 +367,7 @@ interface WizardStep {
                   <div *ngIf="isPasswordRequired" class="form-grid-2">
                     <div class="form-group">
                       <div class="label-split-row">
-                        <label for="s_password" class="form-label" style="margin-bottom: 0;">Password <span class="req-star">*</span></label>
+                        <label for="s_password" class="form-label" style="margin-bottom: 0;">{{ getCoreLabel('password', 'Password') }} <span class="req-star">*</span></label>
                         <button type="button" class="btn-toggle-text" (click)="showPassword = !showPassword">
                           <span class="material-symbols-outlined" style="font-size: 15px;">{{ showPassword ? 'visibility_off' : 'visibility' }}</span>
                           <span>{{ showPassword ? 'Hide' : 'Show' }}</span>
@@ -447,15 +448,15 @@ interface WizardStep {
                   </div>
                 </div>
 
-                <!-- Section 2: Profile & Sector -->
-                <div class="stream-section">
+                <!-- Section 2: Profile & Sector / Contact Details -->
+                <div class="stream-section" *ngIf="!isCoreFieldUnpublished('organizationType') || !isCoreFieldUnpublished('phoneNumber') || (categories.length > 0 && !isCoreFieldUnpublished('category'))">
                   <div class="section-divider">
-                    <span class="divider-title">Profile & Sector</span>
+                    <span class="divider-title">{{ !isCoreFieldUnpublished('organizationType') ? 'Profile & Sector' : 'Contact Details' }}</span>
                   </div>
 
-                  <div class="form-grid-2">
+                  <div class="form-grid-2" [class.single-col]="isCoreFieldUnpublished('organizationType') || isCoreFieldUnpublished('phoneNumber')">
                     <div class="form-group" *ngIf="!isCoreFieldUnpublished('organizationType')">
-                      <label for="s_organizationType" class="form-label">Industry / Organization Sector <span class="req-star">*</span></label>
+                      <label for="s_organizationType" class="form-label">{{ getCoreLabel('organizationType', 'Industry / Organization Sector') }} <span class="req-star">*</span></label>
                       <div class="input-wrapper">
                         <span class="material-symbols-outlined input-icon">apartment</span>
                         <select
@@ -472,7 +473,7 @@ interface WizardStep {
                     </div>
 
                     <div class="form-group" *ngIf="!isCoreFieldUnpublished('phoneNumber')">
-                      <label for="s_phoneNumber" class="form-label">Phone Number <span class="optional-tag">(Optional)</span></label>
+                      <label for="s_phoneNumber" class="form-label">{{ getCoreLabel('phone', 'Phone Number') }} <span class="optional-tag">(Optional)</span></label>
                       <app-phone-input
                         [(phoneNumber)]="model.phoneNumber"
                       ></app-phone-input>
@@ -481,7 +482,7 @@ interface WizardStep {
 
                   <!-- Member Category / Tier Selector -->
                   <div class="form-group category-picker-group" *ngIf="categories.length > 0 && !isCoreFieldUnpublished('category')">
-                    <label class="form-label">Select Member Category / Tier</label>
+                    <label class="form-label">{{ getCoreLabel('category', 'Select Member Category / Tier') }}</label>
                     <div class="category-cards-grid">
                       <div
                         *ngFor="let cat of categories"
@@ -693,7 +694,7 @@ interface WizardStep {
                     >
                       <span *ngIf="loading" class="spinner"></span>
                       <span *ngIf="!loading" class="material-symbols-outlined">how_to_reg</span>
-                      <span>{{ loading ? 'Processing Registration...' : 'Register & Join Portal' }}</span>
+                      <span>{{ loading ? 'Processing Registration...' : getCoreLabel('submitButton', 'Register & Join Portal') }}</span>
                     </button>
 
                     <button 
@@ -901,7 +902,7 @@ interface WizardStep {
                   <button type="button" (click)="onRegister()" [disabled]="loading" class="btn-auth-submit btn-finish btn-full-width">
                     <span *ngIf="loading" class="spinner"></span>
                     <span *ngIf="!loading" class="material-symbols-outlined">how_to_reg</span>
-                    <span>{{ loading ? 'Processing Registration...' : 'Register & Join Portal' }}</span>
+                    <span>{{ loading ? 'Processing Registration...' : getCoreLabel('submitButton', 'Register & Join Portal') }}</span>
                   </button>
                 </div>
               </form>
@@ -939,7 +940,7 @@ interface WizardStep {
                 <form class="register-form" novalidate>
                   <!-- Stage 1: Account -->
                   <div *ngIf="currentStep === 1" class="stage-section fade-in">
-                    <div class="section-divider"><span>Account Credentials</span></div>
+                    <div class="section-divider"><span>{{ policy.coreCategoryTitle || 'Account Credentials' }}</span></div>
                     <div class="name-row-flex">
                       <div class="form-group title-col" *ngIf="userSettings.enableTitle">
                         <label class="form-label">Title</label>
@@ -962,12 +963,12 @@ interface WizardStep {
                       </div>
                     </div>
                     <div class="form-group">
-                      <label class="form-label">Email Address <span class="req-star">*</span></label>
-                      <input type="email" [(ngModel)]="model.email" name="st_em" placeholder="name@company.com" class="form-input" required />
+                      <label class="form-label">{{ getCoreLabel('email', 'Email Address') }} <span class="req-star">*</span></label>
+                      <input type="email" [(ngModel)]="model.email" name="st_em" placeholder="you@example.com" class="form-input" required />
                     </div>
                     <div *ngIf="isPasswordRequired" class="form-grid-2">
                       <div class="form-group">
-                        <label class="form-label">Password <span class="req-star">*</span></label>
+                        <label class="form-label">{{ getCoreLabel('password', 'Password') }} <span class="req-star">*</span></label>
                         <input [type]="showPassword ? 'text' : 'password'" [(ngModel)]="model.password" (input)="onPasswordInput(model.password)" name="st_pw" placeholder="Password" class="form-input" required />
                       </div>
                       <div class="form-group">
@@ -1015,24 +1016,24 @@ interface WizardStep {
 
                   <!-- Stage 2: Profile & Category -->
                   <div *ngIf="currentStep === 2" class="stage-section fade-in">
-                    <div class="section-divider"><span>Profile & Sector</span></div>
-                    <div class="form-grid-2">
+                    <div class="section-divider"><span>{{ !isCoreFieldUnpublished('organizationType') ? 'Profile & Sector' : 'Contact Details' }}</span></div>
+                    <div class="form-grid-2" [class.single-col]="isCoreFieldUnpublished('organizationType') || isCoreFieldUnpublished('phoneNumber')">
                       <div class="form-group" *ngIf="!isCoreFieldUnpublished('organizationType')">
-                        <label class="form-label">Sector <span class="req-star">*</span></label>
+                        <label class="form-label">{{ getCoreLabel('organizationType', 'Sector') }} <span class="req-star">*</span></label>
                         <select [(ngModel)]="model.organizationType" name="st_sec" class="form-select" required>
                           <option value="" disabled selected>-- Select Industry / Sector --</option>
                           <option *ngFor="let sec of industrySectors" [value]="sec">{{ sec }}</option>
                         </select>
                       </div>
                       <div class="form-group" *ngIf="!isCoreFieldUnpublished('phoneNumber')">
-                        <label class="form-label">Phone Number <span class="optional-tag">(Optional)</span></label>
+                        <label class="form-label">{{ getCoreLabel('phone', 'Phone Number') }} <span class="optional-tag">(Optional)</span></label>
                         <app-phone-input
                           [(phoneNumber)]="model.phoneNumber"
                         ></app-phone-input>
                       </div>
                     </div>
                     <div class="form-group category-picker-group" *ngIf="categories.length > 0 && !isCoreFieldUnpublished('category')">
-                      <label class="form-label">Select Category</label>
+                      <label class="form-label">{{ getCoreLabel('category', 'Select Category') }}</label>
                       <div class="category-cards-grid">
                         <div *ngFor="let cat of categories" class="category-card" [class.selected]="model.bcpUserCategoryId === cat.id" (click)="selectCategory(cat.id)">
                           <div class="cat-radio-badge"><span class="material-symbols-outlined" *ngIf="model.bcpUserCategoryId === cat.id">check</span></div>
@@ -1181,7 +1182,7 @@ interface WizardStep {
                       <button type="button" (click)="onRegister()" [disabled]="loading" class="btn-auth-submit btn-finish">
                         <span *ngIf="loading" class="spinner"></span>
                         <span *ngIf="!loading" class="material-symbols-outlined">how_to_reg</span>
-                        <span>{{ loading ? 'Processing...' : 'Register & Join Portal' }}</span>
+                        <span>{{ loading ? 'Processing...' : getCoreLabel('submitButton', 'Register & Join Portal') }}</span>
                       </button>
                     </div>
                   </div>
@@ -1445,7 +1446,7 @@ interface WizardStep {
                       <button type="button" (click)="onRegister()" [disabled]="loading" class="btn-auth-submit btn-finish">
                         <span *ngIf="loading" class="spinner"></span>
                         <span *ngIf="!loading" class="material-symbols-outlined">how_to_reg</span>
-                        <span>{{ loading ? 'Processing...' : 'Register & Join Portal' }}</span>
+                        <span>{{ loading ? 'Processing...' : getCoreLabel('submitButton', 'Register & Join Portal') }}</span>
                       </button>
                     </div>
                   </div>
@@ -1743,6 +1744,9 @@ interface WizardStep {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 16px;
+    }
+    .form-grid-2.single-col {
+      grid-template-columns: 1fr;
     }
     .form-group {
       margin-bottom: 18px;
@@ -2688,6 +2692,25 @@ export class RegisterComponent implements OnInit, AfterViewInit, OnDestroy {
     return this.policy.coreFieldLabels?.[key]?.trim() || fallback;
   }
 
+  getFormCardMaxWidth(): string | null {
+    const custom = this.policy.coreFieldLabels?.['formWidth']?.trim();
+    return custom || null;
+  }
+
+  isStorefrontEnabled = false;
+  isStoreLandingMode = false;
+  returnUrl = '';
+
+  get postRegisterDestination(): string {
+    if (this.returnUrl && this.returnUrl.startsWith('/')) {
+      return this.returnUrl;
+    }
+    if (this.isStorefrontEnabled) {
+      return this.isStoreLandingMode ? '/my-orders' : '/store/account';
+    }
+    return '/users/workspace';
+  }
+
   /** Returns active custom fields belonging to a specific Form Builder category section. */
   getDynamicFieldsForSection(sec: string): RegistrationFormField[] {
     const target = (sec || '').trim().toLowerCase();
@@ -2820,6 +2843,12 @@ export class RegisterComponent implements OnInit, AfterViewInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
+    // Option A (Strict): Clear any previous user's saved auth session when entering public registration/onboarding
+    const currentUrl = (this.router.url || '').toLowerCase();
+    if (!currentUrl.includes('/console/') && !currentUrl.includes('/admin/')) {
+      clearUserSessionStorage();
+    }
+
     if (typeof document !== 'undefined') {
       document.body.classList.add('public-website-mode');
     }
@@ -2853,6 +2882,12 @@ export class RegisterComponent implements OnInit, AfterViewInit, OnDestroy {
       if (params['categoryId']) {
         this.model.bcpUserCategoryId = decodeParam(params['categoryId']);
       }
+      if (params['returnUrl']) {
+        const rawReturn = decodeParam(params['returnUrl']);
+        if (rawReturn.startsWith('/')) {
+          this.returnUrl = rawReturn;
+        }
+      }
       if (params['token']) {
         this.model.invitationToken = String(params['token']).trim();
         this.loadInvitationPrefill(this.model.invitationToken);
@@ -2863,7 +2898,28 @@ export class RegisterComponent implements OnInit, AfterViewInit, OnDestroy {
     this.loadRegistrationSchema();
     this.loadBrandSettings();
     this.loadSiteCodeInjections();
+    this.detectStorefrontState();
     this.tryRestoreDraft();
+  }
+
+  /**
+   * Checks whether this tenant has an active Storefront so post-registration routing
+   * sends newly registered shoppers directly to their Store Account instead of the Workspace.
+   */
+  private detectStorefrontState(): void {
+    this.api.get<any>('StorePublicApi/bootstrap').subscribe({
+      next: (res) => {
+        const d = res?.data;
+        if (d) {
+          this.isStorefrontEnabled = !!d.storefrontEnabled;
+          this.isStoreLandingMode = d.storeOperatingMode === 'landing';
+        }
+      },
+      error: () => {
+        this.isStorefrontEnabled = false;
+        this.isStoreLandingMode = false;
+      }
+    });
   }
 
   /**
@@ -3451,10 +3507,16 @@ export class RegisterComponent implements OnInit, AfterViewInit, OnDestroy {
     this.metaService.updateTag({ property: 'og:description', content: metaDesc });
     this.metaService.updateTag({ property: 'og:type', content: 'website' });
 
-    // Crisp high-resolution SVG fallback icon so the browser tab is never iconless
-    const defaultIconSvg = `data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%230050e5%22/><path d=%22M50 24a14 14 0 1 0 0 28 14 14 0 0 0 0-28zm0 35c-15.5 0-30 8-30 20v3h60v-3c0-12-14.5-20-30-20z%22 fill=%22%23ffffff%22/></svg>`;
+    // Priority: uploaded favicon -> uploaded company logo -> cached tenant_favicon -> clean brand-initial monogram (no person silhouette)
+    const cachedFavicon = typeof localStorage !== 'undefined' ? (localStorage.getItem('tenant_favicon') || '') : '';
+    const realIcon = this.faviconUrl || this.logoUrl || cachedFavicon;
+    if (realIcon && typeof localStorage !== 'undefined') {
+      try { localStorage.setItem('tenant_favicon', realIcon); } catch { }
+    }
+    const initial = encodeURIComponent((brand.trim().charAt(0) || 'W').toUpperCase());
+    const monogramSvg = `data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%230050e5%22/><text x=%2250%22 y=%2268%22 text-anchor=%22middle%22 font-family=%22Inter,Arial,sans-serif%22 font-size=%2254%22 font-weight=%22700%22 fill=%22%23ffffff%22>${initial}</text></svg>`;
 
-    const iconUrl = this.faviconUrl || this.logoUrl || defaultIconSvg;
+    const iconUrl = realIcon || monogramSvg;
     if (this.faviconUrl || this.logoUrl) {
       this.metaService.updateTag({ property: 'og:image', content: this.faviconUrl || this.logoUrl });
     }
@@ -3899,6 +3961,17 @@ export class RegisterComponent implements OnInit, AfterViewInit, OnDestroy {
           localStorage.setItem('access_token', res.data.token);
           if (res.data.fullName) localStorage.setItem('user_name', res.data.fullName);
           if (res.data.email) localStorage.setItem('user_email', res.data.email);
+
+          const dest = this.postRegisterDestination;
+          this.toast.success(res?.message || (this.isStorefrontEnabled ? 'Account created! Taking you to your Store Account...' : 'Registration successful! Redirecting to your workspace...'));
+          setTimeout(() => {
+            if (this.isStorefrontEnabled) {
+              window.location.href = dest;
+            } else {
+              this.router.navigateByUrl(dest);
+            }
+          }, 450);
+          return;
         }
 
         this.toast.success(res?.message || 'Registration successful! Welcome to the portal.');

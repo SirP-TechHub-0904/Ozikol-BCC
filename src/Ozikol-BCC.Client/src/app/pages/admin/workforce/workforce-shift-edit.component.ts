@@ -2626,7 +2626,8 @@ export class WorkforceShiftEditComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    this.initDefaultDates();
+    const prefillDate = this.route.snapshot.queryParamMap.get('date');
+    this.initDefaultDates(prefillDate);
     this.loadReferenceData();
     this.workforceService.getTenantCurrency().subscribe({
       next: (res: any) => {
@@ -3204,18 +3205,33 @@ export class WorkforceShiftEditComponent implements OnInit {
     this.assignedStaffName = lead ? lead.staffFullName : '';
   }
 
-  private initDefaultDates(): void {
-    const today = new Date();
-    const future = new Date();
-    future.setDate(today.getDate() + 30);
+  private initDefaultDates(prefillDateStr?: string | null): void {
+    // Parse optional YYYY-MM-DD query param in local time so timezone offsets never shift the chosen calendar date
+    let baseDate: Date | null = null;
+    if (prefillDateStr && /^\d{4}-\d{2}-\d{2}$/.test(prefillDateStr.trim())) {
+      const [y, m, d] = prefillDateStr.trim().split('-').map(Number);
+      const parsed = new Date(y, m - 1, d);
+      if (!isNaN(parsed.getTime())) {
+        baseDate = parsed;
+      }
+    }
 
-    this.startDate = this.formatDate(today);
+    const startBase = baseDate ?? new Date();
+    const future = new Date(startBase.getFullYear(), startBase.getMonth(), startBase.getDate() + 30);
+
+    this.startDate = this.formatDate(startBase);
     this.endDate = this.formatDate(future);
 
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
-    const startIso = new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), 8, 0);
-    const endIso = new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate(), 17, 0);
+    let singleTarget: Date;
+    if (baseDate) {
+      singleTarget = baseDate;
+    } else {
+      singleTarget = new Date();
+      singleTarget.setDate(singleTarget.getDate() + 1);
+    }
+
+    const startIso = new Date(singleTarget.getFullYear(), singleTarget.getMonth(), singleTarget.getDate(), 8, 0);
+    const endIso = new Date(singleTarget.getFullYear(), singleTarget.getMonth(), singleTarget.getDate(), 17, 0);
     this.singleStartDateTime = this.formatDateTimeLocal(startIso);
     this.singleEndDateTime = this.formatDateTimeLocal(endIso);
 

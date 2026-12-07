@@ -12,6 +12,7 @@ using Ozikol_BCC.Domain.Models;
 using Ozikol_BCC.Persistence.EF.SQL;
 using Ozikol_BCC.Application.Interfaces.Services;
 using Ozikol_BCC.Application.Services.Cloudinary;
+using Ozikol_BCC.Api.Attributes;
 using Ozikol_BCC.Api.Authorization;
 using static Ozikol_BCC.Domain.Enum.Enum;
 
@@ -55,6 +56,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Lists all registered workstations with live heartbeat status, assigned users, and active windows.
         /// </summary>
         [HttpGet("stations")]
+        [RequireFeaturePermission("Workspace.Stations", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetStations()
         {
             var now = DateTime.UtcNow;
@@ -278,6 +280,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Supports lookup by either StationId (Web Admin Console) or StationKey (Native Desktop Client).
         /// </summary>
         [HttpPost("lock")]
+        [RequireFeaturePermission("Workspace.Stations", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> SetLockState([FromBody] RemoteLockStationDto dto)
         {
             BcpWorkstation? station = null;
@@ -382,6 +385,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         /// <summary>
         /// Retrieves the current application whitelist, approved document paths, and USB policies.
+        /// Kept accessible to the Desktop Workstation Agent and authorized Workspace console users.
         /// </summary>
         [HttpGet("policies")]
         public async Task<IActionResult> GetPolicies()
@@ -502,6 +506,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Adds a new application to the approved whitelist.
         /// </summary>
         [HttpPost("policies/apps")]
+        [RequireFeaturePermission("Workspace.Policies", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> AddAppPolicy([FromBody] AddAppPolicyDto dto)
         {
             if (string.IsNullOrWhiteSpace(dto.DisplayName) || string.IsNullOrWhiteSpace(dto.ProcessName))
@@ -550,6 +555,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Removes an application rule from the whitelist.
         /// </summary>
         [HttpDelete("policies/apps/{id}")]
+        [RequireFeaturePermission("Workspace.Policies", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> DeleteAppPolicy(Guid id)
         {
             var policy = await _db.BcpWorkstationAppPolicies.FindAsync(id);
@@ -568,6 +574,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Updates document sandbox paths and USB lockdown rules.
         /// </summary>
         [HttpPost("policies/file-rules")]
+        [RequireFeaturePermission("Workspace.Policies", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateFileRules([FromBody] UpdateFilePolicyDto dto)
         {
             var policy = await _db.BcpWorkstationFilePolicies.FirstOrDefaultAsync();
@@ -652,6 +659,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Retrieves the list of workstation violation events for management audit.
         /// </summary>
         [HttpGet("violations")]
+        [RequireFeaturePermission("Workspace.Logs", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetViolations([FromQuery] int limit = 50)
         {
             var logs = await _db.BcpWorkstationViolationLogs
@@ -710,6 +718,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Lists pending or historical application access requests.
         /// </summary>
         [HttpGet("requests")]
+        [RequireFeaturePermission("Workspace.AccessRequests", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetAccessRequests([FromQuery] string? status = null)
         {
             var query = _db.BcpWorkstationAccessRequests.AsNoTracking();
@@ -727,6 +736,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Administrator approves or denies an employee's application access request.
         /// </summary>
         [HttpPost("requests/{id}/respond")]
+        [RequireFeaturePermission("Workspace.AccessRequests", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> RespondToAccessRequest(Guid id, [FromBody] RespondAccessRequestDto dto)
         {
             var req = await _db.BcpWorkstationAccessRequests.FindAsync(id);
@@ -1018,6 +1028,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Supports filtering by stationKey, machineName, userId, or eventType.
         /// </summary>
         [HttpGet("activity-logs")]
+        [RequireFeaturePermission("Workspace.Logs", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetActivityLogs(
             [FromQuery] string? stationKey = null,
             [FromQuery] string? machineName = null,
@@ -1116,6 +1127,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Queues an immediate on-demand screenshot capture for the specified workstation on its next 4-second heartbeat.
         /// </summary>
         [HttpPost("request-screenshot")]
+        [RequireFeaturePermission("Workspace.Stations", BcpActionRole.FeatureEditor)]
         public IActionResult RequestStationScreenshot([FromBody] RequestScreenshotDto dto)
         {
             var key = !string.IsNullOrWhiteSpace(dto.StationKey) ? dto.StationKey.Trim() : dto.MachineName?.Trim();

@@ -124,6 +124,26 @@
                     <div style="font-size: 12px; color: var(--admin-text-dim); margin-top: 4px;">Caps total file storage for images, documents, spreadsheets, and zip archives across website content.</div>
                 </div>
 
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 14px;">
+                    <div class="form-group">
+                        <label asp-for="Input.MaxImageFileSizeMb" style="display: block; font-size: 13px; font-weight: 600; color: var(--admin-text); margin-bottom: 6px;">Max Image File Size (MB)</label>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <input asp-for="Input.MaxImageFileSizeMb" class="admin-input" type="number" min="1" max="50" step="1" style="max-width: 140px;" />
+                            <span style="font-size: 12.5px; font-weight: 600; color: var(--admin-text-muted);">MB (Default: 10 MB)</span>
+                        </div>
+                        <span asp-validation-for="Input.MaxImageFileSizeMb" style="color: var(--admin-danger); font-size: 12px;"></span>
+                    </div>
+
+                    <div class="form-group">
+                        <label asp-for="Input.MaxVideoFileSizeMb" style="display: block; font-size: 13px; font-weight: 600; color: var(--admin-text); margin-bottom: 6px;">Max Video File Size (MB)</label>
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                            <input asp-for="Input.MaxVideoFileSizeMb" class="admin-input" type="number" min="1" max="200" step="5" style="max-width: 140px;" />
+                            <span style="font-size: 12.5px; font-weight: 600; color: var(--admin-text-muted);">MB (Default: 50 MB)</span>
+                        </div>
+                        <span asp-validation-for="Input.MaxVideoFileSizeMb" style="color: var(--admin-danger); font-size: 12px;"></span>
+                    </div>
+                </div>
+
                 @* Central Users Terminology (Dual-Term Standard) *@
                 <div class="form-group" style="margin-top: 18px; padding: 16px; border: 1px solid var(--admin-border); border-radius: 8px; background: var(--admin-bg-surface-elevated);">
                     <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;">

@@ -274,12 +274,12 @@ import { TranslatePipe } from '../../../core/pipes/translate.pipe';
 
           <button 
             type="submit" 
-            [disabled]="loading || !email || !otp || !isPasswordValid()" 
+            [disabled]="loading || !email || (!token && !otp) || !isPasswordValid()" 
             class="btn-submit"
           >
             <span *ngIf="loading" class="spinner"></span>
             <span *ngIf="!loading" class="material-symbols-outlined">verified_user</span>
-            <span>{{ loading ? ('auth.verifying_saving_pwd' | translate:'Verifying & Saving Password...') : ('auth.verify_otp_activate' | translate:'Verify OTP & Activate Account') }}</span>
+            <span>{{ loading ? ('auth.verifying_saving_pwd' | translate:'Verifying & Saving Password...') : (token ? ('auth.set_password_activate' | translate:'Set Password & Activate Account') : ('auth.verify_otp_activate' | translate:'Verify OTP & Activate Account')) }}</span>
           </button>
         </form>
 

@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Ozikol_BCC.Api.Authorization;
+using Ozikol_BCC.Api.Attributes;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Api.Services;
 using Ozikol_BCC.Domain.Constants;
@@ -26,6 +27,7 @@ namespace Ozikol_BCC.Api.Controllers
     [Route("api/[controller]")]
     [RequireFeature("bcp-store-ecommerce")]
     [Authorize(Policy = AuthPolicies.CommerceStudio)]
+    [RequireFeaturePermission("Store.Dashboard", BcpActionRole.ReadOnly)]
     [Tags("Store Studio - 4-Page Analytics & Intelligence")]
     public class StoreAnalyticsApiController : ControllerBase
     {
@@ -522,12 +524,11 @@ namespace Ozikol_BCC.Api.Controllers
 
             var prodMap = allProducts.ToDictionary(p => p.Id);
 
-            // Top selling products (ranked by revenue then qty)
+            // Top selling products (all selling items ranked by revenue then qty; client supports sorting & pagination)
             var topSelling = curByProd
                 .Where(kv => kv.Value.Qty > 0)
                 .OrderByDescending(kv => kv.Value.Rev)
                 .ThenByDescending(kv => kv.Value.Qty)
-                .Take(15)
                 .Select(kv =>
                 {
                     prodMap.TryGetValue(kv.Key, out var p);
@@ -571,7 +572,6 @@ namespace Ozikol_BCC.Api.Controllers
                 .Where(x => x.qtySold <= 2)
                 .OrderBy(x => x.qtySold)
                 .ThenByDescending(x => x.Price)
-                .Take(20)
                 .ToList();
 
             // Category revenue breakdown
@@ -901,6 +901,7 @@ namespace Ozikol_BCC.Api.Controllers
         private static string FormatPaymentLabel(string raw) => raw.Trim() switch
         {
             "CashAtCounter" or "CardAtCounter" => "Pay at Counter",
+            "CashOnDelivery" => "Cash on Delivery",
             "BankTransfer" => "Bank Transfer",
             _ => raw.Trim()
         };

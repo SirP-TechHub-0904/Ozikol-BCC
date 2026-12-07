@@ -646,6 +646,11 @@ export class TemplateVisualsComponent implements OnInit {
       tagline: 'Product catalog grid with category tabs, banner slots, search, and dual-state Add to Cart / Buy Now buttons'
     },
     {
+      id: 'store_menu',
+      name: 'Store Menu & Price List',
+      tagline: 'Categorized menu page grouping live Categories and Products with direct-to-checkout Order Now buttons'
+    },
+    {
       id: 'store_product_detail',
       name: 'Product Details',
       tagline: 'Split product page with gallery slot, pricing, add-ons, full description, and Related Products grid'
@@ -697,7 +702,7 @@ export class TemplateVisualsComponent implements OnInit {
 
   isStoreCategory(cat: string): boolean {
     return cat === 'store_nav' || cat === 'store_banner' || cat === 'store_catalog' ||
-      cat === 'store_product_detail' || cat === 'store_cart' || cat === 'store_checkout';
+      cat === 'store_menu' || cat === 'store_product_detail' || cat === 'store_cart' || cat === 'store_checkout';
   }
 
   /**
@@ -849,6 +854,7 @@ export class TemplateVisualsComponent implements OnInit {
     if (normalized === 'store_nav' || normalized === 'store_navigation') return 'store_nav';
     if (normalized === 'store_banner' || normalized === 'store_banners') return 'store_banner';
     if (normalized === 'store_catalog' || normalized === 'storefront') return 'store_catalog';
+    if (normalized === 'store_menu') return 'store_menu';
     if (normalized === 'store_product_detail' || normalized === 'product_detail') return 'store_product_detail';
     if (normalized === 'store_cart') return 'store_cart';
     if (normalized === 'store_checkout') return 'store_checkout';

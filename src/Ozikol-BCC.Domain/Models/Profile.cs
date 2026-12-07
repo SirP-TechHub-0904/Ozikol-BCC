@@ -53,6 +53,11 @@ namespace Ozikol_BCC.Domain.Models
         public Guid? BcpUserGroupId { get; set; }
         public BcpUserGroup? BcpUserGroup { get; set; }
 
+        /// <summary>
+        /// Multi-group membership links allowing this member to belong to multiple user groups simultaneously.
+        /// </summary>
+        public ICollection<BcpUserGroupMembership> GroupMemberships { get; set; } = new List<BcpUserGroupMembership>();
+
         [Display(Name = "Gender")]
         public GenderStatus Gender { get; set; }
 

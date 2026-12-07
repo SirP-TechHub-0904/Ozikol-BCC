@@ -14,6 +14,7 @@ using Ozikol_BCC.Domain.Models;
 using Ozikol_BCC.Infrastructure.TenantSupport;
 using Ozikol_BCC.Persistence.EF.SQL;
 
+using Ozikol_BCC.Api.Attributes;
 using Ozikol_BCC.Api.Authorization;
 using Ozikol_BCC.Api.Filters;
 
@@ -96,6 +97,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Real-time operations feed displaying all guards on duty, GPS validity, and late/missed clock-ins.
         /// </summary>
         [HttpGet("live-monitor")]
+        [RequireFeaturePermission("Workforce.LiveAttendance", BcpActionRole.ReadOnly)]
         public async Task<ActionResult<ApiResponse<List<LiveDutyMonitorDto>>>> GetLiveDutyMonitor(CancellationToken ct)
         {
             var nowUtc = DateTime.UtcNow;
@@ -147,6 +149,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// to a specific active on-duty staff member or broadcasts to all active on-duty staff.
         /// </summary>
         [HttpPost("notify-active")]
+        [RequireFeaturePermission("Workforce.LiveAttendance", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<object>>> NotifyActiveDutyStaff(
             [FromBody] NotifyActiveStaffRequest request,
             CancellationToken ct)
@@ -249,6 +252,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("timesheets/{id}/approve")]
         [BlockReadOnlyWrites("bcp-staff-rota")]
+        [RequireFeaturePermission("Workforce.LiveAttendance", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<bool>>> ApproveTimesheet(
             Guid id,
             [FromBody] ApproveTimesheetRequest request,
@@ -309,6 +313,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Retrieves all duty attendance timesheets across the tenant workspace for supervisor approval and payroll sign-off.
         /// </summary>
         [HttpGet("timesheets")]
+        [RequireFeaturePermission("Workforce.LiveAttendance", BcpActionRole.ReadOnly)]
         public async Task<ActionResult<ApiResponse<List<object>>>> GetSupervisorTimesheets(
             [FromQuery] string? status,
             CancellationToken ct)
@@ -397,6 +402,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// Handshake rule used by the Desktop Application to prevent unauthorized station access.
         /// </summary>
         [HttpGet("validate-station-access")]
+        [AllowMemberAccess]
         public async Task<ActionResult<ApiResponse<StationAccessValidationDto>>> ValidateStationAccess(
             [FromQuery] Guid stationId,
             CancellationToken ct)
@@ -468,6 +474,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="ct">Cancellation token.</param>
         /// <returns>List of per-staff shift history records.</returns>
         [HttpGet("shift-history")]
+        [RequireFeaturePermission("Workforce.LiveAttendance", BcpActionRole.ReadOnly)]
         public async Task<ActionResult<ApiResponse<List<ShiftHistoryRecordDto>>>> GetShiftHistory(
             [FromQuery] DateTime? from,
             [FromQuery] DateTime? to,
@@ -490,6 +497,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="ct">Cancellation token.</param>
         /// <returns>List of shift history records belonging to the signed-in user.</returns>
         [HttpGet("my-shift-history")]
+        [AllowMemberAccess]
         public async Task<ActionResult<ApiResponse<List<ShiftHistoryRecordDto>>>> GetMyShiftHistory(
             [FromQuery] DateTime? from,
             [FromQuery] DateTime? to,
@@ -515,6 +523,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// <returns>The updated shift history record summary.</returns>
         [HttpPost("approve-shift")]
         [BlockReadOnlyWrites("bcp-staff-rota")]
+        [RequireFeaturePermission("Workforce.LiveAttendance", BcpActionRole.FeatureEditor)]
         public async Task<ActionResult<ApiResponse<ShiftHistoryRecordDto>>> ApproveOrAdjustShift(
             [FromBody] ApproveShiftRequest request,
             CancellationToken ct)

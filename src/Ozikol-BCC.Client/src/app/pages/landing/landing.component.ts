@@ -16,6 +16,7 @@ import { ContentHydrationService } from '../admin/content/templates/services/con
 import { SectionFormCompositorService } from '../admin/content/templates/services/section-form-compositor.service';
 import { HtmlAssemblerService, SectionTemplateUnit, CodeInjectionTag } from '../admin/content/templates/services/html-assembler.service';
 import { StoreCatalogComponent } from '../store/store-catalog.component';
+import { clearUserSessionStorage } from '../../core/utils/user-role.utils';
 
 /**
  * Public dynamic website orchestration component.
@@ -55,7 +56,7 @@ import { StoreCatalogComponent } from '../store/store-catalog.component';
     <!-- Dynamic Live Hydrated Site -->
     <div *ngIf="!loading && !error" class="public-dynamic-site-wrapper" [class.mobile-menu-active]="mobileMenuOpen" [class.oz-preview-shell]="previewMode" [class.oz-compact-preview]="compactPreview">
       <!-- Rendered HTML Blocks (Menu, Hero/Breadcrumb, Sections, Footer) -->
-      <main *ngIf="!embeddedShellMode && !isStoreLandingMode" class="dynamic-rendered-content" [innerHTML]="safeRenderedHtml"></main>
+      <main *ngIf="!embeddedShellMode && !storeShellMode && !isStoreLandingMode" class="dynamic-rendered-content" [innerHTML]="safeRenderedHtml"></main>
 
       <!-- Default Storefront Landing Mode (/): Renders Storefront directly at / inside Store Navigation + Active Template Footer + Head/Body/Footer Code Injections -->
       <main *ngIf="isStoreLandingMode" class="dynamic-rendered-content">
@@ -66,11 +67,11 @@ import { StoreCatalogComponent } from '../store/store-catalog.component';
         <div class="oz-embedded-bottom-shell" [innerHTML]="safeEmbeddedBottomHtml"></div>
       </main>
 
-      <!-- When embeddedShellMode is active, inject projected <ng-content> into the exact body section slot between Breadcrumb and Footer -->
-      <main *ngIf="embeddedShellMode && !isStoreLandingMode" class="dynamic-rendered-content">
+      <!-- When embeddedShellMode or storeShellMode is active, inject projected <ng-content> into the single body slot between Header and Footer -->
+      <main *ngIf="(embeddedShellMode || storeShellMode) && !isStoreLandingMode" class="dynamic-rendered-content">
         <div class="oz-embedded-top-shell" [innerHTML]="safeEmbeddedTopHtml"></div>
-        <section class="oz-embedded-body-slot bg-light">
-          <div class="container" style="max-width: 720px; margin: 0 auto;">
+        <section [class]="(storeShellMode || fullWidthShell) ? 'oz-store-landing-body' : 'oz-embedded-body-slot bg-light'" [style.width]="'100%'" [style.min-height]="(storeShellMode || fullWidthShell) ? '60vh' : null" [style.background]="(storeShellMode || fullWidthShell) ? 'var(--oz-store-bg, #f8fafc)' : null">
+          <div [class.container]="!storeShellMode && !fullWidthShell" [style.max-width]="(storeShellMode || fullWidthShell) ? '100%' : '1040px'" style="margin: 0 auto;">
             <ng-content></ng-content>
           </div>
         </section>
@@ -749,6 +750,13 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
    * When true, renders the live Website Header/Menu + Breadcrumb above `<ng-content>` and the live Website Footer below `<ng-content>`.
    */
   @Input() embeddedShellMode: boolean = false;
+  /**
+   * When true, wraps Storefront routes (/store, /store/product/:slug, /store/cart, /store/checkout, etc.)
+   * with the tenant's active Store Navigation (`store_nav`) at the top and active CMS Footer at the bottom,
+   * without affecting the tenant's main CMS Landing Page at `/`.
+   */
+  @Input() storeShellMode: boolean = false;
+  @Input() fullWidthShell: boolean = false;
   isStoreLandingMode: boolean = false;
   isStoreDefaultSite: boolean = false;
   storeNavContext: any = null;
@@ -917,6 +925,16 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       document.documentElement.classList.add('public-website-mode');
       document.body.classList.add('public-website-mode');
       this.startWebsiteSyncListener();
+
+      // Keep rendered storefront header cart badge counts live-synced with CartService
+      this.cartService.items$.pipe(takeUntil(this.destroy$)).subscribe(() => {
+        const count = String(this.cartService.getItemCount());
+        const host = this.elementRef?.nativeElement as HTMLElement | undefined;
+        if (!host) return;
+        host.querySelectorAll('[data-oz-cart-count="true"]').forEach((el) => {
+          el.textContent = count;
+        });
+      });
     }
 
     if (this.embeddedShellMode) {
@@ -1096,9 +1114,15 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
         // Check Store operating mode so Default Landing Mode uses Store Navigation across all pages and renders Storefront directly at /
         await this.fetchStoreShellContext();
 
+        // Storefront Shell Mode: Wraps Store routes with active store_nav + full-width outlet + active CMS Footer
+        if (this.storeShellMode) {
+          this.composeEmbeddedShell(true);
+          return;
+        }
+
         // Embedded Shell Mode: Wraps projected content (<ng-content>) inside live Website Header/Breadcrumb and Footer
         if (this.embeddedShellMode) {
-          await this.composeEmbeddedShell();
+          await this.composeEmbeddedShell(this.fullWidthShell);
           return;
         }
 
@@ -1324,18 +1348,22 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
   }
 
   private applyFavicon(rawIcon?: string): void {
-    const activeIcon = (rawIcon && rawIcon !== '/favicon.ico') ? rawIcon : '';
+    const candidate = rawIcon || this.brandInfo?.faviconUrl || this.brandInfo?.companyIconUrl || this.brandInfo?.companyLogoUrl || '';
+    const activeIcon = (candidate && candidate !== '/favicon.ico') ? candidate : '';
     if (activeIcon && typeof window !== 'undefined' && window.localStorage) {
       try { localStorage.setItem('tenant_favicon', activeIcon); } catch { }
     }
+    const initial = encodeURIComponent(((this.brandName || 'W').trim().charAt(0) || 'W').toUpperCase());
+    const fallbackMonogram = `data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%230050e5%22/><text x=%2250%22 y=%2268%22 text-anchor=%22middle%22 font-family=%22Inter,Arial,sans-serif%22 font-size=%2254%22 font-weight=%22700%22 fill=%22%23ffffff%22>${initial}</text></svg>`;
+    const resolvedFavicon = activeIcon || fallbackMonogram;
     const favicons = document.querySelectorAll("link[rel*='icon']");
     if (favicons.length > 0) {
-      favicons.forEach(el => (el as HTMLLinkElement).href = activeIcon || 'data:,');
-    } else if (activeIcon) {
+      favicons.forEach(el => (el as HTMLLinkElement).href = resolvedFavicon);
+    } else {
       const link = document.createElement('link');
       link.rel = 'shortcut icon';
-      link.type = 'image/x-icon';
-      link.href = activeIcon;
+      link.type = activeIcon ? 'image/x-icon' : 'image/svg+xml';
+      link.href = resolvedFavicon;
       document.head.appendChild(link);
     }
   }
@@ -1837,15 +1865,13 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       js: menuTemplate.jsScript
     } : undefined;
 
-    // 2. Hero Section Unit
+    // 2. Hero Section Unit (only rendered when an explicit Hero section is attached to Home)
     const heroTemplate = this.findActiveTemplate('hero');
     const dbHeroSection = this.sections.find(s =>
       s.directUrl === 'home-hero' ||
-      (s.templateKey || '').toUpperCase().includes('HERO') ||
-      s.homePageSortOrder === 1 ||
-      s.pageSortOrder === 1
+      (s.templateKey || '').toUpperCase().includes('HERO')
     );
-    const heroSection: SectionTemplateUnit | undefined = heroTemplate ? {
+    const heroSection: SectionTemplateUnit | undefined = (dbHeroSection && heroTemplate) ? {
       id: heroTemplate.id,
       name: heroTemplate.name,
       category: 'hero',
@@ -4107,6 +4133,8 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
     const workingHours = defaultHoursChannel?.value || this.brandInfo?.workingHours || '';
     const hasContactInfo = Boolean(contactEmail || contactPhone || contactAddress || channels.length > 0);
     const hasBrandLogo = Boolean(this.brandLogoUrl && this.brandLogoUrl.trim().length > 0);
+    const rawBrandIcon = this.brandInfo?.companyIconUrl || this.brandInfo?.faviconUrl || '';
+    const brandIconUrl = (rawBrandIcon && rawBrandIcon !== '/favicon.ico') ? rawBrandIcon : '';
 
     const menuContext: any = {
       navigationMenu,
@@ -4125,6 +4153,9 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       logoUrl: this.brandLogoUrl,
       BrandLogo: this.brandLogoUrl,
       brandLogo: this.brandLogoUrl,
+      BrandIcon: brandIconUrl,
+      brandIcon: brandIconUrl,
+      CompanyIconUrl: brandIconUrl,
       WhiteLogoUrl: this.brandLogoUrl,
       HasBrandLogo: hasBrandLogo,
       hasBrandLogo: hasBrandLogo,
@@ -4162,7 +4193,7 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       store: this.storeNavContext
     };
 
-    const navCategory = (this.isStoreDefaultSite && this.storeNavContext) ? 'store_nav' : 'menu';
+    const navCategory = ((this.isStoreDefaultSite || this.storeShellMode) && this.storeNavContext) ? 'store_nav' : 'menu';
     let html = this.contentHydration.hydrate(rawHtml, menuContext, navCategory);
 
     // Highlight active link matching activeSlug
@@ -4382,7 +4413,8 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       loginText: loginText,
       LoginText: loginText,
       loginUrl: loginUrl,
-      LoginUrl: loginUrl
+      LoginUrl: loginUrl,
+      store: this.storeNavContext
     };
 
     let html = this.contentHydration.hydrate(rawHtml, footerContext, 'footer');
@@ -4436,6 +4468,7 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       Description: dbHeroSection?.description || firstSlide.description || '',
       fullDescription: dbHeroSection?.fullDescription || '',
       FullDescription: dbHeroSection?.fullDescription || '',
+      store: this.storeNavContext,
       imageUrl: dbHeroSection?.imageUrl || firstSlide.imageUrl || '',
       ImageUrl: dbHeroSection?.imageUrl || firstSlide.imageUrl || '',
       buttonText: dbHeroSection?.buttonText || firstSlide.buttonText || '',
@@ -4570,7 +4603,8 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       PageSectionLists: listItems,
       items: listItems,
       articles: this.blogs && this.blogs.length > 0 ? this.mapBlogArticles(this.blogs) : [],
-      Articles: this.blogs && this.blogs.length > 0 ? this.mapBlogArticles(this.blogs) : []
+      Articles: this.blogs && this.blogs.length > 0 ? this.mapBlogArticles(this.blogs) : [],
+      store: this.storeNavContext
     };
   }
 
@@ -4642,7 +4676,7 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
         });
       });
       this.isStoreDefaultSite = !!(boot?.storefrontEnabled && boot?.storeOperatingMode === 'landing');
-      if (this.isStoreDefaultSite) {
+      if (boot?.storefrontEnabled) {
         const catRes: any = await new Promise((resolve) => {
           this.apiService.get<any>('ProductsApi/public/catalog?pageSize=36').subscribe({
             next: (res) => resolve(res?.isSuccess ? res.data : null),
@@ -4650,23 +4684,28 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
           });
         });
         this.storeNavContext = {
-          isDefaultLanding: true,
-          displayName: boot.storeDisplayName || this.brandName || 'Store',
-          currencySymbol: catRes?.currencySymbol || boot.currencySymbol || '',
+          enabled: true,
+          isDefaultLanding: this.isStoreDefaultSite,
+          displayName: boot?.storeDisplayName || this.brandName || 'Store',
+          currencySymbol: catRes?.currencySymbol || boot?.currencySymbol || '',
           cartCount: this.cartService.getItemCount(),
           categories: catRes?.categories || [],
           products: catRes?.items || []
         };
+      } else {
+        this.storeNavContext = { enabled: false, categories: [], products: [] };
       }
     } catch {
       this.isStoreDefaultSite = false;
+      this.storeNavContext = { enabled: false, categories: [], products: [] };
     }
   }
 
   private findActiveTemplate(category: string): any {
     const target = (category || '').toLowerCase().replace(/[-_]/g, '');
-    // When Store is the default landing site, prefer active Store Navigation (store_nav) across all pages
-    if (target === 'menu' && this.isStoreDefaultSite) {
+    // When Store is the default landing site OR when rendering inside StorefrontShell (/store/*),
+    // prefer active Store Navigation (store_nav)
+    if (target === 'menu' && (this.isStoreDefaultSite || this.storeShellMode)) {
       const storeNav = this.activeTemplates.find(t => {
         const cat = (t.categoryKey || t.category || '').toLowerCase().replace(/[-_]/g, '');
         return cat === 'storenav' || cat === 'storenavigation';
@@ -4953,7 +4992,7 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
     styleTag.textContent = cleanStyles;
 
     // 4. Set Safe HTML for main page layout now that stylesheets are in place
-    if (this.embeddedShellMode) {
+    if (this.embeddedShellMode || this.storeShellMode || this.isStoreLandingMode) {
       const marker = '<!--__OZIKOL_NG_CONTENT_SLOT__-->';
       const parts = html.split(marker);
       this.safeEmbeddedTopHtml = this.sanitizer.bypassSecurityTrustHtml(parts[0] || '');
@@ -5145,6 +5184,18 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
   // INTERACTIVE EVENT DELEGATION (Dropdowns, Links, Forms)
   // ========================================================
 
+  @HostListener('keydown', ['$event'])
+  onGlobalKeydown(e: KeyboardEvent): void {
+    if (this.previewMode || e.key !== 'Enter') return;
+    const target = e.target as HTMLInputElement | null;
+    if (target && target.matches('[data-oz-store-search="true"]') && !target.closest('.oz-hydrated-store-catalog')) {
+      e.preventDefault();
+      const q = (target.value || '').trim();
+      const storeBase = this.isStoreDefaultSite ? '/' : '/store';
+      this.router.navigate([storeBase], { queryParams: q ? { q } : {} });
+    }
+  }
+
   @HostListener('click', ['$event'])
   onGlobalClick(e: MouseEvent): void {
     const target = e.target as HTMLElement;
@@ -5160,6 +5211,61 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       const previewAnchor = target.closest('a');
       if (previewAnchor) {
         e.preventDefault();
+      }
+      return;
+    }
+
+    // 0. Storefront Header Profile Dropdown Sign Out button
+    const storeLogoutBtn = target.closest('[data-oz-store-logout="true"]');
+    if (storeLogoutBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      clearUserSessionStorage();
+      ['token', 'oz_token', 'refresh_token', 'fullName'].forEach(k => localStorage.removeItem(k));
+      this.toastService.info('You have been signed out.');
+      window.location.href = this.isStoreDefaultSite ? '/' : '/store';
+      return;
+    }
+
+    // 0b. Storefront Header Cart Badge button -> navigate to Cart / Checkout
+    const openCartBtn = target.closest('[data-oz-open-cart="true"]') as HTMLElement | null;
+    if (openCartBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const targetCartUrl = openCartBtn.getAttribute('data-oz-cart-url') || (this.isStoreDefaultSite ? '/cart' : '/store/cart');
+      this.router.navigateByUrl(targetCartUrl);
+      return;
+    }
+
+    // 0c. Embedded Store Product "Add to Cart" button inside Homepage / Website sections
+    const addCartBtn = target.closest('[data-oz-add-to-cart]') as HTMLElement | null;
+    if (addCartBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const prodId = addCartBtn.getAttribute('data-oz-add-to-cart') || '';
+      const prod = (this.storeNavContext?.products || []).find((p: any) => String(p.id) === prodId);
+      if (prod) {
+        this.cartService.addItem(prod, 1);
+        const qty = this.cartService.getItems().find(i => i.productId === prod.id)?.quantity || 1;
+        addCartBtn.textContent = `✓ Added (${qty})`;
+        addCartBtn.classList.remove('oz-btn-add');
+        addCartBtn.classList.add('oz-btn-added');
+        this.toastService.success(`Added "${prod.title}" to cart.`);
+      }
+      return;
+    }
+
+    // 0d. Embedded Store Product "Buy Now" button -> add item & go straight to Checkout
+    const buyNowBtn = target.closest('[data-oz-buy-now]') as HTMLElement | null;
+    if (buyNowBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const prodId = buyNowBtn.getAttribute('data-oz-buy-now') || '';
+      const prod = (this.storeNavContext?.products || []).find((p: any) => String(p.id) === prodId);
+      if (prod) {
+        this.cartService.addItem(prod, 1);
+        const checkoutRoute = this.isStoreDefaultSite ? '/checkout' : '/store/checkout';
+        this.router.navigateByUrl(checkoutRoute);
       }
       return;
     }

@@ -120,6 +120,7 @@ public static class CentralBlueprintLoader
             GetBlueprint("store_nav"),
             GetBlueprint("store_banner"),
             GetBlueprint("store_catalog"),
+            GetBlueprint("store_menu"),
             GetBlueprint("store_product_detail"),
             GetBlueprint("store_cart"),
             GetBlueprint("store_checkout")
@@ -322,6 +323,14 @@ public static class CentralBlueprintLoader
                 blueprint.Description = "Complete storefront catalog with full-width promo banner slot, category filter pills, live search, responsive product cards with dual-state Add to Cart / Checkout + Buy Now buttons, and inline/vertical banner slots.";
                 blueprint.Icon = "shopping_bag";
                 blueprint.Badge = "Store Catalog";
+                break;
+
+            case "store_menu":
+                blueprint.Name = "Store Menu & Price List";
+                blueprint.VariantCode = "STORE_MENU_DEFAULT";
+                blueprint.Description = "Categorized Store Menu & Price List page grouping live Store Categories and Products with direct-to-checkout Order Now buttons.";
+                blueprint.Icon = "restaurant_menu";
+                blueprint.Badge = "Store Menu";
                 break;
 
             case "store_product_detail":

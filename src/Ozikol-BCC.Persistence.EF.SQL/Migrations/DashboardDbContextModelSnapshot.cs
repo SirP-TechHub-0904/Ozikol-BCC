@@ -5821,6 +5821,9 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                     b.Property<bool>("EnableInHouseDelivery")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("EnablePosCashChangeCalculator")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("EnableProductSkuAndBarcode")
                         .HasColumnType("bit");
 
@@ -5982,6 +5985,9 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                         .HasColumnType("nvarchar(1000)");
 
                     b.Property<bool>("EnableBankTransfer")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("EnableCashOnDelivery")
                         .HasColumnType("bit");
 
                     b.Property<bool>("EnablePayAtCounter")
@@ -6305,6 +6311,33 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("BcpUserGroups");
+                });
+
+            modelBuilder.Entity("Ozikol_BCC.Domain.Models.BcpUserGroupMembership", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("AssignedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid>("BcpUserGroupId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ProfileId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BcpUserGroupId");
+
+                    b.HasIndex("ProfileId", "BcpUserGroupId")
+                        .IsUnique();
+
+                    b.ToTable("BcpUserGroupMemberships");
                 });
 
             modelBuilder.Entity("Ozikol_BCC.Domain.Models.BcpUserGroupPermission", b =>
@@ -10438,6 +10471,25 @@ namespace OzikolBCC.Persistence.EF.SQL.Migrations
                         .HasForeignKey("ProfileId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Profile");
+                });
+
+            modelBuilder.Entity("Ozikol_BCC.Domain.Models.BcpUserGroupMembership", b =>
+                {
+                    b.HasOne("Ozikol_BCC.Domain.Models.BcpUserGroup", "BcpUserGroup")
+                        .WithMany("GroupMemberships")
+                        .HasForeignKey("BcpUserGroupId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Ozikol_BCC.Domain.Models.Profile", "Profile")
+                        .WithMany("GroupMemberships")
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("BcpUserGroup");
 
                     b.Navigation("Profile");
                 });

@@ -61,8 +61,12 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
           ></div>
         </div>
         <div class="quota-footer-info">
-          <span>{{ formatFileSize(remainingStorageBytes) }} remaining storage</span>
-          <span>{{ files.length }} total file(s) registered</span>
+          <div class="quota-breakdown-pills">
+            <span class="breakdown-pill breakdown-general">General Files: <strong>{{ formatFileSize(generalStorageBytes) }}</strong> ({{ generalFilesCount }})</span>
+            <span class="breakdown-pill breakdown-store" *ngIf="storeFilesCount > 0">Store Products: <strong>{{ formatFileSize(storeStorageBytes) }}</strong> ({{ storeFilesCount }})</span>
+            <span class="breakdown-pill breakdown-brand" *ngIf="brandFilesCount > 0">Brand Assets: <strong>{{ formatFileSize(brandStorageBytes) }}</strong> ({{ brandFilesCount }})</span>
+          </div>
+          <span>{{ formatFileSize(remainingStorageBytes) }} remaining</span>
         </div>
       </div>
 
@@ -187,18 +191,8 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
       <div class="cms-card">
         <div class="card-header-bar">
           <div>
-            <h3>Uploaded Website Files ({{ filteredFiles.length }})</h3>
-            <p class="card-sub">Hover over any image to zoom. Click row or Preview to inspect, download, or copy public URLs.</p>
-          </div>
-          <!-- Rows per page selector in header for convenience -->
-          <div class="page-size-selector">
-            <label>Show:</label>
-            <select [(ngModel)]="pageSize" (ngModelChange)="onPageSizeChange()" class="select-page-size">
-              <option [ngValue]="10">10 per page</option>
-              <option [ngValue]="25">25 per page</option>
-              <option [ngValue]="50">50 per page</option>
-              <option value="all">All files</option>
-            </select>
+            <h3>General Website Files ({{ filteredFiles.length }})</h3>
+            <p class="card-sub">General files uploaded here for your website. Store product images, brand logos, and user profile files are managed in their own modules.</p>
           </div>
         </div>
 
@@ -392,8 +386,16 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
         <!-- PAGINATION BAR & PAGE LIST CONTROLS        -->
         <!-- ========================================== -->
         <div class="pagination-bar" *ngIf="!loading && filteredFiles.length > 0">
-          <div class="pagination-info">
-            <span>Showing <strong>{{ getPaginationStart() }}</strong> to <strong>{{ getPaginationEnd() }}</strong> of <strong>{{ filteredFiles.length }}</strong> files</span>
+          <div class="pagination-left">
+            <span>Show</span>
+            <select [(ngModel)]="pageSize" (ngModelChange)="onPageSizeChange()" class="select-page-size-inline">
+              <option [ngValue]="10">10</option>
+              <option [ngValue]="25">25</option>
+              <option [ngValue]="50">50</option>
+              <option value="all">All</option>
+            </select>
+            <span>entries per page</span>
+            <span class="pagination-showing">(Showing {{ getPaginationStart() }} to {{ getPaginationEnd() }} of {{ filteredFiles.length }})</span>
           </div>
 
           <div class="pagination-controls" *ngIf="pageSize !== 'all' && totalPages > 1">
@@ -445,44 +447,6 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
             >
               <span class="material-symbols-outlined">last_page</span>
             </button>
-          </div>
-
-          <div class="pagination-page-size-wrap">
-            <label>Rows:</label>
-            <div class="page-size-pills">
-              <button
-                type="button"
-                class="size-pill"
-                [class.active]="pageSize === 10"
-                (click)="setPageSize(10)"
-              >
-                10
-              </button>
-              <button
-                type="button"
-                class="size-pill"
-                [class.active]="pageSize === 25"
-                (click)="setPageSize(25)"
-              >
-                25
-              </button>
-              <button
-                type="button"
-                class="size-pill"
-                [class.active]="pageSize === 50"
-                (click)="setPageSize(50)"
-              >
-                50
-              </button>
-              <button
-                type="button"
-                class="size-pill"
-                [class.active]="pageSize === 'all'"
-                (click)="setPageSize('all')"
-              >
-                All
-              </button>
-            </div>
           </div>
         </div>
       </div>
@@ -1034,6 +998,26 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
     /* ========================================== */
     /* PAGINATION BAR STYLES                     */
     /* ========================================== */
+    .quota-breakdown-pills {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .breakdown-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #e2e8f0;
+    }
+    .breakdown-general { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+    .breakdown-store { background: #f8fafc; color: #334155; }
+    .breakdown-brand { background: #f8fafc; color: #334155; }
     .pagination-bar {
       display: flex;
       justify-content: space-between;
@@ -1043,6 +1027,29 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
       border-top: 1px solid #f1f5f9;
       gap: 16px;
       flex-wrap: wrap;
+    }
+    .pagination-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: #475569;
+    }
+    .select-page-size-inline {
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #0f172a;
+      background: #ffffff;
+      cursor: pointer;
+    }
+    .pagination-showing {
+      color: #64748b;
+      font-size: 12.5px;
+      margin-left: 4px;
     }
     .pagination-info { font-size: 12.5px; color: #64748b; }
     .pagination-controls { display: flex; align-items: center; gap: 4px; }
@@ -1354,6 +1361,12 @@ export class FileManagerComponent implements OnInit {
 
   // Workspace Storage Quota State (500 MB Default or Custom Tenant Quota from Central)
   totalStorageUsedBytes: number = 0;
+  generalStorageBytes: number = 0;
+  generalFilesCount: number = 0;
+  storeStorageBytes: number = 0;
+  storeFilesCount: number = 0;
+  brandStorageBytes: number = 0;
+  brandFilesCount: number = 0;
   maxStorageQuotaMb: number = 500;
   maxStorageQuotaBytes: number = 500 * 1024 * 1024;
 
@@ -1442,6 +1455,12 @@ export class FileManagerComponent implements OnInit {
         } else if (res?.data?.files) {
           this.files = res.data.files;
           this.totalStorageUsedBytes = res.data.totalStorageUsedBytes ?? this.files.reduce((acc, f) => acc + (f.fileSizeBytes || 0), 0);
+          this.generalStorageBytes = res.data.generalStorageBytes ?? this.totalStorageUsedBytes;
+          this.generalFilesCount = res.data.generalFilesCount ?? this.files.length;
+          this.storeStorageBytes = res.data.storeStorageBytes ?? 0;
+          this.storeFilesCount = res.data.storeFilesCount ?? 0;
+          this.brandStorageBytes = res.data.brandStorageBytes ?? 0;
+          this.brandFilesCount = res.data.brandFilesCount ?? 0;
           this.maxStorageQuotaMb = res.data.maxStorageQuotaMb || 500;
         } else {
           this.files = [];
@@ -1742,9 +1761,18 @@ export class FileManagerComponent implements OnInit {
   }
 
   async deleteFile(file: any): Promise<void> {
+    let usageWarning = '';
+    try {
+      const usageRes: any = await this.api.get<any>(`ContentApi/files/${file.id}/usage`).toPromise();
+      const locations: string[] = usageRes?.data?.locations || [];
+      if (locations.length > 0) {
+        usageWarning = `\n\nUsed in: ${locations.join(', ')}. Removing it will stop this file from loading in those areas.`;
+      }
+    } catch { }
+
     const confirmed = await this.toast.confirm(
-      'Delete File',
-      `Are you sure you want to remove "${file.fileName}" from the File Manager? Note: Any web pages referencing this URL directly may break if it is removed.`,
+      'Delete General File',
+      `Are you sure you want to delete "${file.fileName}" (${this.formatFileSize(file.fileSizeBytes)}) from General Storage?${usageWarning}`,
       'Delete',
       'Cancel',
       'danger'
@@ -1757,7 +1785,10 @@ export class FileManagerComponent implements OnInit {
           this.closePreviewModal();
         }
         this.files = this.files.filter(f => f.id !== file.id);
-        this.totalStorageUsedBytes = Math.max(0, this.totalStorageUsedBytes - (file.fileSizeBytes || 0));
+        const removedSize = file.fileSizeBytes || 0;
+        this.totalStorageUsedBytes = Math.max(0, this.totalStorageUsedBytes - removedSize);
+        this.generalStorageBytes = Math.max(0, this.generalStorageBytes - removedSize);
+        this.generalFilesCount = Math.max(0, this.generalFilesCount - 1);
         this.applyFilters();
         this.toast.success(`File "${file.fileName}" deleted.`);
       },

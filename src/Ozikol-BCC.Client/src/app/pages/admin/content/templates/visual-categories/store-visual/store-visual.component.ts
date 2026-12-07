@@ -11,6 +11,7 @@ export type StoreCategoryKey =
   | 'store_nav'
   | 'store_banner'
   | 'store_catalog'
+  | 'store_menu'
   | 'store_product_detail'
   | 'store_cart'
   | 'store_checkout';
@@ -79,6 +80,24 @@ const STORE_CATEGORY_META: Record<StoreCategoryKey, StoreCategoryMeta> = {
       { label: 'Products Loop', token: '{{#each StoreProducts}}<article><h3>{{ProductTitle}}</h3><div>{{ProductCurrencySymbol}}{{ProductPrice}}</div>{{AddToCartButton}}{{BuyNowButton}}</article>{{/each}}' },
       { label: 'Add to Cart (Dual-State)', token: '{{AddToCartButton}}' },
       { label: 'Buy Now Button', token: '{{BuyNowButton}}' },
+      { label: 'Product URL', token: '{{ProductUrl}}' },
+      { label: 'Product Image', token: '{{ProductImageUrl}}' }
+    ]
+  },
+  store_menu: {
+    label: 'Store Menu & Price List',
+    icon: 'restaurant_menu',
+    prefix: 'STORE_MENU',
+    placeholderName: 'e.g. Categorized Food & Service Menu',
+    placeholderDesc: 'Grouped Categories & Products menu page (/store/menu) with Order Now direct-to-checkout buttons',
+    tokens: [
+      { label: 'Menu Page Title', token: '{{MenuPageTitle}}' },
+      { label: 'Menu Subtitle', token: '{{MenuPageSubtitle}}' },
+      { label: 'Store URL', token: '{{StoreUrl}}' },
+      { label: 'Menu URL', token: '{{StoreMenuUrl}}' },
+      { label: 'Category Jump Pills', token: '{{#each StoreCategories}}<a href="#menu-cat-{{CategoryId}}">{{CategoryTitle}}</a>{{/each}}' },
+      { label: 'Grouped Menu Loop', token: '{{#each StoreMenuCategories}}<h2>{{CategoryTitle}}</h2>{{#each Products}}<div><h3>{{ProductTitle}}</h3><span>{{ProductCurrencySymbol}}{{ProductPrice}}</span><button type="button" data-oz-buy-now="{{ProductId}}">Order Now</button></div>{{/each}}{{/each}}' },
+      { label: 'Order / Buy Now Attr', token: 'data-oz-buy-now="{{ProductId}}"' },
       { label: 'Product URL', token: '{{ProductUrl}}' },
       { label: 'Product Image', token: '{{ProductImageUrl}}' }
     ]
@@ -501,7 +520,7 @@ export class StoreVisualComponent implements OnInit, OnChanges {
    */
   resetToDefaultBlueprint(): void {
     this.isResetting = true;
-    this.api.get<any>(`ContentApi/templates/blueprint/${encodeURIComponent(this.storeCategory)}`).subscribe({
+    this.api.get<any>(`ContentApi/templates/blueprint/${encodeURIComponent(this.storeCategory)}?reload=true`).subscribe({
       next: (res) => {
         this.isResetting = false;
         const bp = res?.data;
@@ -512,11 +531,12 @@ export class StoreVisualComponent implements OnInit, OnChanges {
         this.htmlTemplate = bp.htmlTemplate || '';
         this.cssStyles = bp.cssStyles || '';
         this.jsScript = bp.jsScript || '';
-        if (bp.defaultContentJson) {
+        const rawSample = bp.defaultContentJson ?? bp.sampleContentJson ?? bp.sampleContent;
+        if (rawSample) {
           try {
-            this.sampleContent = typeof bp.defaultContentJson === 'string'
-              ? JSON.parse(bp.defaultContentJson)
-              : bp.defaultContentJson;
+            this.sampleContent = typeof rawSample === 'string'
+              ? JSON.parse(rawSample)
+              : rawSample;
           } catch {
             this.sampleContent = {};
           }

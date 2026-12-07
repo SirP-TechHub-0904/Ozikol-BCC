@@ -66,6 +66,9 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
         <button type="button" class="tab-btn" [class.active]="activeTab === 'alerts'" (click)="activeTab = 'alerts'">
           <span class="material-symbols-outlined">notifications_active</span> Order Alerts &amp; Ringtones
         </button>
+        <button type="button" class="tab-btn" [class.active]="activeTab === 'banner'" (click)="activeTab = 'banner'">
+          <span class="material-symbols-outlined">campaign</span> Store Banner
+        </button>
       </div>
 
       <!-- TAB 1: STOREFRONT MODE & HOURS -->
@@ -192,6 +195,7 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
         <div class="counter-box">
           <h4>Counter &amp; Manual Payments</h4>
           <label class="toggle-row"><input type="checkbox" [(ngModel)]="payments.enablePayAtCounter" /> <span><strong>Pay at Counter (Cash / Card Machine)</strong> — Allow buyers to pay at collection desk &amp; enable Walk-In Counter POS</span></label>
+          <label class="toggle-row"><input type="checkbox" [(ngModel)]="payments.enableCashOnDelivery" /> <span><strong>Cash on Delivery</strong> — Allow buyers to pay in cash when their delivered order arrives</span></label>
           <label class="toggle-row"><input type="checkbox" [(ngModel)]="payments.enableBankTransfer" /> <span><strong>Direct Bank Transfer</strong> — Display bank details at checkout</span></label>
           <div class="form-field" *ngIf="payments.enableBankTransfer" style="margin-top: 10px;">
             <label>Bank Transfer Instructions</label>
@@ -218,6 +222,13 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
             <div>
               <strong>Enable Pickup (Click &amp; Collect)</strong>
               <p>Let buyers order online and collect from your store location.</p>
+            </div>
+          </label>
+          <label class="channel-card" [class.active]="delivery.enablePosCashChangeCalculator">
+            <input type="checkbox" [(ngModel)]="delivery.enablePosCashChangeCalculator" />
+            <div>
+              <strong>Cash Received &amp; Change Calculator (POS)</strong>
+              <p>Prompt cashiers for Cash Tendered and auto-calculate Change Given on Counter POS cash sales.</p>
             </div>
           </label>
           <label class="channel-card" [class.active]="deliveryMasterEnabled">
@@ -367,8 +378,14 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
         <hr class="divider" />
 
         <h3 class="panel-title">Returns &amp; Refund Policy</h3>
-        <div class="form-grid-2">
-          <div class="form-field"><label>Refund / Return Window (Days)</label><input type="number" min="0" max="365" [(ngModel)]="tax.refundWindowDays" /></div>
+        <div class="refund-toggle-row">
+          <label class="switch-label">
+            <input type="checkbox" [checked]="tax.refundWindowDays > 0" (change)="toggleRefundsEnabled($any($event.target).checked)" />
+            <span><strong>Allow Order Refunds</strong> — {{ tax.refundWindowDays > 0 ? 'Staff can issue full or partial refunds on orders' : 'Disabled (all Refund actions are hidden and blocked across Orders & POS)' }}</span>
+          </label>
+        </div>
+        <div class="form-grid-2" *ngIf="tax.refundWindowDays > 0">
+          <div class="form-field"><label>Refund / Return Window (Days)</label><input type="number" min="1" max="365" [(ngModel)]="tax.refundWindowDays" /></div>
         </div>
         <div class="form-field">
           <label>Store Refund &amp; Order Policy Notice</label>
@@ -447,6 +464,96 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
           </div>
         </ng-container>
       </div>
+
+      <!-- TAB 6: STORE PROMOTIONAL BANNER -->
+      <div class="card-panel" *ngIf="activeTab === 'banner'">
+        <h3 class="panel-title">Store Promotional Banner</h3>
+        <p class="panel-sub">Turn your storefront promo banner on or off, upload banner images, and customize its headline, button, and coupon code.</p>
+
+        <div class="refund-toggle-row" style="margin-bottom: 18px;">
+          <label class="switch-label">
+            <input type="checkbox" [(ngModel)]="banner.enabled" />
+            <span><strong>Show Store Promotional Banner</strong> — {{ banner.enabled ? 'Visible on the live storefront' : 'Hidden from the live storefront' }}</span>
+          </label>
+        </div>
+
+        <ng-container *ngIf="banner.enabled">
+          <div class="form-grid-2">
+            <div class="form-field">
+              <label>Eyebrow Badge <small style="color:#64748b;">({{ '{{ BannerBadge }}' }})</small></label>
+              <input type="text" [(ngModel)]="banner.badge" placeholder="e.g. LIMITED SEASONAL OFFER" />
+            </div>
+            <div class="form-field">
+              <label>Coupon / Promo Code (Optional) <small style="color:#64748b;">({{ '{{ BannerCouponCode }}' }})</small></label>
+              <input type="text" [(ngModel)]="banner.couponCode" placeholder="e.g. SAVE15 (leave blank to hide)" />
+            </div>
+          </div>
+
+          <div class="form-field" style="margin-top: 12px;">
+            <label>Banner Headline <small style="color:#64748b;">({{ '{{ BannerTitle }}' }})</small></label>
+            <input type="text" [(ngModel)]="banner.title" placeholder="e.g. Save 15% on Featured Collections This Week" />
+          </div>
+
+          <div class="form-field" style="margin-top: 12px;">
+            <label>Banner Subtitle <small style="color:#64748b;">({{ '{{ BannerSubtitle }}' }})</small></label>
+            <textarea rows="2" [(ngModel)]="banner.subtitle" placeholder="e.g. Enjoy fast delivery and instant pickup on all in-stock items."></textarea>
+          </div>
+
+          <div class="form-grid-2" style="margin-top: 12px;">
+            <div class="form-field">
+              <label>Button Text <small style="color:#64748b;">({{ '{{ BannerCtaText }}' }})</small></label>
+              <input type="text" [(ngModel)]="banner.ctaText" placeholder="e.g. Shop Featured Deals" />
+            </div>
+            <div class="form-field">
+              <label>Button Link URL <small style="color:#64748b;">({{ '{{ BannerCtaUrl }}' }})</small></label>
+              <input type="text" [(ngModel)]="banner.ctaUrl" placeholder="e.g. /store or /store/menu" />
+            </div>
+          </div>
+
+          <hr class="divider" />
+
+          <h4 style="margin: 0 0 12px; font-size: 14px; font-weight: 700; color: #0f172a;">Banner Images</h4>
+          <div class="form-grid-2">
+            <!-- Desktop Image Upload -->
+            <div class="form-field">
+              <label>Desktop Banner Image <small style="color:#64748b;">({{ '{{ BannerImageUrl }}' }})</small></label>
+              <div class="banner-upload-box">
+                <img *ngIf="banner.imageUrl" [src]="banner.imageUrl" alt="Desktop banner preview" class="banner-preview-img" />
+                <div class="banner-upload-actions">
+                  <label class="btn-gps" style="cursor:pointer;">
+                    <span class="material-symbols-outlined">{{ uploadingDesktopBanner ? 'hourglass_top' : 'upload' }}</span>
+                    <span>{{ uploadingDesktopBanner ? 'Uploading...' : (banner.imageUrl ? 'Replace Image' : 'Upload Image') }}</span>
+                    <input type="file" accept="image/*" style="display:none" [disabled]="uploadingDesktopBanner" (change)="uploadBannerImage($event, 'imageUrl')" />
+                  </label>
+                  <button *ngIf="banner.imageUrl" type="button" class="btn-gps" style="color:#dc2626;" (click)="banner.imageUrl = ''">
+                    <span class="material-symbols-outlined">delete</span> Remove
+                  </button>
+                </div>
+                <input type="text" [(ngModel)]="banner.imageUrl" placeholder="Or paste image URL..." style="margin-top: 8px;" />
+              </div>
+            </div>
+
+            <!-- Mobile Image Upload (Optional) -->
+            <div class="form-field">
+              <label>Mobile Banner Image (Optional) <small style="color:#64748b;">({{ '{{ BannerMobileImageUrl }}' }})</small></label>
+              <div class="banner-upload-box">
+                <img *ngIf="banner.mobileImageUrl" [src]="banner.mobileImageUrl" alt="Mobile banner preview" class="banner-preview-img" />
+                <div class="banner-upload-actions">
+                  <label class="btn-gps" style="cursor:pointer;">
+                    <span class="material-symbols-outlined">{{ uploadingMobileBanner ? 'hourglass_top' : 'upload' }}</span>
+                    <span>{{ uploadingMobileBanner ? 'Uploading...' : (banner.mobileImageUrl ? 'Replace Image' : 'Upload Mobile Image') }}</span>
+                    <input type="file" accept="image/*" style="display:none" [disabled]="uploadingMobileBanner" (change)="uploadBannerImage($event, 'mobileImageUrl')" />
+                  </label>
+                  <button *ngIf="banner.mobileImageUrl" type="button" class="btn-gps" style="color:#dc2626;" (click)="banner.mobileImageUrl = ''">
+                    <span class="material-symbols-outlined">delete</span> Remove
+                  </button>
+                </div>
+                <input type="text" [(ngModel)]="banner.mobileImageUrl" placeholder="Falls back to desktop image if blank" style="margin-top: 8px;" />
+              </div>
+            </div>
+          </div>
+        </ng-container>
+      </div>
     </div>
   `,
   styles: [`
@@ -509,10 +616,13 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
     .alert-device-box { margin-top: 16px; padding: 14px 16px; border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0; display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
     .alert-device-box strong { display: block; font-size: 13.5px; color: #0f172a; margin-bottom: 2px; }
     .alert-device-box p { margin: 0; font-size: 12.5px; color: #64748b; }
+    .banner-upload-box { padding: 12px; border: 1px dashed #cbd5e1; border-radius: 10px; background: #f8fafc; }
+    .banner-preview-img { width: 100%; max-height: 150px; object-fit: cover; border-radius: 8px; margin-bottom: 10px; border: 1px solid #e2e8f0; display: block; }
+    .banner-upload-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   `]
 })
 export class StoreSettingsComponent implements OnInit {
-  activeTab: 'mode' | 'payments' | 'delivery' | 'tax' | 'alerts' = 'mode';
+  activeTab: 'mode' | 'payments' | 'delivery' | 'tax' | 'alerts' | 'banner' = 'mode';
   isLoading = true;
   isSaving = false;
   currencyCode = '';
@@ -542,11 +652,11 @@ export class StoreSettingsComponent implements OnInit {
     payPalEnabled: false, payPalEnvironment: 'sandbox', payPalClientId: '', payPalClientSecret: '',
     paystackEnabled: false, paystackPublicKey: '', paystackSecretKey: '',
     flutterwaveEnabled: false, flutterwavePublicKey: '', flutterwaveSecretKey: '', flutterwaveEncryptionKey: '',
-    enablePayAtCounter: true, enableBankTransfer: false, bankTransferInstructions: ''
+    enablePayAtCounter: true, enableCashOnDelivery: false, enableBankTransfer: false, bankTransferInstructions: ''
   };
 
   delivery: any = {
-    enableClickAndCollect: true, pickupAddressLine1: '', pickupCity: '', pickupPostalCode: '', pickupCountry: '', pickupContactPhone: '', pickupInstructions: '',
+    enableClickAndCollect: true, enablePosCashChangeCalculator: true, pickupAddressLine1: '', pickupCity: '', pickupPostalCode: '', pickupCountry: '', pickupContactPhone: '', pickupInstructions: '',
     storeLatitude: null, storeLongitude: null, distanceUnit: 'km',
     enableInHouseDelivery: true, inHouseAllowedPostalCodes: '', inHouseFlatFee: 0, inHousePerDistanceUnitFee: 0, inHouseMaxDeliveryDistance: null, inHouseMinOrderAmount: 0, freeDeliveryThreshold: null,
     enableThirdPartyDelivery: false, activeCourierProvider: 'None', stuartEnvironment: 'sandbox', stuartClientId: '', stuartClientSecret: '',
@@ -556,6 +666,16 @@ export class StoreSettingsComponent implements OnInit {
   tax: any = {
     taxEnabled: false, taxLabel: 'Tax', taxRegistrationNumber: '', defaultTaxRatePercent: 0, pricesIncludeTax: true, refundWindowDays: 14, refundPolicyText: ''
   };
+
+  banner: any = {
+    enabled: true, badge: '', title: '', subtitle: '', imageUrl: '', mobileImageUrl: '', ctaText: 'Shop Now', ctaUrl: '/store', couponCode: ''
+  };
+  uploadingDesktopBanner = false;
+  uploadingMobileBanner = false;
+
+  toggleRefundsEnabled(enabled: boolean): void {
+    this.tax.refundWindowDays = enabled ? (this.tax.refundWindowDays > 0 ? this.tax.refundWindowDays : 14) : 0;
+  }
 
   constructor(
     private api: ApiService,
@@ -619,6 +739,7 @@ export class StoreSettingsComponent implements OnInit {
             this.deliveryMasterEnabled = !!(this.delivery.enableInHouseDelivery || this.delivery.enableThirdPartyDelivery);
           }
           if (res.data.taxAndRefunds) this.tax = { ...this.tax, ...res.data.taxAndRefunds };
+          if (res.data.banner) this.banner = { ...this.banner, ...res.data.banner };
         }
         this.isLoading = false;
       },
@@ -657,6 +778,34 @@ export class StoreSettingsComponent implements OnInit {
     );
   }
 
+  uploadBannerImage(event: any, field: 'imageUrl' | 'mobileImageUrl'): void {
+    const file = event.target?.files?.[0];
+    if (!file) return;
+
+    if (field === 'imageUrl') this.uploadingDesktopBanner = true;
+    else this.uploadingMobileBanner = true;
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('folder', 'bcp-cms/store-banners');
+
+    this.api.post<any>('ContentApi/upload-media', formData).subscribe({
+      next: (res) => {
+        this.uploadingDesktopBanner = false;
+        this.uploadingMobileBanner = false;
+        if (res?.data?.url) {
+          this.banner[field] = res.data.url;
+          this.toast.success('Banner image uploaded. Click Save Changes to apply.');
+        }
+      },
+      error: (err) => {
+        this.uploadingDesktopBanner = false;
+        this.uploadingMobileBanner = false;
+        this.toast.error(err?.error?.message || 'Banner image upload failed.');
+      }
+    });
+  }
+
   saveCurrentTab(): void {
     this.isSaving = true;
 
@@ -665,6 +814,8 @@ export class StoreSettingsComponent implements OnInit {
       req$ = this.api.put<any>('StoreSettingsApi/mode', this.mode);
     } else if (this.activeTab === 'payments') {
       req$ = this.api.put<any>('StoreSettingsApi/payments', this.payments);
+    } else if (this.activeTab === 'banner') {
+      req$ = this.api.put<any>('StoreSettingsApi/banner', this.banner);
     } else if (this.activeTab === 'alerts') {
       req$ = this.api.put<any>('AlertTonesApi/preferences/StoreNewOrder', {
         masterAlertToneId: this.orderAlert.masterAlertToneId,

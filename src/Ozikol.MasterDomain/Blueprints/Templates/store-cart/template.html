@@ -1,23 +1,15 @@
-<section class="oz-scart">
+<section class="oz-scart oz-store-bg">
   <div class="oz-scart-wrap">
     <div class="oz-scart-header">
       <div>
         <h1 class="oz-scart-title">Your Shopping Cart</h1>
         <p class="oz-scart-sub">{{StoreCartCount}} item(s) ready for checkout</p>
       </div>
-      <a href="{{StoreUrl}}" class="oz-scart-back">Continue Shopping</a>
+      <a href="{{StoreUrl}}" class="oz-scart-back">← Continue Shopping</a>
     </div>
 
-    <div class="oz-scart-card">
+    <div class="oz-scart-slot">
       {{StoreCartWidgetSlot}}
-    </div>
-
-    <div class="oz-scart-footer">
-      <div class="oz-scart-total">
-        <span>Estimated Subtotal</span>
-        <strong>{{StoreCartTotal}}</strong>
-      </div>
-      <a href="{{StoreCheckoutUrl}}" class="oz-scart-checkout">Proceed to Checkout</a>
     </div>
   </div>
 </section>

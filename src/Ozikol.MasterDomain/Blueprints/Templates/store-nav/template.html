@@ -1,23 +1,14 @@
 <header class="oz-snav {{ CustomClass }}" data-oz-store-nav="true">
-  <div class="oz-snav-top">
-    <div class="oz-snav-wrap oz-snav-top-inner">
-      <div class="oz-snav-top-links">
-        <a href="{{StoreTrackOrderUrl}}" class="oz-snav-util-link">Track Order</a>
-        <a href="{{StoreAccountUrl}}" class="oz-snav-util-link">My Orders</a>
-      </div>
-      <div class="oz-snav-top-meta">
-        <span>{{StoreDisplayName}}</span>
-      </div>
-    </div>
-  </div>
-
   <div class="oz-snav-main">
     <div class="oz-snav-wrap oz-snav-main-inner">
       <a href="{{ HomeUrl }}" class="oz-snav-brand">
         {{#if BrandLogo}}
           <img src="{{ BrandLogo }}" alt="{{ BrandName }}" class="oz-snav-logo" />
         {{else}}
-          <span class="oz-snav-brand-text">{{StoreDisplayName}}</span>
+          {{#if BrandIcon}}
+            <img src="{{ BrandIcon }}" alt="{{ BrandName }}" class="oz-snav-logo" />
+          {{/if}}
+          <span class="oz-snav-brand-text">{{ BrandName }}</span>
         {{/if}}
       </a>
 
@@ -128,7 +119,6 @@
         <div class="oz-snav-search">{{StoreSearchInput}}</div>
         {{StoreCartBadgeSlot}}
         {{StoreProfileSlot}}
-        <a href="{{StoreCheckoutUrl}}" class="oz-snav-cta">Checkout</a>
         <button type="button" class="oz-snav-burger" data-oz-snav-burger="true" aria-label="Toggle menu">
           <span></span><span></span><span></span>
         </button>

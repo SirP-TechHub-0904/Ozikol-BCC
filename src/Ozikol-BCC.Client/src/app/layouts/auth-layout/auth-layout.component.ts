@@ -7,6 +7,7 @@ import { filter } from 'rxjs/operators';
 import { ApiService } from '../../core/services/api.service';
 import { TranslationService, SupportedLanguage, LanguageOption } from '../../core/services/translation.service';
 import { TranslatePipe } from '../../core/pipes/translate.pipe';
+import { clearUserSessionStorage } from '../../core/utils/user-role.utils';
 
 /**
  * Unified authentication shell housing all auth child routes (Login, 2FA, Recovery Code, Reset Password, Registration).
@@ -996,6 +997,14 @@ export class AuthLayoutComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
+    // Option A (Strict): Entering any auth page (/auth/login, /auth/reset-password, /auth/forgot-password, /auth/verify-email)
+    // immediately clears any previous user's session so stale tokens never hijack login or account activation.
+    // Guarded against Admin Console live preview embeds (/console/ or /admin/).
+    const currentUrl = (this.router.url || '').toLowerCase();
+    if (!currentUrl.includes('/console/') && !currentUrl.includes('/admin/')) {
+      clearUserSessionStorage();
+    }
+
     // 1. Initial page title calculation
     this.updateDocumentTitle();
 
@@ -1007,7 +1016,7 @@ export class AuthLayoutComponent implements OnInit, OnDestroy {
           this.websiteTitle = res.data.websiteTitle || '';
           this.brandLogoUrl = res.data.companyLogoUrl || '';
           this.brandWhiteLogoUrl = res.data.companyWhiteLogoUrl || '';
-          const rawIcon = res.data.companyIconUrl;
+          const rawIcon = res.data.faviconUrl || res.data.companyIconUrl;
           this.brandIconUrl = (rawIcon && rawIcon !== '/favicon.ico') ? rawIcon : '';
           this.useWhiteLogo = res.data.useWhiteLogoInLogin || false;
           this.loginBgUrl = res.data.loginBackgroundImageUrl || '';
@@ -1118,10 +1127,15 @@ export class AuthLayoutComponent implements OnInit, OnDestroy {
       // Non-blocking in headless contexts
     }
 
-    // High-resolution SVG fallback icon so the browser tab is never iconless
-    const defaultIconSvg = `data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%230050e5%22/><path d=%22M50 24a14 14 0 1 0 0 28 14 14 0 0 0 0-28zm0 35c-15.5 0-30 8-30 20v3h60v-3c0-12-14.5-20-30-20z%22 fill=%22%23ffffff%22/></svg>`;
-    const iconUrl = this.brandIconUrl || this.brandLogoUrl || defaultIconSvg;
-    this.updateFavicon(iconUrl);
+    // Priority: uploaded favicon/icon -> uploaded company logo -> cached tenant_favicon -> clean brand-initial monogram (no person silhouette)
+    const cachedFavicon = typeof localStorage !== 'undefined' ? (localStorage.getItem('tenant_favicon') || '') : '';
+    const realIcon = this.brandIconUrl || this.brandLogoUrl || this.brandWhiteLogoUrl || cachedFavicon;
+    if (realIcon && typeof localStorage !== 'undefined') {
+      try { localStorage.setItem('tenant_favicon', realIcon); } catch { }
+    }
+    const initial = encodeURIComponent((brand.trim().charAt(0) || 'W').toUpperCase());
+    const monogramSvg = `data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%230050e5%22/><text x=%2250%22 y=%2268%22 text-anchor=%22middle%22 font-family=%22Inter,Arial,sans-serif%22 font-size=%2254%22 font-weight=%22700%22 fill=%22%23ffffff%22>${initial}</text></svg>`;
+    this.updateFavicon(realIcon || monogramSvg);
   }
 
   /**

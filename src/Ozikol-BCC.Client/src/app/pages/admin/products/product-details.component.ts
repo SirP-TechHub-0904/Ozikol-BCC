@@ -48,7 +48,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                     <span class="material-symbols-outlined">add_photo_alternate</span>
                     <span>{{ isUploadingImages ? 'Uploading...' : 'Add Images' }}</span>
                   </button>
-                  <input #addImagesInput type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif" (change)="onAddImagesSelected($event)" style="display:none;" />
+                  <input #addImagesInput type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov" (change)="onAddImagesSelected($event)" style="display:none;" />
 
                   <button type="button" class="btn-mini-media" [disabled]="isUploadingVideo" (click)="addVideoInput.click()">
                     <span class="material-symbols-outlined">videocam</span>
@@ -90,9 +90,9 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                   <button
                     type="button"
                     class="rail-thumb rail-add-tile"
-                    [disabled]="isUploadingImages"
+                    [disabled]="isUploadingImages || isUploadingVideo"
                     (click)="addImagesInput.click()"
-                    title="Add More Product Images"
+                    title="Add Product Images or Video"
                   >
                     <span class="material-symbols-outlined">add</span>
                     <span>Add</span>
@@ -845,18 +845,25 @@ export class ProductDetailsComponent implements OnInit {
     event.target.value = '';
     if (files.length === 0 || !this.product?.id) return;
 
+    const videoExts = ['.mp4', '.webm', '.mov'];
+    const isVideoFile = (f: File) =>
+      (f.type && f.type.toLowerCase().startsWith('video/')) ||
+      videoExts.some(ext => f.name.toLowerCase().endsWith(ext));
+
+    const imageFiles = files.filter(f => !isVideoFile(f));
+    const videoFiles = files.filter(f => isVideoFile(f));
+
+    if (videoFiles.length > 0) {
+      this.uploadVideoFile(videoFiles[0]);
+    }
+
+    if (imageFiles.length === 0) return;
+
     this.isUploadingImages = true;
-    let remaining = files.length;
+    let remaining = imageFiles.length;
     let addedUrls: string[] = [];
 
-    for (const file of files) {
-      if (file.size > 10 * 1024 * 1024) {
-        this.toast.error(`'${file.name}' exceeds the 10 MB image limit.`);
-        remaining--;
-        if (remaining === 0) this.finishImageUpload(addedUrls);
-        continue;
-      }
-
+    for (const file of imageFiles) {
       const fd = new FormData();
       fd.append('file', file, file.name);
       fd.append('folder', 'store-products');
@@ -896,11 +903,10 @@ export class ProductDetailsComponent implements OnInit {
     const file: File | undefined = event.target.files?.[0];
     event.target.value = '';
     if (!file || !this.product?.id) return;
-    if (file.size > 50 * 1024 * 1024) {
-      this.toast.error('Video exceeds the 50 MB limit.');
-      return;
-    }
+    this.uploadVideoFile(file);
+  }
 
+  private uploadVideoFile(file: File): void {
     this.isUploadingVideo = true;
     const fd = new FormData();
     fd.append('file', file, file.name);

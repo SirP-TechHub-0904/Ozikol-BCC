@@ -67,7 +67,7 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
           >
             <span class="material-symbols-outlined">table_rows</span>
             <span>Roster List</span>
-            <span class="tab-pill">{{ shifts.length }}</span>
+            <span class="tab-pill">{{ filteredShifts.length }}</span>
           </button>
 
           <button
@@ -222,9 +222,9 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
             <h3>Shift Schedule Directory ({{ filteredShifts.length }})</h3>
           </div>
           <div class="table-legend-pills">
-            <span class="legend-pill pill-upcoming"><span class="dot dot-upcoming"></span>Upcoming</span>
-            <span class="legend-pill pill-completed"><span class="dot dot-completed"></span>Completed</span>
-            <span class="legend-pill pill-missed"><span class="dot dot-missed"></span>Missed (No Report)</span>
+            <button type="button" class="legend-pill pill-upcoming clickable-legend" [class.legend-active]="statusFilter === 'Upcoming'" (click)="toggleLegendStatus('Upcoming')"><span class="dot dot-upcoming"></span>Upcoming</button>
+            <button type="button" class="legend-pill pill-completed clickable-legend" [class.legend-active]="statusFilter === 'Completed'" (click)="toggleLegendStatus('Completed')"><span class="dot dot-completed"></span>Completed</button>
+            <button type="button" class="legend-pill pill-missed clickable-legend" [class.legend-active]="statusFilter === 'Missed'" (click)="toggleLegendStatus('Missed')"><span class="dot dot-missed"></span>Missed (No Report)</button>
           </div>
         </div>
 
@@ -283,6 +283,10 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
                 <td>
                   <div class="code-cell">
                     <span class="shift-code-badge">{{ shift.shiftCode || 'SHF-001' }}</span>
+                    <span class="upcoming-mini-badge" *ngIf="isShiftUpcoming(shift)">
+                      <span class="dot dot-upcoming"></span>
+                      <span>Upcoming</span>
+                    </span>
                     <span class="event-tag" *ngIf="shift.eventTag">{{ shift.eventTag }}</span>
                   </div>
                 </td>
@@ -962,6 +966,28 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
     .table-legend-pills { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .legend-pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; }
     .legend-pill.pill-upcoming { background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; }
+    .clickable-legend { cursor: pointer; transition: all 0.15s ease; }
+    .clickable-legend:hover { transform: translateY(-1px); box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08); }
+    .clickable-legend.legend-active { box-shadow: 0 0 0 2px #0050e5; font-weight: 700; }
+    .upcoming-mini-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-top: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #eff6ff;
+      color: #0050e5;
+      border: 1px solid #bfdbfe;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      width: fit-content;
+    }
+    .upcoming-mini-badge .dot-upcoming {
+      width: 5px;
+      height: 5px;
+    }
     .legend-pill.pill-completed { background: #f0fdf4; color: #15803d; border: 1px solid #bbf7d0; }
     .legend-pill.pill-missed { background: #fff1f2; color: #be123c; border: 1px solid #fecdd3; }
     .legend-pill .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
@@ -1180,6 +1206,10 @@ export class WorkforceShiftManagerComponent implements OnInit {
         this.dateFilter = params['date'];
       }
     });
+  }
+
+  toggleLegendStatus(status: string): void {
+    this.setStatusFilter(status);
   }
 
   switchTab(tab: 'list' | 'timesheet' | 'swaps' | 'leave'): void {

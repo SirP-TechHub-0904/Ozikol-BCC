@@ -41,6 +41,7 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
         private readonly Ozikol_BCC.Infrastructure.Services.Email.ICloudflareDnsService? _cloudflareDns;
         private readonly Ozikol_BCC.Infrastructure.TenantSupport.ITenantProvider? _tenantProvider;
         private readonly Ozikol.Central.Services.Backup.IDatabaseBackupService? _backupService;
+        private readonly Ozikol_BCC.Application.Services.Cloudflare.ICloudflareR2StorageService? _r2Storage;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="DetailsModel"/> class.
@@ -55,7 +56,8 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             Ozikol_BCC.Infrastructure.Services.Email.IMailcowProvisioningService? mailcowProvisioning = null,
             Ozikol_BCC.Infrastructure.TenantSupport.ITenantProvider? tenantProvider = null,
             Ozikol_BCC.Infrastructure.Services.Email.ICloudflareDnsService? cloudflareDns = null,
-            Ozikol.Central.Services.Backup.IDatabaseBackupService? backupService = null)
+            Ozikol.Central.Services.Backup.IDatabaseBackupService? backupService = null,
+            Ozikol_BCC.Application.Services.Cloudflare.ICloudflareR2StorageService? r2Storage = null)
         {
             _dbContext = dbContext;
             _migrationService = migrationService;
@@ -67,6 +69,7 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
             _tenantProvider = tenantProvider;
             _cloudflareDns = cloudflareDns;
             _backupService = backupService;
+            _r2Storage = r2Storage;
         }
 
         /// <summary>
@@ -1040,6 +1043,13 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants
                 _logger.LogError(ex, "Failed to drop physical database '{DatabaseName}' during hard delete of tenant '{TenantKey}'", dbName, cleanKey);
                 TempData["Error"] = $"Permanent deletion aborted: Failed to drop physical SQL database '{dbName}': {ex.Message}";
                 return RedirectToPage(new { id = Id, tab = "governance" });
+            }
+
+            // 1c. Delete the tenant's isolated Cloudflare R2 storage folder (tenants/{tenantKey}/)
+            if (_r2Storage != null && _r2Storage.IsConfigured() && !string.IsNullOrWhiteSpace(cleanKey))
+            {
+                var deletedR2Objects = await _r2Storage.DeleteTenantFolderAsync(cleanKey);
+                _logger.LogInformation("Purged {Count} Cloudflare R2 objects for deleted tenant '{TenantKey}'.", deletedR2Objects, cleanKey);
             }
 
             // 2. Remove all dependent Master Catalog foreign-key records so SaveChangesAsync never fails on FK Restrict constraints

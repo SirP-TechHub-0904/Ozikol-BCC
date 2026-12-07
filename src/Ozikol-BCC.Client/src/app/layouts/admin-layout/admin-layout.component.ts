@@ -29,6 +29,7 @@ import {
   isGlobalEditor,
   isReadOnlyUser,
   hasFeatureScope,
+  hasSubRoleAccess,
   canEditFeatureScope,
   hasUserRole,
   getUserPrimaryRoleName,
@@ -655,7 +656,7 @@ export interface SuiteInfoDetail {
               <span class="material-symbols-outlined arrow-icon" *ngIf="isFeatureActive('bcp-staff-rota')">chevron_right</span>
             </a>
             <ul class="nav-submenu" *ngIf="isFeatureActive('bcp-staff-rota') && isMenuOpen('staff_rota')">
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.Analytics')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/analytics" [class.active]="isCurrentRoute('/workforce/console/analytics')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">analytics</span>Analytics</span>
@@ -665,7 +666,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.Staff')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/staff" [class.active]="isCurrentRoute('/workforce/console/staff')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">badge</span>{{ userTermSingular }} Manager</span>
@@ -675,7 +676,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.Shifts')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/shifts" [class.active]="isCurrentRoute('/workforce/console/shifts')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">event_note</span>Shift Manager</span>
@@ -685,7 +686,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.Shifts')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/schedule" [class.active]="isCurrentRoute('/workforce/console/schedule')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">calendar_month</span>Rota Calendar</span>
@@ -695,7 +696,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.LiveAttendance')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/live" [class.active]="isCurrentRoute('/workforce/console/live')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">radar</span>Live Duty &amp; Attendance</span>
@@ -705,7 +706,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.Shifts') || canViewSubRole('Workforce.LiveAttendance')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/shift-history" [class.active]="isCurrentRoute('/workforce/console/shift-history')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">history</span>Shift History</span>
@@ -715,7 +716,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.Messages')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/messages" [class.active]="isCurrentRoute('/workforce/console/messages')" class="sub-nav-item">
                     <span class="sub-nav-content">
@@ -729,7 +730,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.Sites')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/sites" [class.active]="isCurrentRoute('/workforce/console/sites')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">location_on</span>Client Sites &amp; Geofences</span>
@@ -739,7 +740,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Workforce.Settings')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/workforce/console/settings" [class.active]="isCurrentRoute('/workforce/console/settings')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">tune</span>Rota Settings</span>
@@ -886,7 +887,7 @@ export interface SuiteInfoDetail {
               <span class="material-symbols-outlined arrow-icon" *ngIf="isFeatureActive('bcp-store-ecommerce')">chevron_right</span>
             </a>
             <ul class="nav-submenu" *ngIf="isFeatureActive('bcp-store-ecommerce') && isMenuOpen('commerce')">
-              <li>
+              <li *ngIf="canViewSubRole('Store.Dashboard')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console" [class.active]="isCurrentRoute('/store/console') || isCurrentRoute('/store/console/statistics') || isCurrentRoute('/store/console/product-analytics') || isCurrentRoute('/store/console/customer-analytics')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">space_dashboard</span>Store Dashboard</span>
@@ -896,7 +897,7 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Store.OrdersPos')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/orders" [class.active]="isParentActive('/store/console/orders') || isParentActive('/products/console/orders')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">point_of_sale</span>Live Orders &amp; Counter POS</span>
@@ -906,28 +907,28 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Store.Catalog')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/products" [class.active]="isCurrentRoute('/store/console/products') || isCurrentRoute('/products/console')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">inventory_2</span>Products &amp; Inventory</span>
                   </a>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Store.Catalog')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/categories" [class.active]="isParentActive('/store/console/categories') || isParentActive('/products/console/categories')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">category</span>Categories</span>
                   </a>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Store.Customers')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/customers" [class.active]="isCurrentRoute('/store/console/customers')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">group</span>{{ customerTermPlural }}</span>
                   </a>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Store.Coupons')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/coupons" [class.active]="isParentActive('/store/console/coupons')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">confirmation_number</span>Coupons &amp; Discounts</span>
@@ -937,14 +938,14 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Store.Transactions')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/transactions" [class.active]="isCurrentRoute('/store/console/transactions') || isCurrentRoute('/products/console/transactions')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">receipt_long</span>Transactions &amp; Refunds</span>
                   </a>
                 </div>
               </li>
-              <li>
+              <li *ngIf="canViewSubRole('Store.Settings')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/settings" [class.active]="isCurrentRoute('/store/console/settings')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">tune</span>Store Settings</span>
@@ -2196,7 +2197,7 @@ export interface SuiteInfoDetail {
       }
       .bcp-page-shell,
       .bcp-page-shell.is-workspace-mode {
-        padding: 0 !important;
+        padding: 12px 12px 24px 12px !important;
         margin: 0 !important;
         border: none !important;
         border-radius: 0 !important;
@@ -3912,7 +3913,7 @@ export interface SuiteInfoDetail {
       .bcp-page-shell.is-workspace-mode,
       .bcp-page-shell.ai-split-70,
       .bcp-page-shell.ai-split-bottom {
-        padding: 0 !important;
+        padding: 12px 12px 24px 12px !important;
         margin: 0 !important;
         border: none !important;
         border-radius: 0 !important;
@@ -3923,6 +3924,20 @@ export interface SuiteInfoDetail {
         min-width: 0 !important;
         box-sizing: border-box !important;
         background-color: var(--md-sys-color-background) !important;
+      }
+      /* Normalize outer routed page wrappers on mobile so .bcp-page-shell owns the single 12px gutter without double-padding */
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .bcp-page-container,
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .page-container,
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .console-page,
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .workspace-page,
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .dashboard-container,
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .identity-roles-page,
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .workstations-container,
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .store-orders-page,
+      :host ::ng-deep .bcp-page-shell > router-outlet + * > .store-page {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        padding-top: 0 !important;
       }
     }
 
@@ -4561,6 +4576,14 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
       default:
         return hasFeatureScope(cleanKey, this.userRoles);
     }
+  }
+
+  /**
+   * Checks whether the authenticated user has view/edit access to a granular paid feature sub-role
+   * (directly or inherited via Parent Feature Full Access).
+   */
+  canViewSubRole(subRoleKey: string): boolean {
+    return hasSubRoleAccess(subRoleKey, this.userRoles);
   }
 
   get userCapabilities(): string[] {
@@ -6226,22 +6249,26 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
             localStorage.removeItem('tenant_logo');
           }
 
-          const rawIcon = res.data.companyIconUrl;
+          const rawIcon = res.data.faviconUrl || res.data.companyIconUrl || res.data.companyLogoUrl || res.data.companyWhiteLogoUrl;
           const activeIcon = (rawIcon && rawIcon !== '/favicon.ico') ? rawIcon : '';
           this.brandIconUrl = activeIcon;
           if (activeIcon) {
             localStorage.setItem('tenant_icon', activeIcon);
+            localStorage.setItem('tenant_favicon', activeIcon);
           } else {
             localStorage.removeItem('tenant_icon');
           }
+          const initial = encodeURIComponent(((res.data.companyName || this.brandName || 'W').trim().charAt(0) || 'W').toUpperCase());
+          const fallbackMonogram = `data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect width=%22100%22 height=%22100%22 rx=%2222%22 fill=%22%230050e5%22/><text x=%2250%22 y=%2268%22 text-anchor=%22middle%22 font-family=%22Inter,Arial,sans-serif%22 font-size=%2254%22 font-weight=%22700%22 fill=%22%23ffffff%22>${initial}</text></svg>`;
+          const resolvedFavicon = activeIcon || fallbackMonogram;
           const favicons = document.querySelectorAll("link[rel*='icon']");
           if (favicons.length > 0) {
-            favicons.forEach(el => (el as HTMLLinkElement).href = activeIcon || 'data:,');
-          } else if (activeIcon) {
+            favicons.forEach(el => (el as HTMLLinkElement).href = resolvedFavicon);
+          } else {
             const link = document.createElement('link');
             link.rel = 'shortcut icon';
-            link.type = 'image/x-icon';
-            link.href = activeIcon;
+            link.type = activeIcon ? 'image/x-icon' : 'image/svg+xml';
+            link.href = resolvedFavicon;
             document.head.appendChild(link);
           }
         }

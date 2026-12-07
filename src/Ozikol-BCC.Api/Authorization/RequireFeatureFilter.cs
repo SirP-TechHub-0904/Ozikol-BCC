@@ -188,7 +188,16 @@ namespace Ozikol_BCC.Api.Authorization
                 foreach (var ar in assignedRoles)
                 {
                     var cleanAssigned = (ar.FeatureAreaKey ?? "").ToLowerInvariant().Replace("-", "").Replace("_", "");
-                    if (targetKeys.Any(targetKey => cleanAssigned == targetKey || cleanAssigned.Contains(targetKey) || targetKey.Contains(cleanAssigned)))
+                    var parentCode = FeatureSubRoleCatalog.GetParentFeatureCodeForSubRole(ar.FeatureAreaKey);
+                    var cleanParent = (parentCode ?? "").ToLowerInvariant().Replace("-", "").Replace("_", "");
+
+                    var matchesFeature = targetKeys.Any(targetKey =>
+                        cleanAssigned == targetKey ||
+                        cleanAssigned.Contains(targetKey) ||
+                        targetKey.Contains(cleanAssigned) ||
+                        (!string.IsNullOrEmpty(cleanParent) && cleanParent == targetKey));
+
+                    if (matchesFeature)
                     {
                         if (isMutation)
                         {

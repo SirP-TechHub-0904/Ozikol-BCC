@@ -75,8 +75,13 @@ namespace Ozikol_BCC.Api.Services
         /// polyglot scripts, path traversal, and size violations.
         /// </summary>
         /// <param name="file">The uploaded file from multipart form data.</param>
+        /// <param name="maxImageBytes">Optional per-tenant maximum image size in bytes (defaults to <see cref="MaxImageBytes"/>).</param>
+        /// <param name="maxVideoBytes">Optional per-tenant maximum video size in bytes (defaults to <see cref="MaxVideoBytes"/>).</param>
         /// <returns>A <see cref="MediaSecurityAnalysisResult"/> indicating whether the file is safe to upload.</returns>
-        public static async Task<MediaSecurityAnalysisResult> AnalyzeAsync(IFormFile? file)
+        public static async Task<MediaSecurityAnalysisResult> AnalyzeAsync(
+            IFormFile? file,
+            long? maxImageBytes = null,
+            long? maxVideoBytes = null)
         {
             if (file == null || file.Length == 0)
                 return Reject("No file content was provided.");
@@ -122,11 +127,14 @@ namespace Ozikol_BCC.Api.Services
                 return Reject("Unsupported file format. Only PNG, JPG, WebP, GIF images and MP4, WebM, MOV videos are permitted.");
             }
 
-            if (isImage && file.Length > MaxImageBytes)
-                return Reject("Image exceeds the 10 MB security size limit.");
+            var effectiveMaxImage = maxImageBytes.HasValue && maxImageBytes.Value > 0 ? maxImageBytes.Value : MaxImageBytes;
+            var effectiveMaxVideo = maxVideoBytes.HasValue && maxVideoBytes.Value > 0 ? maxVideoBytes.Value : MaxVideoBytes;
 
-            if (isVideo && file.Length > MaxVideoBytes)
-                return Reject("Video exceeds the 50 MB security size limit.");
+            if (isImage && file.Length > effectiveMaxImage)
+                return Reject($"Image exceeds the {Math.Max(1, effectiveMaxImage / (1024L * 1024L))} MB file size limit configured for this workspace.");
+
+            if (isVideo && file.Length > effectiveMaxVideo)
+                return Reject($"Video exceeds the {Math.Max(1, effectiveMaxVideo / (1024L * 1024L))} MB file size limit configured for this workspace.");
 
             // 4. Cross-check declared Content-Type (block SVG/HTML/JS masquerading)
             var declaredMime = (file.ContentType ?? string.Empty).Trim().ToLowerInvariant();

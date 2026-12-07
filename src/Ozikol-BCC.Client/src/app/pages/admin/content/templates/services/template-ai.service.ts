@@ -36,12 +36,21 @@ export interface CategoryTransformResult {
  * Orchestrates category-specific rules via the Strategy Pattern (AiRulesRegistry)
  * while dispatching requests to a single backend endpoint (ContentApi/templates/ai-copilot).
  */
+export interface AiExecutionMetadata {
+  providerUsed?: string;
+  latencyMs?: number;
+  promptTokens?: number;
+  completionTokens?: number;
+  isTruncated?: boolean;
+}
+
 @Injectable({
   providedIn: 'root'
 })
 export class TemplateAiService {
   private readonly _isTransformingSubject = new BehaviorSubject<boolean>(false);
   public readonly isTransforming$: Observable<boolean> = this._isTransformingSubject.asObservable();
+  public lastExecutionInfo: AiExecutionMetadata | null = null;
 
   constructor(
     private readonly api: ApiService,
@@ -91,6 +100,18 @@ export class TemplateAiService {
         }
 
         if (typeof transformed === 'string' && transformed.trim()) {
+          this.lastExecutionInfo = {
+            providerUsed: res?.data?.providerUsed,
+            latencyMs: res?.data?.latencyMs,
+            promptTokens: res?.data?.promptTokens,
+            completionTokens: res?.data?.completionTokens,
+            isTruncated: !!res?.data?.isTruncated
+          };
+          if (res?.data?.isTruncated) {
+            this.toast.warning(
+              res?.data?.truncationWarning || 'AI output hit its token limit and may be incomplete. Consider splitting large sections or switching to Gemini.'
+            );
+          }
           // Strip any markdown code block wrapper if returned by LLM
           transformed = transformed.replace(/^```(?:html)?\s*/i, '').replace(/```\s*$/i, '').trim();
           return transformed;

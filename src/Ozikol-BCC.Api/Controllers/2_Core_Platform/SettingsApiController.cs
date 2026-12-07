@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Application.Hubs;
 using Ozikol_BCC.Application.Queries.SettingsQueries;
+using Ozikol_BCC.Application.Services.Cloudflare;
 using Ozikol_BCC.Application.Services.Cloudinary;
 using Ozikol_BCC.Domain.Models;
 using Ozikol_BCC.Persistence.EF.SQL;
@@ -32,6 +33,7 @@ namespace Ozikol_BCC.Api.Controllers
         private readonly DashboardDbContext _db;
         private readonly MasterCatalogDbContext? _master;
         private readonly ICloudinaryService _cloudinaryService;
+        private readonly ICloudflareR2StorageService? _r2Storage;
         private readonly Ozikol_BCC.Application.Interfaces.Services.ITenantActivityLogger? _activityLogger;
         private readonly IHubContext<NotificationHub>? _notificationHub;
         private readonly ITenantFeatureGateService? _featureGateService;
@@ -53,12 +55,14 @@ namespace Ozikol_BCC.Api.Controllers
             Ozikol_BCC.Infrastructure.Services.Email.IMailcowProvisioningService? mailcowProvisioning = null,
             Ozikol_BCC.Infrastructure.Services.Email.ISmtpEmailDispatcher? smtpEmailDispatcher = null,
             Ozikol_BCC.Infrastructure.Services.Email.ICloudflareDnsService? cloudflareDns = null,
-            MasterCatalogDbContext? master = null)
+            MasterCatalogDbContext? master = null,
+            ICloudflareR2StorageService? r2Storage = null)
         {
             _mediator = mediator;
             _db = db;
             _master = master;
             _cloudinaryService = cloudinaryService;
+            _r2Storage = r2Storage;
             _activityLogger = activityLogger;
             _notificationHub = notificationHub;
             _featureGateService = featureGateService;
@@ -87,8 +91,9 @@ namespace Ozikol_BCC.Api.Controllers
         }
 
         /// <summary>
-        /// Uploads a branding asset (Logo, Icon, Background Image) to Cloudinary and returns its secure URL and key.
-        /// Resolves the tenant's custom Cloudinary storage if configured; otherwise utilizes the platform default Cloudinary.
+        /// Uploads a branding asset (Logo, Icon, Background Image) to Tenant BYOS Cloudinary, Platform Cloudflare R2,
+        /// Platform Cloudinary, or local disk fallback, and returns its secure URL and key.
+        /// Supports PNG, JPG, JPEG, WebP, SVG, GIF, and ICO files.
         /// </summary>
         [HttpPost("upload-asset")]
         [Authorize]
@@ -97,16 +102,40 @@ namespace Ozikol_BCC.Api.Controllers
         public async Task<IActionResult> UploadAsset([FromForm] BrandAssetUploadRequest request)
         {
             var file = request.File;
-            var folder = string.IsNullOrWhiteSpace(request.Folder) ? "brand-assets" : request.Folder;
+            var folder = string.IsNullOrWhiteSpace(request.Folder) ? "brand-assets" : request.Folder.Trim().Trim('/');
             if (file == null || file.Length == 0)
             {
                 return BadRequest(ApiResponse<object>.FailureResponse("No image file was provided for upload."));
             }
 
+            var rawExt = Path.GetExtension(file.FileName ?? string.Empty).ToLowerInvariant();
+            var resolvedContentType = rawExt switch
+            {
+                ".webp" => "image/webp",
+                ".png" => "image/png",
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".svg" => "image/svg+xml",
+                ".gif" => "image/gif",
+                ".ico" => "image/x-icon",
+                _ => !string.IsNullOrWhiteSpace(file.ContentType) && file.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+                    ? file.ContentType
+                    : "application/octet-stream"
+            };
+
+            if (!resolvedContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse("Unsupported file format. Please upload PNG, JPG, WebP, SVG, GIF, or ICO."));
+            }
+
             try
             {
+                // Buffer into a seekable MemoryStream so fallback providers never read a consumed stream
+                await using var buffer = new MemoryStream();
+                await file.CopyToAsync(buffer);
+                buffer.Position = 0;
+
                 // Check if tenant has activated their own Bring-Your-Own-Storage (BYOS) credentials
-                var config = await _db.MisConfigurationSettings.FirstOrDefaultAsync();
+                var config = await _db.MisConfigurationSettings.AsNoTracking().FirstOrDefaultAsync();
                 string? customCloud = null;
                 string? customKey = null;
                 string? customSecret = null;
@@ -121,22 +150,111 @@ namespace Ozikol_BCC.Api.Controllers
                     customSecret = OzikolDataCipher.DecryptIfNeeded(config.CustomCloudinaryApiSecret)?.Trim();
                 }
 
-                var (secureUrl, publicId) = await _cloudinaryService.UploadImageWithPublicIdAsync(
-                    file, folder, customCloud, customKey, customSecret);
+                string secureUrl = string.Empty;
+                string publicId = string.Empty;
+                string storageProvider = "CloudflareR2";
+                string storageMode = customCloud != null ? "custom_tenant" : "platform_default";
+                string? lastError = null;
+
+                // 1. Tenant BYOS Cloudinary override
+                if (customCloud != null)
+                {
+                    try
+                    {
+                        var (url, pid) = await _cloudinaryService.UploadImageWithPublicIdAsync(
+                            file, folder, customCloud, customKey, customSecret);
+                        secureUrl = url;
+                        publicId = pid;
+                        storageProvider = "TenantCloudinary";
+                    }
+                    catch (Exception ex)
+                    {
+                        lastError = ex.Message;
+                    }
+                }
+
+                // 2. Primary Platform Storage: Cloudflare R2 Global Edge CDN
+                if (string.IsNullOrWhiteSpace(secureUrl) && _r2Storage != null && _r2Storage.IsConfigured())
+                {
+                    try
+                    {
+                        buffer.Position = 0;
+                        var tenantSlug = (ResolveCurrentTenantKey() ?? "portal").Trim().ToLowerInvariant();
+                        var r2Result = await _r2Storage.UploadAssetAsync(
+                            buffer,
+                            Path.GetFileName(file.FileName ?? $"brand{rawExt}"),
+                            resolvedContentType,
+                            $"tenants/{tenantSlug}/{folder}");
+
+                        if (r2Result.Success && !string.IsNullOrWhiteSpace(r2Result.Url))
+                        {
+                            secureUrl = r2Result.Url;
+                            publicId = r2Result.Key ?? r2Result.SafeFileName ?? file.FileName ?? string.Empty;
+                            storageProvider = "CloudflareR2";
+                        }
+                        else
+                        {
+                            lastError = r2Result.Message;
+                        }
+                    }
+                    catch (Exception r2Ex)
+                    {
+                        lastError = r2Ex.Message;
+                    }
+                }
+
+                // 3. Secondary Platform Fallback: Platform Cloudinary
+                if (string.IsNullOrWhiteSpace(secureUrl) && customCloud == null)
+                {
+                    try
+                    {
+                        var (url, pid) = await _cloudinaryService.UploadImageWithPublicIdAsync(
+                            file, folder, null, null, null);
+                        if (!string.IsNullOrWhiteSpace(url))
+                        {
+                            secureUrl = url;
+                            publicId = pid;
+                            storageProvider = "Cloudinary";
+                        }
+                    }
+                    catch (Exception cldEx)
+                    {
+                        lastError = cldEx.Message;
+                    }
+                }
+
+                // 4. Local disk fallback so local development never gets stuck with data:image/ base64 URLs
+                if (string.IsNullOrWhiteSpace(secureUrl))
+                {
+                    var uploadsDir = Path.Combine(Directory.GetCurrentDirectory(), "wwwroot", "uploads", "brand-assets");
+                    Directory.CreateDirectory(uploadsDir);
+                    var safeName = $"{Guid.NewGuid():N}_{Path.GetFileName(file.FileName ?? "logo.png")}";
+                    var filePath = Path.Combine(uploadsDir, safeName);
+                    buffer.Position = 0;
+                    await using (var fs = new FileStream(filePath, FileMode.Create))
+                    {
+                        await buffer.CopyToAsync(fs);
+                    }
+                    var scheme = Request?.Scheme ?? "https";
+                    var host = Request?.Host.Value ?? "localhost";
+                    secureUrl = $"{scheme}://{host}/uploads/brand-assets/{Uri.EscapeDataString(safeName)}";
+                    publicId = safeName;
+                    storageProvider = "LocalDisk";
+                }
 
                 try
                 {
-                    var ext = Path.GetExtension(file.FileName).TrimStart('.').ToUpperInvariant();
+                    var ext = rawExt.TrimStart('.').ToUpperInvariant();
                     _db.CmsMediaFiles.Add(new CmsMediaFile
                     {
                         Id = Guid.NewGuid(),
-                        FileName = Path.GetFileName(file.FileName),
+                        FileName = Path.GetFileName(file.FileName ?? "brand-asset"),
                         FileUrl = secureUrl,
                         StorageKey = publicId,
                         FileType = string.IsNullOrWhiteSpace(ext) ? "IMG" : ext,
-                        ContentType = file.ContentType,
+                        ContentType = resolvedContentType,
                         FileSizeBytes = file.Length,
-                        StorageProvider = customCloud != null ? "TenantCloudinary" : "Cloudinary",
+                        StorageProvider = storageProvider,
                         UploadedBy = User?.Identity?.Name,
                         CreatedAtUtc = DateTime.UtcNow
                     });
@@ -165,13 +283,14 @@ namespace Ozikol_BCC.Api.Controllers
                     key = publicId,
                     fileName = file.FileName,
                     fileSize = file.Length,
-                    contentType = file.ContentType,
-                    storageMode = customCloud != null ? "custom_tenant" : "platform_default"
+                    contentType = resolvedContentType,
+                    storageProvider,
+                    storageMode
                 }, "Branding asset uploaded successfully."));
             }
             catch (Exception ex)
             {
-                return BadRequest(ApiResponse<object>.FailureResponse($"Cloudinary asset upload failed: {ex.Message}"));
+                return BadRequest(ApiResponse<object>.FailureResponse($"Brand asset upload failed: {ex.Message}"));
             }
         }
 
