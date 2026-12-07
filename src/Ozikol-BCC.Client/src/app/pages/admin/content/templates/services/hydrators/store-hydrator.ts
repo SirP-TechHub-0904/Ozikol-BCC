@@ -49,21 +49,26 @@ function hydrateProductCardTokens(tpl: string, p: any, sym: string, basePath: st
   const prodUrl = `${basePath === '/' ? '' : basePath}/product/${slug}`;
   const hasCompare = Number(p.compareAtPrice) > Number(p.price);
   const outOfStock = !!(p.trackInventory && Number(p.stockQuantity) <= 0);
+  const imgUrl = escapeHtml(p.coverImageUrl || p.imageUrl || '');
+  const shortDesc = escapeHtml(p.shortDescription || '');
 
   let row = tpl;
   row = resolveDepthAwareIf(row, 'ProductCompareAtPrice', hasCompare);
   row = resolveDepthAwareIf(row, 'IsOutOfStock', outOfStock);
   row = resolveDepthAwareIf(row, 'IsInCart', (cartQtyMap[pid] || 0) > 0);
+  row = resolveDepthAwareIf(row, 'ProductImageUrl', !!imgUrl);
+  row = resolveDepthAwareIf(row, 'ProductShortDescription', !!shortDesc);
+  row = resolveDepthAwareIf(row, 'ProductShortSummary', !!shortDesc);
 
   const tokens: Record<string, string> = {
     ProductId: pid,
     ProductTitle: escapeHtml(p.title || ''),
     ProductSlug: escapeHtml(p.slug || ''),
     ProductUrl: prodUrl,
-    ProductImageUrl: escapeHtml(p.coverImageUrl || p.imageUrl || ''),
+    ProductImageUrl: imgUrl,
     ProductCategoryTitle: escapeHtml(p.categoryTitle || p.category?.title || ''),
-    ProductShortDescription: escapeHtml(p.shortDescription || ''),
-    ProductShortSummary: escapeHtml(p.shortDescription || ''),
+    ProductShortDescription: shortDesc,
+    ProductShortSummary: shortDesc,
     ProductCurrencySymbol: escapeHtml(sym),
     ProductPrice: formatMoney(p.price),
     ProductCompareAtPrice: hasCompare ? formatMoney(p.compareAtPrice) : '',
