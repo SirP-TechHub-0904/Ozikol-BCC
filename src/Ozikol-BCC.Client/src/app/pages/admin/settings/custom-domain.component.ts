@@ -415,8 +415,8 @@ interface DomainLiveProbeResult {
                     <div class="step-desc">
                       Add or update your <strong>DNS Records</strong>:
                       <div class="code-snippet-box">
-                        <div class="code-row"><span>Option 1 (Hostinger / GoDaddy A Record):</span> <strong>Type: A | Name: &#64; | Value: {{ platformIp }}</strong></div>
-                        <div class="code-row"><span>Option 2 (Subdomain CNAME Record):</span> <strong>Type: CNAME | Name: www | Value: {{ cleanTargetHost }}</strong></div>
+                        <div class="code-row"><span>Root Domain (&#64;):</span> <strong>Type: A | Name: &#64; | Value: {{ platformIp }}</strong></div>
+                        <div class="code-row"><span>WWW Subdomain:</span> <strong>Type: A | Name: www | Value: {{ platformIp }}</strong> (or CNAME to your root domain)</div>
                         <div class="code-row"><span>TTL:</span> <strong>Auto (or 300s)</strong></div>
                       </div>
                     </div>
@@ -468,8 +468,8 @@ interface DomainLiveProbeResult {
               <div class="guide-step">
                 <div class="step-num">2</div>
                 <div class="step-content">
-                  <strong>Add the 2 CNAME Records</strong>
-                  <p>Add <code>www</code> and <code>&#64; (Apex)</code> pointing to <code>{{ cleanTargetHost }}</code> from the table below.</p>
+                  <strong>Add the 2 A Records (&#64; &amp; www)</strong>
+                  <p>Add <code>&#64; (Apex)</code> and <code>www</code> as <strong>A</strong> records pointing to <code>{{ platformIp }}</code> from the table below.</p>
                 </div>
               </div>
 
@@ -506,7 +506,7 @@ interface DomainLiveProbeResult {
                 </div>
                 <div class="cf-step">
                   <span class="cf-step-badge">4</span>
-                  <span>In Cloudflare's <strong>DNS</strong> tab, add the 2 CNAME records (<code>&#64;</code> and <code>www</code>) pointing to <code>{{ cleanTargetHost }}</code>.</span>
+                  <span>In Cloudflare's <strong>DNS</strong> tab, add 2 <strong>A</strong> records (<code>&#64;</code> and <code>www</code>) pointing to <code>{{ platformIp }}</code> (set Proxy to DNS Only while issuing SSL).</span>
                 </div>
                 <div class="cf-step">
                   <span class="cf-step-badge">5</span>
@@ -629,9 +629,9 @@ interface DomainLiveProbeResult {
             <div>
               <div class="suite-title-row">
                 <h3>Domain Email &amp; Business Mailboxes</h3>
-                <span class="badge" [class.badge-success]="emailConfig?.isFullyProvisioned" [class.badge-warning]="!emailConfig?.isFullyProvisioned">
-                  <span class="dot" [class.bg-green]="emailConfig?.isFullyProvisioned" [class.bg-amber]="!emailConfig?.isFullyProvisioned"></span>
-                  {{ emailConfig?.isFullyProvisioned ? 'Mail Server Active' : 'Setup In Progress' }}
+                <span class="badge" [class.badge-success]="emailConfig?.isFullyProvisioned || isAllEmailDnsVerified" [class.badge-warning]="!(emailConfig?.isFullyProvisioned || isAllEmailDnsVerified)">
+                  <span class="dot" [class.bg-green]="emailConfig?.isFullyProvisioned || isAllEmailDnsVerified" [class.bg-amber]="!(emailConfig?.isFullyProvisioned || isAllEmailDnsVerified)"></span>
+                  {{ (emailConfig?.isFullyProvisioned || isAllEmailDnsVerified) ? 'Mail Server Active' : 'Setup In Progress' }}
                 </span>
               </div>
               <p class="card-subtitle">
