@@ -109,7 +109,9 @@ export class StoreMenuComponent implements OnInit, OnDestroy {
   hydratedMenuHtml: SafeHtml | null = null;
   private activeMenuTemplate: any = null;
   private readonly styleElementId = 'oz-store-menu-custom-style';
+  private readonly colsStyleElementId = 'oz-store-menu-cols-style';
   private readonly scriptElementId = 'oz-store-menu-custom-js';
+  menuProductsPerRow = 2;
   private cartSub?: Subscription;
 
   constructor(
@@ -137,6 +139,7 @@ export class StoreMenuComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.cartSub?.unsubscribe();
     document.getElementById(this.styleElementId)?.remove();
+    document.getElementById(this.colsStyleElementId)?.remove();
     document.getElementById(this.scriptElementId)?.remove();
   }
 
@@ -147,6 +150,10 @@ export class StoreMenuComponent implements OnInit, OnDestroy {
         if (d.brandName) this.brandName = d.brandName;
         if (d.storeDisplayName) this.storeDisplayName = d.storeDisplayName;
         if (d.storeOperatingMode === 'landing') this.isLandingMode = true;
+        if (Number(d.menuProductsPerRow) >= 1) {
+          this.menuProductsPerRow = Math.min(6, Math.max(1, Number(d.menuProductsPerRow)));
+          this.injectMenuColsCss();
+        }
         if (this.activeMenuTemplate) this.rebuildHydratedMenu();
       }
     });
@@ -160,6 +167,10 @@ export class StoreMenuComponent implements OnInit, OnDestroy {
         this.categories = d.categories || [];
         this.products = d.items || [];
         if (d.currencySymbol) this.currencySymbol = d.currencySymbol;
+        if (Number(d.menuProductsPerRow) >= 1) {
+          this.menuProductsPerRow = Math.min(6, Math.max(1, Number(d.menuProductsPerRow)));
+          this.injectMenuColsCss();
+        }
         this.buildGroupedCategories();
         this.loading = false;
         if (this.activeMenuTemplate) {
@@ -218,6 +229,25 @@ export class StoreMenuComponent implements OnInit, OnDestroy {
       document.head.appendChild(styleEl);
     }
     styleEl.textContent = css || '';
+    this.injectMenuColsCss();
+  }
+
+  private injectMenuColsCss(): void {
+    const cols = Math.min(6, Math.max(1, Number(this.menuProductsPerRow) || 2));
+    let styleEl = document.getElementById(this.colsStyleElementId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = this.colsStyleElementId;
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = `
+      @media (min-width: 769px) {
+        .oz-store-menu-items-grid,
+        .oz-menu-grid {
+          grid-template-columns: repeat(${cols}, minmax(0, 1fr)) !important;
+        }
+      }
+    `;
   }
 
   private injectTemplateJs(js: string): void {

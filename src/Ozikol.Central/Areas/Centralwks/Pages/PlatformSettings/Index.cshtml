@@ -799,6 +799,103 @@
             </div>
         </div>
 
+        @* ── Section 7.2: System SMS Gateway (Kudi SMS — Nigeria & International) ── *@
+        <div class="admin-card" style="width: 100%; margin-bottom: 24px; background: var(--admin-bg-surface); border: 1px solid var(--admin-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 24px; border-bottom: 1px solid var(--admin-border); background: var(--admin-bg-surface-elevated); flex-wrap: wrap;">
+                <div style="display: flex; align-items: center; gap: 14px;">
+                    <div style="width: 40px; height: 40px; border-radius: var(--radius-md); background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.25); color: #059669; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
+                        <span class="material-symbols-outlined" style="font-size: 22px;">sms</span>
+                    </div>
+                    <div>
+                        <h2 style="font-size: 15.5px; font-weight: 600; color: var(--admin-text); margin: 0; letter-spacing: -0.01em;">System SMS Gateway (Kudi SMS — Nigeria &amp; International)</h2>
+                        <p style="font-size: 12.5px; color: var(--admin-text-muted); margin: 2px 0 0 0;">Used across all tenants for system SMS such as phone number verification OTPs and critical alerts. Automatically routes Nigeria (+234) to Kudi Domestic and other countries to Kudi International.</p>
+                    </div>
+                </div>
+                <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                    @if (!string.IsNullOrEmpty(Model.Input.PlatformKudiSmsToken))
+                    {
+                        <span class="badge" style="background: rgba(16, 185, 129, 0.12); color: #059669; border: 1px solid rgba(16, 185, 129, 0.25); font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;">
+                            Configured
+                        </span>
+                    }
+                    <div id="kudiBalanceBadge" style="display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(0, 80, 229, 0.08); border: 1px solid rgba(0, 80, 229, 0.2); font-size: 12px; font-weight: 600; color: #0050e5;">
+                        <span>Balance: <strong id="kudiBalanceValue">@(string.IsNullOrWhiteSpace(Model.Input.PlatformKudiSmsBalance) ? "—" : Model.Input.PlatformKudiSmsBalance)</strong></span>
+                        <span id="kudiBalanceUpdated" style="font-size: 11px; font-weight: 500; color: var(--admin-text-muted);">
+                            @(Model.Input.PlatformKudiSmsBalanceUpdatedUtc.HasValue ? $"({Model.Input.PlatformKudiSmsBalanceUpdatedUtc.Value:MMM dd, HH:mm 'UTC'})" : "")
+                        </span>
+                    </div>
+                    <button type="button" id="btnTestKudi" onclick="testKudiConnection()" class="btn-admin btn-admin-secondary" style="font-size: 12px; padding: 4px 12px; border: 1px solid var(--admin-border); display: inline-flex; align-items: center; gap: 6px;">
+                        <span class="material-symbols-outlined" style="font-size: 15px;">refresh</span>
+                        Confirm &amp; Refresh Balance
+                    </button>
+                </div>
+            </div>
+            <div id="kudiConnectionStatus" style="display: none; padding: 10px 24px; font-size: 12.5px; font-weight: 600; border-bottom: 1px solid var(--admin-border); background: var(--admin-bg-surface-elevated);"></div>
+            <div style="padding: 24px;">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px;">
+                    <div style="grid-column: 1 / -1;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+                            <label asp-for="Input.PlatformKudiSmsToken" style="font-size: 13px; font-weight: 600; color: var(--admin-text); margin: 0;">
+                                Kudi SMS API Token
+                            </label>
+                            @if (!string.IsNullOrEmpty(Model.Input.PlatformKudiSmsToken))
+                            {
+                                <span class="badge" style="background: rgba(16, 185, 129, 0.12); color: #059669; border: 1px solid rgba(16, 185, 129, 0.25); font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;">
+                                    Encrypted
+                                </span>
+                            }
+                        </div>
+                        <div style="position: relative;">
+                            <input asp-for="Input.PlatformKudiSmsToken" value="@Model.Input.PlatformKudiSmsToken" id="kudiSmsTokenInput" type="password" class="form-control"
+                                   placeholder="Paste your Kudi SMS API token from my.kudisms.net"
+                                   style="background: var(--admin-bg-surface); border: 1px solid var(--admin-border); padding-right: 42px;" />
+                            <button type="button" onclick="togglePasswordVisibility('kudiSmsTokenInput', this)"
+                                    style="position: absolute; right: 10px; top: 50%; transform: translateY(-50%); background: none; border: none; color: var(--admin-text-muted); cursor: pointer; display: flex; align-items: center;">
+                                <span class="material-symbols-outlined" style="font-size: 18px;">visibility</span>
+                            </button>
+                        </div>
+                        <span asp-validation-for="Input.PlatformKudiSmsToken" style="color: var(--admin-danger); font-size: 12px; margin-top: 4px; display: block;"></span>
+                    </div>
+
+                    <div>
+                        <label asp-for="Input.PlatformKudiDomesticSenderId" style="display: block; font-size: 13px; font-weight: 600; color: var(--admin-text); margin-bottom: 8px;">
+                            Nigeria Domestic Sender ID (Max 11 chars)
+                        </label>
+                        <input asp-for="Input.PlatformKudiDomesticSenderId" id="kudiDomesticSenderInput" maxlength="11" class="form-control" placeholder="e.g. Ozikol"
+                               style="background: var(--admin-bg-surface); border: 1px solid var(--admin-border);" />
+                        <span style="font-size: 12px; color: var(--admin-text-muted); margin-top: 4px; display: block;">Used for +234 / Nigerian numbers via <code>POST /api/sms</code>.</span>
+                        <div style="display: flex; gap: 8px; margin-top: 8px; align-items: center;">
+                            <input type="text" id="kudiDomesticTestPhone" class="form-control" placeholder="Test NG phone (+23480...)"
+                                   style="background: var(--admin-bg-surface); border: 1px solid var(--admin-border); font-size: 12px; padding: 6px 10px;" />
+                            <button type="button" id="btnVerifyDomesticSender" onclick="verifyKudiSender('domestic')" class="btn-admin btn-admin-secondary" style="white-space: nowrap; font-size: 12px; padding: 6px 12px; border: 1px solid var(--admin-border);">
+                                Verify Sender ID
+                            </button>
+                        </div>
+                        <span id="kudiDomesticStatus" style="font-size: 12px; margin-top: 5px; display: block;"></span>
+                        <span asp-validation-for="Input.PlatformKudiDomesticSenderId" style="color: var(--admin-danger); font-size: 12px; margin-top: 4px; display: block;"></span>
+                    </div>
+
+                    <div>
+                        <label asp-for="Input.PlatformKudiInternationalSenderId" style="display: block; font-size: 13px; font-weight: 600; color: var(--admin-text); margin-bottom: 8px;">
+                            International Sender ID (Max 11 chars)
+                        </label>
+                        <input asp-for="Input.PlatformKudiInternationalSenderId" id="kudiIntlSenderInput" maxlength="11" class="form-control" placeholder="e.g. Ozikol"
+                               style="background: var(--admin-bg-surface); border: 1px solid var(--admin-border);" />
+                        <span style="font-size: 12px; color: var(--admin-text-muted); margin-top: 4px; display: block;">Used for UK, US, GH, etc. via <code>POST /api/intcomposesms</code> (falls back to Domestic ID if blank).</span>
+                        <div style="display: flex; gap: 8px; margin-top: 8px; align-items: center;">
+                            <input type="text" id="kudiIntlTestPhone" class="form-control" placeholder="Test Intl phone (+447... / +1...)"
+                                   style="background: var(--admin-bg-surface); border: 1px solid var(--admin-border); font-size: 12px; padding: 6px 10px;" />
+                            <button type="button" id="btnVerifyIntlSender" onclick="verifyKudiSender('international')" class="btn-admin btn-admin-secondary" style="white-space: nowrap; font-size: 12px; padding: 6px 12px; border: 1px solid var(--admin-border);">
+                                Verify Sender ID
+                            </button>
+                        </div>
+                        <span id="kudiIntlStatus" style="font-size: 12px; margin-top: 5px; display: block;"></span>
+                        <span asp-validation-for="Input.PlatformKudiInternationalSenderId" style="color: var(--admin-danger); font-size: 12px; margin-top: 4px; display: block;"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         @* ── Section 7.5: Central Payment Gateway (Paystack — Platform Subscription & Capability Billing) ── *@
         <div class="admin-card" style="width: 100%; margin-bottom: 24px; background: var(--admin-bg-surface); border: 1.5px solid rgba(0, 80, 229, 0.2); border-left: 5px solid #0050e5; border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden;">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 18px 24px; border-bottom: 1px solid var(--admin-border); background: var(--admin-bg-surface-elevated); flex-wrap: wrap;">
@@ -1239,6 +1336,87 @@
         }
     }
 
+    async function testKudiConnection() {
+        var input = document.getElementById('kudiSmsTokenInput');
+        var btn = document.getElementById('btnTestKudi');
+        var status = document.getElementById('kudiConnectionStatus');
+        if (!status) return;
+
+        status.style.display = 'block';
+        status.style.color = 'var(--admin-text-muted)';
+        status.textContent = 'Checking Kudi SMS connection & balance...';
+        if (btn) btn.disabled = true;
+
+        var token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+        var formData = new FormData();
+        formData.append('apiToken', input ? input.value.trim() : '');
+
+        try {
+            var response = await fetch('/centralwks/platform-settings?handler=TestKudiConnection', {
+                method: 'POST',
+                headers: { 'RequestVerificationToken': token },
+                body: formData
+            });
+            var result = await response.json();
+            status.style.color = result.success ? '#059669' : '#dc2626';
+            status.textContent = (result.success ? '✓ ' : '✗ ') + result.message;
+            if (result.success && result.balance !== undefined) {
+                var balEl = document.getElementById('kudiBalanceValue');
+                var updEl = document.getElementById('kudiBalanceUpdated');
+                if (balEl) balEl.textContent = result.balance;
+                if (updEl && result.updatedUtc) updEl.textContent = '(' + result.updatedUtc + ')';
+            }
+        } catch (err) {
+            status.style.color = '#dc2626';
+            status.textContent = '✗ Network error checking Kudi SMS.';
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
+    async function verifyKudiSender(scope) {
+        var isIntl = scope === 'international';
+        var tokenInput = document.getElementById('kudiSmsTokenInput');
+        var senderInput = document.getElementById(isIntl ? 'kudiIntlSenderInput' : 'kudiDomesticSenderInput');
+        var phoneInput = document.getElementById(isIntl ? 'kudiIntlTestPhone' : 'kudiDomesticTestPhone');
+        var btn = document.getElementById(isIntl ? 'btnVerifyIntlSender' : 'btnVerifyDomesticSender');
+        var status = document.getElementById(isIntl ? 'kudiIntlStatus' : 'kudiDomesticStatus');
+        if (!status) return;
+
+        status.style.color = 'var(--admin-text-muted)';
+        status.textContent = 'Verifying Sender ID with Kudi SMS...';
+        if (btn) btn.disabled = true;
+
+        var token = document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+        var formData = new FormData();
+        formData.append('apiToken', tokenInput ? tokenInput.value.trim() : '');
+        formData.append('senderId', senderInput ? senderInput.value.trim() : '');
+        formData.append('scope', scope);
+        formData.append('testPhone', phoneInput ? phoneInput.value.trim() : '');
+
+        try {
+            var response = await fetch('/centralwks/platform-settings?handler=VerifyKudiSenderId', {
+                method: 'POST',
+                headers: { 'RequestVerificationToken': token },
+                body: formData
+            });
+            var result = await response.json();
+            status.style.color = result.success ? '#059669' : '#dc2626';
+            status.textContent = (result.success ? '✓ ' : '✗ ') + result.message;
+            if (result.success && result.balance !== undefined) {
+                var balEl = document.getElementById('kudiBalanceValue');
+                var updEl = document.getElementById('kudiBalanceUpdated');
+                if (balEl) balEl.textContent = result.balance;
+                if (updEl && result.updatedUtc) updEl.textContent = '(' + result.updatedUtc + ')';
+            }
+        } catch (err) {
+            status.style.color = '#dc2626';
+            status.textContent = '✗ Network error verifying Sender ID.';
+        } finally {
+            if (btn) btn.disabled = false;
+        }
+    }
+
     async function testPaystackConnection() {
         var input = document.getElementById('paystackSecretInput');
         var btn = document.getElementById('btnTestPaystack');
@@ -1292,6 +1470,10 @@
     }
 
     document.addEventListener('DOMContentLoaded', function() {
+        var kudiTokenInput = document.getElementById('kudiSmsTokenInput');
+        if (kudiTokenInput && kudiTokenInput.value && kudiTokenInput.value.trim().length > 0) {
+            testKudiConnection();
+        }
         var input = document.getElementById('trialDaysInput');
         if (input) {
             updateActivePreset(input.value);

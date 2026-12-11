@@ -7,6 +7,7 @@ using Ozikol.MasterDomain.Security;
 using Ozikol.MasterPersistence.EF.MasterSQL;
 using Ozikol_BCC.Api.Authorization;
 using Ozikol_BCC.Api.Attributes;
+using Ozikol_BCC.Api.Filters;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Api.Services;
 using Ozikol_BCC.Application.Interfaces.Services;
@@ -26,6 +27,7 @@ namespace Ozikol_BCC.Api.Controllers
     [ApiController]
     [Route("api/[controller]")]
     [RequireFeature("bcp-store-ecommerce")]
+    [InvalidateTenantCache("store")]
     [Tags("Store - Products, Categories & Orders")]
     public class ProductsApiController : ControllerBase
     {
@@ -122,9 +124,14 @@ namespace Ozikol_BCC.Api.Controllers
         [RequestSizeLimit(210_000_000)]
         [RequestFormLimits(MultipartBodyLengthLimit = 210_000_000)]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
-        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UploadMedia([FromForm] ProductMediaUploadRequest request)
         {
+            if (!RequireFeaturePermissionAttribute.HasPermission(User, "Store.Catalog", BcpActionRole.FeatureEditor)
+                && !RequireFeaturePermissionAttribute.HasPermission(User, "Store.Inventory", BcpActionRole.FeatureEditor))
+            {
+                return StatusCode(403, ApiResponse<object>.FailureResponse(
+                    "Access denied. Missing Store Catalog or Inventory Editor permission."));
+            }
             var file = request.File;
             if (file == null || file.Length == 0)
                 return BadRequest(ApiResponse<object>.FailureResponse("No file was uploaded."));
@@ -342,7 +349,8 @@ namespace Ozikol_BCC.Api.Controllers
             [FromQuery] ProductType? type,
             [FromQuery] ProductPublishStatus? status,
             [FromQuery] int page = 1,
-            [FromQuery] int pageSize = 20)
+            [FromQuery] int pageSize = 20,
+            [FromQuery] int? skip = null)
         {
             var query = _context.BcpProducts.Include(p => p.Category).AsNoTracking().AsQueryable();
 
@@ -394,9 +402,16 @@ namespace Ozikol_BCC.Api.Controllers
             if (status.HasValue)
                 query = query.Where(p => p.PublishStatus == status.Value);
 
+            await StoreSchemaInitializer.EnsurePhase1SchemaAsync(_context);
+            var displayConfig = await ReadStoreDisplayConfigAsync();
+
             int totalCount = await query.CountAsync();
-            var items = await query.OrderByDescending(p => p.CreatedAtUtc)
-                .Skip((page - 1) * pageSize)
+            var items = await query
+                .OrderByDescending(p => p.IsFeatured)
+                .ThenBy(p => p.SortOrder == 0 ? int.MaxValue : p.SortOrder)
+                .ThenBy(p => p.Category != null ? p.Category.SortOrder : int.MaxValue)
+                .ThenByDescending(p => p.CreatedAtUtc)
+                .Skip(skip.HasValue && skip.Value >= 0 ? skip.Value : (page - 1) * pageSize)
                 .Take(pageSize)
                 .Select(p => new
                 {
@@ -409,12 +424,15 @@ namespace Ozikol_BCC.Api.Controllers
                     p.PublishStatus,
                     StatusName = p.PublishStatus.ToString(),
                     p.Price,
+                    p.CostPrice,
                     p.CompareAtPrice,
                     p.Currency,
                     p.Sku,
+                    p.Barcode,
                     p.CoverImageUrl,
                     p.StockQuantity,
                     p.TrackInventory,
+                    p.ExpiryDate,
                     p.IsFeatured,
                     p.IsScheduled,
                     p.ScheduledReleaseUtc,
@@ -422,7 +440,8 @@ namespace Ozikol_BCC.Api.Controllers
                     p.CreatedAtUtc,
                     p.BcpProductCategoryId,
                     CategoryTitle = p.Category != null ? p.Category.Title : "Uncategorized",
-                    OrderCount = _context.BcpProductOrderItems.Count(i => i.BcpProductId == p.Id)
+                    OrderCount = _context.BcpProductOrderItems.Count(i => i.BcpProductId == p.Id),
+                    sortOrder = p.SortOrder
                 })
                 .ToListAsync();
 
@@ -453,7 +472,12 @@ namespace Ozikol_BCC.Api.Controllers
                 page,
                 pageSize,
                 currencyCode = currCode,
-                currencySymbol = currSymbol
+                currencySymbol = currSymbol,
+                displayConfig = new
+                {
+                    storeProductsPerRow = displayConfig.StoreProductsPerRow,
+                    menuProductsPerRow = displayConfig.MenuProductsPerRow
+                }
             }));
         }
 
@@ -660,6 +684,7 @@ namespace Ozikol_BCC.Api.Controllers
             int orderCount = await _context.BcpProductOrderItems.CountAsync(i => i.BcpProductId == id);
             var (currCode, currSymbol) = await GetActiveCurrencyAsync();
             var (enabledProductTypes, enableProductWeight, enableProductSkuAndBarcode, isFoodAndBeverage, enableDelivery, enablePickup, enableCounterSales) = await GetStoreProductCapabilitiesAsync();
+            var enableProductExpiryDate = await _context.BcpTenantDeliverySettings.AsNoTracking().Select(s => s.EnableProductExpiryDate).FirstOrDefaultAsync();
             var (relatedProducts, hasManualRelated) = await ResolveRelatedProductsAsync(product, publishedOnly: false, maxCount: 12);
 
             return Ok(ApiResponse<object>.SuccessResponse(new
@@ -672,6 +697,7 @@ namespace Ozikol_BCC.Api.Controllers
                 enabledProductTypes,
                 enableProductWeight,
                 enableProductSkuAndBarcode,
+                enableProductExpiryDate,
                 isFoodAndBeverage,
                 enableDelivery,
                 enablePickup,
@@ -722,6 +748,7 @@ namespace Ozikol_BCC.Api.Controllers
                     product.AvailableForDelivery,
                     product.AvailableForPickup,
                     product.AvailableForPos,
+                    product.ExpiryDate,
                     product.StockQuantity,
                     product.TrackInventory,
                     product.RequiresShipping,
@@ -775,9 +802,16 @@ namespace Ozikol_BCC.Api.Controllers
             if (type.HasValue)
                 query = query.Where(p => p.Type == type.Value);
 
+            await StoreSchemaInitializer.EnsurePhase1SchemaAsync(_context);
+            var displayConfig = await ReadStoreDisplayConfigAsync();
+
             int totalCount = await query.CountAsync();
             int effectiveSkip = skip.HasValue ? Math.Max(0, skip.Value) : Math.Max(0, page - 1) * pageSize;
-            var items = await query.OrderByDescending(p => p.IsFeatured).ThenByDescending(p => p.CreatedAtUtc)
+            var items = await query
+                .OrderByDescending(p => p.IsFeatured)
+                .ThenBy(p => p.SortOrder == 0 ? int.MaxValue : p.SortOrder)
+                .ThenBy(p => p.Category != null ? p.Category.SortOrder : int.MaxValue)
+                .ThenByDescending(p => p.CreatedAtUtc)
                 .Skip(effectiveSkip)
                 .Take(pageSize)
                 .Select(p => new
@@ -794,9 +828,12 @@ namespace Ozikol_BCC.Api.Controllers
                     p.CoverImageUrl,
                     p.StockQuantity,
                     p.TrackInventory,
+                    p.ExpiryDate,
                     p.IsFeatured,
                     p.Tags,
-                    CategoryTitle = p.Category != null ? p.Category.Title : "General"
+                    categoryId = p.BcpProductCategoryId,
+                    CategoryTitle = p.Category != null ? p.Category.Title : "General",
+                    sortOrder = p.SortOrder
                 })
                 .ToListAsync();
 
@@ -827,8 +864,93 @@ namespace Ozikol_BCC.Api.Controllers
                 page,
                 pageSize,
                 currencyCode = currCode,
-                currencySymbol = currSymbol
+                currencySymbol = currSymbol,
+                storeProductsPerRow = displayConfig.StoreProductsPerRow,
+                menuProductsPerRow = displayConfig.MenuProductsPerRow
             }));
+        }
+
+        /// <summary>
+        /// High-speed indexed POS lookup for 200,000+ SKU supermarkets: supports exact Barcode/SKU scan
+        /// (<paramref name="code"/>) and paginated server-side search (<paramref name="search"/>).
+        /// </summary>
+        [HttpGet("pos-lookup")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        public async Task<IActionResult> PosLookup(
+            [FromQuery] string? code,
+            [FromQuery] string? search,
+            [FromQuery] Guid? categoryId,
+            [FromQuery] int pageSize = 24)
+        {
+            await StoreSchemaInitializer.EnsurePhase1SchemaAsync(_context);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                string c = code.Trim();
+                var exact = await _context.BcpProducts
+                    .AsNoTracking()
+                    .Where(p => p.PublishStatus != ProductPublishStatus.Archived && p.AvailableForPos && (p.Barcode == c || p.Sku == c))
+                    .Select(p => new
+                    {
+                        p.Id,
+                        p.Title,
+                        p.Slug,
+                        p.Price,
+                        p.CostPrice,
+                        p.Sku,
+                        p.Barcode,
+                        p.CoverImageUrl,
+                        p.StockQuantity,
+                        p.TrackInventory,
+                        p.TaxCategory,
+                        CategoryTitle = p.Category != null ? p.Category.Title : "General"
+                    })
+                    .FirstOrDefaultAsync();
+
+                return Ok(ApiResponse<object>.SuccessResponse(new
+                {
+                    exactMatch = exact,
+                    items = exact != null ? new[] { exact } : Array.Empty<object>()
+                }));
+            }
+
+            var q = _context.BcpProducts
+                .AsNoTracking()
+                .Where(p => p.PublishStatus != ProductPublishStatus.Archived && p.AvailableForPos);
+
+            if (categoryId.HasValue && categoryId.Value != Guid.Empty)
+                q = q.Where(p => p.BcpProductCategoryId == categoryId.Value);
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                string s = search.Trim();
+                q = q.Where(p => p.Title.Contains(s) || (p.Barcode != null && p.Barcode.Contains(s)) || (p.Sku != null && p.Sku.Contains(s)));
+            }
+
+            var list = await q
+                .OrderByDescending(p => p.IsFeatured)
+                .ThenBy(p => p.SortOrder == 0 ? int.MaxValue : p.SortOrder)
+                .ThenBy(p => p.Title)
+                .Take(pageSize)
+                .Select(p => new
+                {
+                    p.Id,
+                    p.Title,
+                    p.Slug,
+                    p.Price,
+                    p.CostPrice,
+                    p.Sku,
+                    p.Barcode,
+                    p.CoverImageUrl,
+                    p.StockQuantity,
+                    p.TrackInventory,
+                    p.TaxCategory,
+                    CategoryTitle = p.Category != null ? p.Category.Title : "General"
+                })
+                .ToListAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { exactMatch = (object?)null, items = list }));
         }
 
         [HttpPost]
@@ -836,10 +958,14 @@ namespace Ozikol_BCC.Api.Controllers
         [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> CreateProduct([FromBody] BcpProduct dto)
         {
+            await StoreSchemaInitializer.EnsurePhase1SchemaAsync(_context);
             if (string.IsNullOrWhiteSpace(dto.Title))
                 return BadRequest(ApiResponse<object>.FailureResponse("Product title is required."));
 
             var (currCode, _) = await GetActiveCurrencyAsync();
+            int nextSort = dto.SortOrder > 0
+                ? dto.SortOrder
+                : ((await _context.BcpProducts.AsNoTracking().Select(p => (int?)p.SortOrder).MaxAsync()) ?? 0) + 1;
 
             string baseSlug = string.IsNullOrWhiteSpace(dto.Slug) ? GenerateSlug(dto.Title) : GenerateSlug(dto.Slug);
             string finalSlug = baseSlug;
@@ -861,8 +987,8 @@ namespace Ozikol_BCC.Api.Controllers
                 Price = dto.Price,
                 CompareAtPrice = dto.CompareAtPrice,
                 Currency = currCode,
-                Sku = dto.Sku,
-                Barcode = dto.Barcode,
+                Sku = dto.Sku?.Trim(),
+                Barcode = dto.Barcode?.Trim(),
                 CoverImageUrl = dto.CoverImageUrl,
                 CoverImageKey = dto.CoverImageKey,
                 GalleryImagesJson = dto.GalleryImagesJson,
@@ -887,6 +1013,7 @@ namespace Ozikol_BCC.Api.Controllers
                 AvailableForDelivery = dto.AvailableForDelivery,
                 AvailableForPickup = dto.AvailableForPickup,
                 AvailableForPos = dto.AvailableForPos,
+                ExpiryDate = dto.ExpiryDate,
                 ProductOptionsJson = dto.ProductOptionsJson,
                 ProductAttributesJson = dto.ProductAttributesJson,
                 RelatedProductIdsJson = NormalizeRelatedProductIdsJson(dto.RelatedProductIdsJson, Guid.Empty),
@@ -896,6 +1023,8 @@ namespace Ozikol_BCC.Api.Controllers
                 BcpProductCategoryId = dto.BcpProductCategoryId != Guid.Empty ? dto.BcpProductCategoryId : null,
                 Tags = dto.Tags,
                 IsFeatured = dto.IsFeatured,
+                CostPrice = Math.Max(0m, dto.CostPrice),
+                SortOrder = nextSort,
                 MetaTitle = dto.MetaTitle,
                 MetaDescription = dto.MetaDescription,
                 CreatedAtUtc = DateTime.UtcNow
@@ -928,6 +1057,7 @@ namespace Ozikol_BCC.Api.Controllers
         [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateProduct(Guid id, [FromBody] BcpProduct dto)
         {
+            await StoreSchemaInitializer.EnsurePhase1SchemaAsync(_context);
             var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
             if (product == null)
                 return NotFound(ApiResponse<object>.FailureResponse("Product not found."));
@@ -950,9 +1080,11 @@ namespace Ozikol_BCC.Api.Controllers
             product.Type = dto.Type;
             product.PublishStatus = dto.PublishStatus;
             product.Price = dto.Price;
+            product.CostPrice = Math.Max(0m, dto.CostPrice);
             product.CompareAtPrice = dto.CompareAtPrice;
-            product.Sku = dto.Sku;
-            product.Barcode = dto.Barcode;
+            product.Sku = dto.Sku?.Trim();
+            product.Barcode = dto.Barcode?.Trim();
+            if (dto.SortOrder > 0) product.SortOrder = dto.SortOrder;
             product.CoverImageUrl = dto.CoverImageUrl;
             product.CoverImageKey = dto.CoverImageKey;
             product.GalleryImagesJson = dto.GalleryImagesJson;
@@ -977,6 +1109,11 @@ namespace Ozikol_BCC.Api.Controllers
             product.AvailableForDelivery = dto.AvailableForDelivery;
             product.AvailableForPickup = dto.AvailableForPickup;
             product.AvailableForPos = dto.AvailableForPos;
+            if (product.ExpiryDate != dto.ExpiryDate)
+            {
+                product.ExpiryDate = dto.ExpiryDate;
+                product.ExpiryAlertSentAtUtc = null;
+            }
             product.ProductOptionsJson = dto.ProductOptionsJson;
             product.ProductAttributesJson = dto.ProductAttributesJson;
             product.RelatedProductIdsJson = NormalizeRelatedProductIdsJson(dto.RelatedProductIdsJson, product.Id);
@@ -1465,6 +1602,10 @@ namespace Ozikol_BCC.Api.Controllers
                             <p style='color:#64748b; font-size:13px; margin-top:20px;'>If you have any questions, simply reply to this email.</p>
                         </div>";
 
+                    var custChannels = NotificationChannels.Email;
+                    if (!string.IsNullOrWhiteSpace(customerUserId)) custChannels |= NotificationChannels.InApp | NotificationChannels.Push;
+                    if (!string.IsNullOrWhiteSpace(order.CustomerPhone)) custChannels |= NotificationChannels.Sms | NotificationChannels.WhatsApp;
+
                     await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
                     {
                         TargetType = NotificationDispatchTarget.SingleUser,
@@ -1475,12 +1616,12 @@ namespace Ozikol_BCC.Api.Controllers
                         Message = $"Your order #{orderNumber} ({currSymbol}{subtotal:N2} {currCode}) has been received.",
                         EmailSubject = $"Order Confirmation #{orderNumber}",
                         EmailHtmlBody = confirmationHtml,
+                        SmsMessage = $"Order #{orderNumber} ({currSymbol}{subtotal:N2} {currCode}) confirmed! Thank you.",
+                        WhatsAppMessage = $"*Order Confirmation #{orderNumber}*\nAmount: {currSymbol}{subtotal:N2} {currCode}\nStatus: Received",
                         Category = BcpMessageCategory.Account,
                         Priority = BcpMessagePriority.High,
                         Severity = NotificationSeverity.Success,
-                        Channels = string.IsNullOrWhiteSpace(customerUserId)
-                            ? NotificationChannels.Email
-                            : (NotificationChannels.InApp | NotificationChannels.Email),
+                        Channels = custChannels,
                         SendEmailCopy = true,
                         Module = "Commerce"
                     });
@@ -1491,13 +1632,13 @@ namespace Ozikol_BCC.Api.Controllers
                         TargetType = NotificationDispatchTarget.BroadcastAll,
                         Title = $"New Storefront Order #{orderNumber}",
                         Message = $"{order.CustomerName} placed an order for {orderItems.Count} item(s) totaling {currSymbol}{subtotal:N2} {currCode}.",
-                        ActionUrl = "/dashboard/commerce/orders",
+                        ActionUrl = "/store/console/orders",
                         Module = "Commerce",
                         Icon = "shopping_bag",
                         Category = BcpMessageCategory.General,
                         Priority = BcpMessagePriority.High,
                         Severity = NotificationSeverity.NewFeature,
-                        Channels = NotificationChannels.InApp
+                        Channels = NotificationChannels.InApp | NotificationChannels.Push
                     });
                 }
                 catch
@@ -1546,12 +1687,13 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpGet("orders")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
-        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.ReadOnly)]
+        [RequireFeaturePermission("Store.Orders", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetOrders(
             [FromQuery] string? search,
             [FromQuery] ProductOrderStatus? status,
             [FromQuery] int page = 1,
-            [FromQuery] int pageSize = 20)
+            [FromQuery] int pageSize = 20,
+            [FromQuery] int? skip = null)
         {
             var query = _context.BcpProductOrders.Include(o => o.Items).AsNoTracking().AsQueryable();
 
@@ -1566,7 +1708,7 @@ namespace Ozikol_BCC.Api.Controllers
 
             int totalCount = await query.CountAsync();
             var items = await query.OrderByDescending(o => o.CreatedAtUtc)
-                .Skip((page - 1) * pageSize)
+                .Skip(skip.HasValue && skip.Value >= 0 ? skip.Value : (page - 1) * pageSize)
                 .Take(pageSize)
                 .ToListAsync();
 
@@ -1577,7 +1719,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpGet("orders/{id:guid}")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
-        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.ReadOnly)]
+        [RequireFeaturePermission("Store.Orders", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetOrderById(Guid id)
         {
             var order = await _context.BcpProductOrders.Include(o => o.Items).ThenInclude(i => i.Product).AsNoTracking().FirstOrDefaultAsync(o => o.Id == id);
@@ -1590,7 +1732,7 @@ namespace Ozikol_BCC.Api.Controllers
 
         [HttpPut("orders/{id:guid}/status")]
         [Authorize(Policy = AuthPolicies.CommerceStudio)]
-        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.FeatureEditor)]
+        [RequireFeaturePermission("Store.Orders", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateOrderStatus(Guid id, [FromBody] BcpProductOrder dto)
         {
             var order = await _context.BcpProductOrders.FirstOrDefaultAsync(o => o.Id == id);
@@ -1695,7 +1837,8 @@ namespace Ozikol_BCC.Api.Controllers
             [FromQuery] string? search,
             [FromQuery] PaymentStatus? status,
             [FromQuery] int page = 1,
-            [FromQuery] int pageSize = 20)
+            [FromQuery] int pageSize = 20,
+            [FromQuery] int? skip = null)
         {
             var query = _context.BcpFinanceTransactions.AsNoTracking().Where(t => t.Feature == "ProductCatalog");
 
@@ -1714,7 +1857,7 @@ namespace Ozikol_BCC.Api.Controllers
             decimal totalRevenue = await query.Where(t => t.Status == PaymentStatus.Success).SumAsync(t => (decimal?)t.Amount) ?? 0;
 
             var items = await query.OrderByDescending(t => t.CreatedAt)
-                .Skip((page - 1) * pageSize)
+                .Skip(skip.HasValue && skip.Value >= 0 ? skip.Value : (page - 1) * pageSize)
                 .Take(pageSize)
                 .ToListAsync();
 
@@ -2044,6 +2187,805 @@ namespace Ozikol_BCC.Api.Controllers
                 skippedItems
             }, $"Import complete: {categoriesCreated} categories created, {productsCreated} products created, {productsUpdated} updated, {productsSkipped} skipped."));
         }
+
+        private async Task<StoreDisplayConfigPayload> ReadStoreDisplayConfigAsync()
+        {
+            var cfg = new StoreDisplayConfigPayload();
+            try
+            {
+                var row = await _context.TenantInstalledTemplates
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(t => t.TemplateKey == "STORE_DISPLAY_CONFIG");
+
+                if (!string.IsNullOrWhiteSpace(row?.DefaultContentJson))
+                {
+                    var parsed = JsonSerializer.Deserialize<StoreDisplayConfigPayload>(
+                        row.DefaultContentJson,
+                        new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    if (parsed != null)
+                    {
+                        cfg.StoreProductsPerRow = Math.Clamp(parsed.StoreProductsPerRow <= 0 ? 4 : parsed.StoreProductsPerRow, 1, 6);
+                        cfg.MenuProductsPerRow = Math.Clamp(parsed.MenuProductsPerRow <= 0 ? 2 : parsed.MenuProductsPerRow, 1, 6);
+                        cfg.LockInventoryEdits = parsed.LockInventoryEdits;
+                        cfg.AllowExpenseDelete = parsed.AllowExpenseDelete;
+                        cfg.EnableRestaurantMode = parsed.EnableRestaurantMode;
+                        cfg.AllowPosPercentDiscount = parsed.AllowPosPercentDiscount;
+                        cfg.AllowPosCashDiscount = parsed.AllowPosCashDiscount;
+                        cfg.AllowPosPriceOverride = parsed.AllowPosPriceOverride;
+                        cfg.PosInitialLoadLimit = Math.Clamp(parsed.PosInitialLoadLimit <= 0 ? 40 : parsed.PosInitialLoadLimit, 10, 200);
+                        if (parsed.ProductSortOrder != null)
+                            cfg.ProductSortOrder = new Dictionary<string, int>(parsed.ProductSortOrder, StringComparer.OrdinalIgnoreCase);
+                    }
+                }
+            }
+            catch { /* safe defaults */ }
+            return cfg;
+        }
+
+        private async Task SaveStoreDisplayConfigAsync(StoreDisplayConfigPayload cfg)
+        {
+            var row = await _context.TenantInstalledTemplates
+                .FirstOrDefaultAsync(t => t.TemplateKey == "STORE_DISPLAY_CONFIG");
+
+            string json = JsonSerializer.Serialize(cfg, new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+            });
+
+            if (row == null)
+            {
+                row = new TenantInstalledTemplate
+                {
+                    Id = Guid.NewGuid(),
+                    TemplateKey = "STORE_DISPLAY_CONFIG",
+                    CategoryKey = "store_display_config",
+                    Name = "Store Display & Sort Configuration",
+                    VariantCode = "STORE_DISPLAY_CONFIG",
+                    HtmlTemplate = string.Empty,
+                    CssStyles = string.Empty,
+                    DefaultContentJson = json,
+                    InstalledVersion = "1.0.0",
+                    IsCustomized = true,
+                    IsActive = false,
+                    InstalledUtc = DateTime.UtcNow,
+                    LastUpdatedUtc = DateTime.UtcNow
+                };
+                _context.TenantInstalledTemplates.Add(row);
+            }
+            else
+            {
+                row.DefaultContentJson = json;
+                row.IsActive = false;
+                row.LastUpdatedUtc = DateTime.UtcNow;
+            }
+
+            await _context.SaveChangesAsync();
+        }
+
+        private async Task<Dictionary<Guid, int>> ResolveProductOrderMapAsync(StoreDisplayConfigPayload cfg)
+        {
+            var allProds = await _context.BcpProducts
+                .AsNoTracking()
+                .Select(p => new
+                {
+                    p.Id,
+                    CategorySort = p.Category != null ? p.Category.SortOrder : int.MaxValue,
+                    p.CreatedAtUtc
+                })
+                .ToListAsync();
+
+            var ordered = allProds
+                .OrderBy(p => cfg.ProductSortOrder.TryGetValue(p.Id.ToString(), out int ord) && ord > 0 ? ord : int.MaxValue)
+                .ThenBy(p => p.CategorySort)
+                .ThenByDescending(p => p.CreatedAtUtc)
+                .ToList();
+
+            var map = new Dictionary<Guid, int>(ordered.Count);
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                map[ordered[i].Id] = i + 1;
+            }
+            return map;
+        }
+
+        /// <summary>
+        /// Saves unique sequential sort order (1, 2, 3...) for products without allowing duplicate numbers.
+        /// </summary>
+        [HttpPut("sort-order")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> UpdateProductSortOrder([FromBody] UpdateProductSortOrderDto dto)
+        {
+            await StoreSchemaInitializer.EnsurePhase1SchemaAsync(_context);
+            if (dto?.OrderedProductIds == null || dto.OrderedProductIds.Count == 0)
+                return BadRequest(ApiResponse<object>.FailureResponse("OrderedProductIds is required."));
+
+            var incoming = dto.OrderedProductIds.Where(id => id != Guid.Empty).Distinct().ToList();
+            if (incoming.Count == 0)
+                return BadRequest(ApiResponse<object>.FailureResponse("OrderedProductIds is required."));
+
+            // Read current SQL SortOrders for the incoming subset so we swap strictly within their existing rank slots (zero duplicates)
+            var existingRows = await _context.BcpProducts
+                .Where(p => incoming.Contains(p.Id))
+                .Select(p => new { p.Id, p.SortOrder })
+                .ToListAsync();
+
+            var rankSlots = existingRows
+                .Select(r => r.SortOrder)
+                .OrderBy(s => s)
+                .ToList();
+
+            // Ensure every slot is strictly sequential & unique if any were 0
+            int maxGlobal = await _context.BcpProducts.AsNoTracking().Select(p => (int?)p.SortOrder).MaxAsync() ?? 0;
+            for (int i = 0; i < rankSlots.Count; i++)
+            {
+                if (rankSlots[i] <= 0 || (i > 0 && rankSlots[i] <= rankSlots[i - 1]))
+                {
+                    rankSlots[i] = i == 0 ? (maxGlobal + 1) : (rankSlots[i - 1] + 1);
+                }
+            }
+
+            for (int i = 0; i < incoming.Count && i < rankSlots.Count; i++)
+            {
+                var pid = incoming[i];
+                var newSort = rankSlots[i];
+                await _context.BcpProducts
+                    .Where(p => p.Id == pid)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.SortOrder, newSort));
+            }
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { totalOrdered = incoming.Count }, "Product sort order updated."));
+        }
+
+        /// <summary>
+        /// Saves unique sequential sort order (1, 2, 3...) for product categories.
+        /// </summary>
+        [HttpPut("categories/sort-order")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> UpdateCategorySortOrder([FromBody] UpdateCategorySortOrderDto dto)
+        {
+            if (dto?.OrderedCategoryIds == null || dto.OrderedCategoryIds.Count == 0)
+                return BadRequest(ApiResponse<object>.FailureResponse("OrderedCategoryIds is required."));
+
+            var allCats = await _context.BcpProductCategories
+                .OrderBy(c => c.SortOrder)
+                .ThenBy(c => c.Title)
+                .ToListAsync();
+
+            var incoming = dto.OrderedCategoryIds.Where(id => id != Guid.Empty).Distinct().ToList();
+            var incomingSet = incoming.ToHashSet();
+
+            var orderedCats = new List<BcpProductCategory>();
+            foreach (var id in incoming)
+            {
+                var found = allCats.FirstOrDefault(c => c.Id == id);
+                if (found != null) orderedCats.Add(found);
+            }
+            foreach (var c in allCats)
+            {
+                if (!incomingSet.Contains(c.Id)) orderedCats.Add(c);
+            }
+
+            for (int i = 0; i < orderedCats.Count; i++)
+            {
+                orderedCats[i].SortOrder = i + 1;
+            }
+
+            await _context.SaveChangesAsync();
+            return Ok(ApiResponse<object>.SuccessResponse(new { totalOrdered = orderedCats.Count }, "Category sort order updated."));
+        }
+
+        /// <summary>
+        /// Quickly toggles or sets a product's Featured status directly from the Products table.
+        /// </summary>
+        [HttpPut("{id:guid}/featured")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> ToggleFeaturedProduct(Guid id, [FromBody] ToggleFeaturedProductDto? dto)
+        {
+            var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == id);
+            if (product == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Product not found."));
+
+            product.IsFeatured = dto?.IsFeatured ?? !product.IsFeatured;
+            product.UpdatedAtUtc = DateTime.UtcNow;
+            await _context.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { product.Id, product.IsFeatured },
+                product.IsFeatured ? "Product marked as Featured." : "Product removed from Featured."));
+        }
+
+        /// <summary>
+        /// Saves products-per-row display settings for the Store Catalog page and Store Menu page.
+        /// </summary>
+        [HttpPut("display-settings")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Catalog", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> UpdateStoreDisplaySettings([FromBody] UpdateStoreDisplaySettingsDto dto)
+        {
+            if (dto == null)
+                return BadRequest(ApiResponse<object>.FailureResponse("Invalid display settings payload."));
+
+            var cfg = await ReadStoreDisplayConfigAsync();
+            cfg.StoreProductsPerRow = Math.Clamp(dto.StoreProductsPerRow, 1, 6);
+            cfg.MenuProductsPerRow = Math.Clamp(dto.MenuProductsPerRow, 1, 6);
+            await SaveStoreDisplayConfigAsync(cfg);
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                storeProductsPerRow = cfg.StoreProductsPerRow,
+                menuProductsPerRow = cfg.MenuProductsPerRow
+            }, "Storefront grid layout settings updated."));
+        }
+
+        /// <summary>
+        /// Retrieves active internal inventory categories.
+        /// </summary>
+        [HttpGet("inventory-categories")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Inventory", BcpActionRole.ReadOnly)]
+        public async Task<IActionResult> GetInventoryCategories()
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
+            var cats = await _context.BcpInventoryCategories
+                .AsNoTracking()
+                .Where(c => c.IsActive)
+                .OrderBy(c => c.Name)
+                .ToListAsync();
+            return Ok(ApiResponse<object>.SuccessResponse(cats));
+        }
+
+        /// <summary>
+        /// Creates a new internal inventory category (e.g., Bakery &amp; Bread, Meat &amp; Poultry, Packaging).
+        /// </summary>
+        [HttpPost("inventory-categories")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Inventory", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> CreateInventoryCategory([FromBody] CreateInventoryCategoryDto dto)
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Name))
+                return BadRequest(ApiResponse<object>.FailureResponse("Category name is required."));
+
+            var cleanName = dto.Name.Trim();
+            var existing = await _context.BcpInventoryCategories
+                .FirstOrDefaultAsync(c => c.IsActive && c.Name.ToLower() == cleanName.ToLower());
+            if (existing != null)
+                return Ok(ApiResponse<object>.SuccessResponse(existing, "Inventory category already exists."));
+
+            var cat = new BcpInventoryCategory
+            {
+                Name = cleanName,
+                Description = dto.Description?.Trim(),
+                IsActive = true,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            _context.BcpInventoryCategories.Add(cat);
+            await _context.SaveChangesAsync();
+            return Ok(ApiResponse<object>.SuccessResponse(cat, "Inventory category created."));
+        }
+
+        /// <summary>
+        /// Deactivates an internal inventory category.
+        /// </summary>
+        [HttpDelete("inventory-categories/{id:guid}")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Inventory", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> DeleteInventoryCategory(Guid id)
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
+            var cat = await _context.BcpInventoryCategories.FirstOrDefaultAsync(c => c.Id == id);
+            if (cat == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Inventory category not found."));
+
+            cat.IsActive = false;
+            await _context.SaveChangesAsync();
+            return Ok(ApiResponse<object>.SuccessResponse(new { deleted = true }, "Inventory category removed."));
+        }
+
+        /// <summary>
+        /// Retrieves paginated inventory purchases &amp; movements filtered by date range (defaults to This Week),
+        /// search text, category, funding source, and sort order, along with date-range summary totals.
+        /// </summary>
+        [HttpGet("inventory-movements")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Inventory", BcpActionRole.ReadOnly)]
+        public async Task<IActionResult> GetInventoryMovements(
+            [FromQuery] Guid? productId,
+            [FromQuery] Guid? categoryId,
+            [FromQuery] string? movementType,
+            [FromQuery] string? fundingSource,
+            [FromQuery] string? search,
+            [FromQuery] DateTime? startDate,
+            [FromQuery] DateTime? endDate,
+            [FromQuery] string? sortBy = "date_desc",
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20,
+            [FromQuery] int? skip = null)
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 1, 100);
+
+            var nowUtc = DateTime.UtcNow;
+            var diffToMonday = ((int)nowUtc.DayOfWeek - (int)DayOfWeek.Monday + 7) % 7;
+            var defaultStart = nowUtc.Date.AddDays(-diffToMonday);
+            var winStart = startDate?.Date ?? defaultStart;
+            var winEnd = endDate?.Date.AddDays(1).AddTicks(-1) ?? nowUtc.Date.AddDays(1).AddTicks(-1);
+
+            var q = _context.BcpInventoryMovements.AsNoTracking()
+                .Where(m => m.PurchasedAtUtc >= winStart && m.PurchasedAtUtc <= winEnd);
+
+            if (productId.HasValue && productId.Value != Guid.Empty)
+                q = q.Where(m => m.BcpProductId == productId.Value);
+            if (categoryId.HasValue && categoryId.Value != Guid.Empty)
+                q = q.Where(m => m.BcpInventoryCategoryId == categoryId.Value);
+            if (!string.IsNullOrWhiteSpace(movementType))
+                q = q.Where(m => m.MovementType == movementType.Trim());
+            if (!string.IsNullOrWhiteSpace(fundingSource))
+                q = q.Where(m => m.FundingSource == fundingSource.Trim());
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var s = search.Trim();
+                q = q.Where(m => m.ProductTitle.Contains(s)
+                    || (m.ReferenceCode != null && m.ReferenceCode.Contains(s))
+                    || (m.CategoryName != null && m.CategoryName.Contains(s))
+                    || (m.Notes != null && m.Notes.Contains(s))
+                    || (m.UnitOfMeasure != null && m.UnitOfMeasure.Contains(s)));
+            }
+
+            var purchaseRows = await q
+                .Where(m => m.MovementType == "MarketPurchase" || m.MovementType == "RestockPurchase")
+                .Select(m => new { m.TotalCost, m.FundingSource })
+                .ToListAsync();
+
+            var summary = new
+            {
+                windowStartUtc = winStart,
+                windowEndUtc = winEnd,
+                totalBoughtAmount = purchaseRows.Sum(x => x.TotalCost),
+                totalPurchasesCount = purchaseRows.Count,
+                cashSpent = purchaseRows.Where(x => x.FundingSource == "CashDrawer").Sum(x => x.TotalCost),
+                bankSpent = purchaseRows.Where(x => x.FundingSource == "Bank").Sum(x => x.TotalCost),
+                externalSpent = purchaseRows.Where(x => x.FundingSource != "CashDrawer" && x.FundingSource != "Bank").Sum(x => x.TotalCost)
+            };
+
+            q = (sortBy ?? "date_desc").ToLowerInvariant() switch
+            {
+                "date_asc" => q.OrderBy(m => m.PurchasedAtUtc).ThenBy(m => m.CreatedAtUtc),
+                "amount_desc" => q.OrderByDescending(m => m.TotalCost).ThenByDescending(m => m.PurchasedAtUtc),
+                "amount_asc" => q.OrderBy(m => m.TotalCost).ThenByDescending(m => m.PurchasedAtUtc),
+                "name_asc" => q.OrderBy(m => m.ProductTitle).ThenByDescending(m => m.PurchasedAtUtc),
+                "name_desc" => q.OrderByDescending(m => m.ProductTitle).ThenByDescending(m => m.PurchasedAtUtc),
+                "qty_desc" => q.OrderByDescending(m => m.QuantityDelta).ThenByDescending(m => m.PurchasedAtUtc),
+                "qty_asc" => q.OrderBy(m => m.QuantityDelta).ThenByDescending(m => m.PurchasedAtUtc),
+                _ => q.OrderByDescending(m => m.PurchasedAtUtc).ThenByDescending(m => m.CreatedAtUtc)
+            };
+
+            var cfg = await ReadStoreDisplayConfigAsync();
+            bool isGlobalAdmin = User.IsInRole(SystemRoles.SuperAdmin) || User.IsInRole(SystemRoles.Admin);
+
+            int totalCount = await q.CountAsync();
+            var items = await q
+                .Skip(skip.HasValue && skip.Value >= 0 ? skip.Value : (page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                items,
+                totalCount,
+                page,
+                pageSize,
+                summary,
+                lockInventoryEdits = cfg.LockInventoryEdits,
+                canToggleInventoryLock = isGlobalAdmin
+            }));
+        }
+
+        /// <summary>
+        /// Returns distinct saved market/supply item titles so staff can pick existing items without spelling mistakes.
+        /// </summary>
+        [HttpGet("inventory-items")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Inventory", BcpActionRole.ReadOnly)]
+        public async Task<IActionResult> GetSavedInventoryItems()
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
+            var rows = await _context.BcpInventoryMovements
+                .AsNoTracking()
+                .Where(m => m.MovementType == "MarketPurchase" || m.MovementType == "RestockPurchase")
+                .OrderByDescending(m => m.PurchasedAtUtc)
+                .ToListAsync();
+
+            var grouped = rows
+                .GroupBy(m => (m.ProductTitle ?? string.Empty).Trim().ToLowerInvariant())
+                .Where(g => !string.IsNullOrWhiteSpace(g.Key))
+                .Select(g =>
+                {
+                    var latest = g.First();
+                    return new
+                    {
+                        title = latest.ProductTitle.Trim(),
+                        categoryId = latest.BcpInventoryCategoryId,
+                        categoryName = latest.CategoryName,
+                        defaultUnit = latest.UnitOfMeasure ?? "Piece",
+                        defaultFunding = latest.FundingSource ?? "CashDrawer",
+                        purchaseCount = g.Count(),
+                        totalQuantity = g.Sum(x => x.QuantityDelta),
+                        totalSpent = g.Sum(x => x.TotalCost),
+                        lastPurchasedAtUtc = latest.PurchasedAtUtc
+                    };
+                })
+                .OrderBy(x => x.title)
+                .ToList();
+
+            return Ok(ApiResponse<object>.SuccessResponse(grouped));
+        }
+
+        /// <summary>
+        /// Retrieves a single inventory entry, its audit log, and all historical purchases matching the same item title.
+        /// </summary>
+        [HttpGet("inventory-movements/{id:guid}")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Inventory", BcpActionRole.ReadOnly)]
+        public async Task<IActionResult> GetInventoryMovementById(Guid id)
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
+            var item = await _context.BcpInventoryMovements.AsNoTracking().FirstOrDefaultAsync(m => m.Id == id);
+            if (item == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Inventory entry not found."));
+
+            var cfg = await ReadStoreDisplayConfigAsync();
+            bool isGlobalAdmin = User.IsInRole(SystemRoles.SuperAdmin) || User.IsInRole(SystemRoles.Admin);
+
+            var cleanTitle = (item.ProductTitle ?? string.Empty).Trim().ToLowerInvariant();
+            var itemHistory = await _context.BcpInventoryMovements
+                .AsNoTracking()
+                .Where(m => m.ProductTitle.ToLower() == cleanTitle)
+                .OrderByDescending(m => m.PurchasedAtUtc)
+                .ThenByDescending(m => m.CreatedAtUtc)
+                .Take(100)
+                .ToListAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                item,
+                itemHistory,
+                itemTotalSpent = itemHistory.Sum(x => x.TotalCost),
+                itemTotalQuantity = itemHistory.Sum(x => x.QuantityDelta),
+                itemPurchaseCount = itemHistory.Count,
+                lockInventoryEdits = cfg.LockInventoryEdits,
+                canToggleInventoryLock = isGlobalAdmin
+            }));
+        }
+
+        /// <summary>
+        /// Records a simple market/supply purchase (what was bought, quantity, unit, date/time, amount, funding source, note)
+        /// or an optional product-linked stock adjustment in <c>BcpInventoryMovements</c>.
+        /// </summary>
+        [HttpPost("inventory-adjust")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Inventory", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> AdjustInventory([FromBody] InventoryAdjustDto dto)
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
+            if (dto == null || dto.Quantity <= 0)
+                return BadRequest(ApiResponse<object>.FailureResponse("A positive quantity is required."));
+
+            var purchasedUtc = dto.PurchasedAtUtc.HasValue
+                ? DateTime.SpecifyKind(dto.PurchasedAtUtc.Value, DateTimeKind.Utc)
+                : DateTime.UtcNow;
+
+            var todayStart = DateTime.UtcNow.Date;
+            int seqToday = await _context.BcpInventoryMovements.CountAsync(m => m.CreatedAtUtc >= todayStart) + 1;
+            string refCode = $"INV-{DateTime.UtcNow:yyyyMMdd}-{seqToday:D4}";
+            var actor = User?.FindFirstValue(System.Security.Claims.ClaimTypes.Email) ?? User?.Identity?.Name ?? "Admin";
+
+            // Simple Market / Supply Purchase (no catalog product required)
+            if (!dto.ProductId.HasValue || dto.ProductId.Value == Guid.Empty)
+            {
+                if (string.IsNullOrWhiteSpace(dto.ItemName))
+                    return BadRequest(ApiResponse<object>.FailureResponse("Please enter what was bought."));
+
+                decimal totalAmt = Math.Round(Math.Max(0m, dto.TotalPurchaseCost ?? 0m), 2);
+                decimal unitAmt = dto.Quantity > 0 ? Math.Round(totalAmt / dto.Quantity, 2) : 0m;
+                var invCat = dto.BcpInventoryCategoryId.HasValue && dto.BcpInventoryCategoryId.Value != Guid.Empty
+                    ? await _context.BcpInventoryCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == dto.BcpInventoryCategoryId.Value)
+                    : null;
+
+                var createdLog = System.Text.Json.JsonSerializer.Serialize(new[]
+                {
+                    new
+                    {
+                        action = "Created",
+                        actor,
+                        timestampUtc = DateTime.UtcNow,
+                        reason = "Initial purchase recorded",
+                        after = new
+                        {
+                            itemName = dto.ItemName.Trim(),
+                            categoryName = invCat?.Name ?? dto.CategoryName?.Trim(),
+                            quantity = dto.Quantity,
+                            unitOfMeasure = string.IsNullOrWhiteSpace(dto.UnitOfMeasure) ? "Piece" : dto.UnitOfMeasure.Trim(),
+                            totalCost = totalAmt,
+                            fundingSource = string.IsNullOrWhiteSpace(dto.FundingSource) ? "CashDrawer" : dto.FundingSource.Trim(),
+                            purchasedAtUtc = purchasedUtc,
+                            notes = dto.Notes?.Trim()
+                        }
+                    }
+                });
+
+                var purchase = new BcpInventoryMovement
+                {
+                    BcpProductId = null,
+                    BcpInventoryCategoryId = invCat?.Id ?? dto.BcpInventoryCategoryId,
+                    CategoryName = invCat?.Name ?? dto.CategoryName?.Trim(),
+                    ReferenceCode = refCode,
+                    UnitOfMeasure = string.IsNullOrWhiteSpace(dto.UnitOfMeasure) ? "Piece" : dto.UnitOfMeasure.Trim(),
+                    ProductTitle = dto.ItemName.Trim(),
+                    MovementType = "MarketPurchase",
+                    QuantityDelta = dto.Quantity,
+                    StockAfter = dto.Quantity,
+                    UnitCostPrice = unitAmt,
+                    TotalCost = totalAmt,
+                    FundingSource = string.IsNullOrWhiteSpace(dto.FundingSource) ? "CashDrawer" : dto.FundingSource.Trim(),
+                    Notes = dto.Notes?.Trim(),
+                    InvoiceImageUrl = string.IsNullOrWhiteSpace(dto.InvoiceImageUrl) ? null : dto.InvoiceImageUrl.Trim(),
+                    RecordedBy = actor,
+                    EditHistoryJson = createdLog,
+                    PurchasedAtUtc = purchasedUtc,
+                    CreatedAtUtc = DateTime.UtcNow
+                };
+
+                _context.BcpInventoryMovements.Add(purchase);
+                await _context.SaveChangesAsync();
+
+                return Ok(ApiResponse<object>.SuccessResponse(new { movement = purchase }, "Purchase recorded."));
+            }
+
+            var product = await _context.BcpProducts.FirstOrDefaultAsync(p => p.Id == dto.ProductId.Value);
+            if (product == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Product not found."));
+
+            var type = dto.MovementType?.Trim() ?? "Adjustment";
+            int delta;
+            decimal unitCost = product.CostPrice;
+            decimal totalCost;
+
+            if (type is "RestockPurchase" or "MarketPurchase")
+            {
+                delta = dto.Quantity;
+                if (dto.TotalPurchaseCost.HasValue && dto.TotalPurchaseCost.Value > 0)
+                {
+                    unitCost = Math.Round(dto.TotalPurchaseCost.Value / dto.Quantity, 2);
+                    totalCost = Math.Round(dto.TotalPurchaseCost.Value, 2);
+                    if (dto.UpdateCostPrice)
+                    {
+                        product.CostPrice = unitCost;
+                    }
+                }
+                else
+                {
+                    totalCost = unitCost * dto.Quantity;
+                }
+                product.TrackInventory = true;
+                product.StockQuantity += delta;
+            }
+            else if (type is "InHouseUsage" or "Spoilage")
+            {
+                if (product.TrackInventory && product.StockQuantity < dto.Quantity)
+                    return BadRequest(ApiResponse<object>.FailureResponse($"Insufficient stock for '{product.Title}'. Available: {product.StockQuantity}."));
+
+                delta = -dto.Quantity;
+                product.StockQuantity = Math.Max(0, product.StockQuantity + delta);
+                totalCost = unitCost * dto.Quantity;
+            }
+            else
+            {
+                type = "Adjustment";
+                delta = dto.IsDecrease ? -dto.Quantity : dto.Quantity;
+                product.StockQuantity = Math.Max(0, product.StockQuantity + delta);
+                totalCost = unitCost * Math.Abs(delta);
+            }
+
+            product.UpdatedAtUtc = DateTime.UtcNow;
+
+            var movement = new BcpInventoryMovement
+            {
+                BcpProductId = product.Id,
+                ReferenceCode = refCode,
+                UnitOfMeasure = string.IsNullOrWhiteSpace(dto.UnitOfMeasure) ? "Piece" : dto.UnitOfMeasure.Trim(),
+                ProductTitle = product.Title,
+                MovementType = type,
+                QuantityDelta = delta,
+                StockAfter = product.StockQuantity,
+                UnitCostPrice = unitCost,
+                TotalCost = totalCost,
+                FundingSource = type is "RestockPurchase" or "MarketPurchase" ? (string.IsNullOrWhiteSpace(dto.FundingSource) ? "CashDrawer" : dto.FundingSource.Trim()) : null,
+                Notes = dto.Notes?.Trim(),
+                RecordedBy = actor,
+                PurchasedAtUtc = purchasedUtc,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+
+            _context.BcpInventoryMovements.Add(movement);
+            await _context.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                product.Id,
+                product.StockQuantity,
+                product.CostPrice,
+                movement
+            }, "Inventory movement recorded."));
+        }
+
+        /// <summary>
+        /// Reads the current Inventory Edit Lock setting and whether the caller is allowed to change it.
+        /// </summary>
+        [HttpGet("inventory-settings")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        public async Task<IActionResult> GetInventorySettings()
+        {
+            var cfg = await ReadStoreDisplayConfigAsync();
+            bool isGlobalAdmin = User.IsInRole(SystemRoles.SuperAdmin) || User.IsInRole(SystemRoles.Admin);
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                lockInventoryEdits = cfg.LockInventoryEdits,
+                allowExpenseDelete = cfg.AllowExpenseDelete,
+                enableRestaurantMode = cfg.EnableRestaurantMode,
+                allowPosPercentDiscount = cfg.AllowPosPercentDiscount,
+                allowPosCashDiscount = cfg.AllowPosCashDiscount,
+                allowPosPriceOverride = cfg.AllowPosPriceOverride,
+                posInitialLoadLimit = cfg.PosInitialLoadLimit,
+                canToggleInventoryLock = isGlobalAdmin
+            }));
+        }
+
+        /// <summary>
+        /// Toggles governance settings for Inventory Edits, Expense Deletion, Restaurant Mode, and Counter POS controls.
+        /// </summary>
+        [HttpPut("inventory-settings")]
+        [Authorize(Roles = SystemRoles.GlobalAdminRoles)]
+        public async Task<IActionResult> UpdateInventorySettings([FromBody] InventoryLockSettingsDto dto)
+        {
+            if (dto == null)
+                return BadRequest(ApiResponse<object>.FailureResponse("Invalid settings payload."));
+
+            var cfg = await ReadStoreDisplayConfigAsync();
+            if (dto.LockInventoryEdits.HasValue) cfg.LockInventoryEdits = dto.LockInventoryEdits.Value;
+            if (dto.AllowExpenseDelete.HasValue) cfg.AllowExpenseDelete = dto.AllowExpenseDelete.Value;
+            if (dto.EnableRestaurantMode.HasValue) cfg.EnableRestaurantMode = dto.EnableRestaurantMode.Value;
+            if (dto.AllowPosPercentDiscount.HasValue) cfg.AllowPosPercentDiscount = dto.AllowPosPercentDiscount.Value;
+            if (dto.AllowPosCashDiscount.HasValue) cfg.AllowPosCashDiscount = dto.AllowPosCashDiscount.Value;
+            if (dto.AllowPosPriceOverride.HasValue) cfg.AllowPosPriceOverride = dto.AllowPosPriceOverride.Value;
+            if (dto.PosInitialLoadLimit.HasValue) cfg.PosInitialLoadLimit = Math.Clamp(dto.PosInitialLoadLimit.Value, 10, 200);
+            await SaveStoreDisplayConfigAsync(cfg);
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                lockInventoryEdits = cfg.LockInventoryEdits,
+                allowExpenseDelete = cfg.AllowExpenseDelete,
+                enableRestaurantMode = cfg.EnableRestaurantMode,
+                allowPosPercentDiscount = cfg.AllowPosPercentDiscount,
+                allowPosCashDiscount = cfg.AllowPosCashDiscount,
+                allowPosPriceOverride = cfg.AllowPosPriceOverride,
+                posInitialLoadLimit = cfg.PosInitialLoadLimit
+            }, "Store governance settings updated."));
+        }
+
+        /// <summary>
+        /// Edits a recorded inventory purchase entry, enforcing the Owner/Admin consent lock and appending a full before/after audit log entry.
+        /// </summary>
+        [HttpPut("inventory-movements/{id:guid}")]
+        [Authorize(Policy = AuthPolicies.CommerceStudio)]
+        [RequireFeaturePermission("Store.Inventory", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> UpdateInventoryMovement(Guid id, [FromBody] InventoryAdjustDto dto)
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
+            if (dto == null || dto.Quantity <= 0 || string.IsNullOrWhiteSpace(dto.ItemName))
+                return BadRequest(ApiResponse<object>.FailureResponse("Item name and a positive quantity are required."));
+
+            var cfg = await ReadStoreDisplayConfigAsync();
+            if (cfg.LockInventoryEdits)
+            {
+                return StatusCode(403, ApiResponse<object>.FailureResponse(
+                    "Inventory edits are locked. Unlock 'Lock Inventory Edits' in Store Settings to allow edits."));
+            }
+
+            var movement = await _context.BcpInventoryMovements.FirstOrDefaultAsync(m => m.Id == id);
+            if (movement == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Inventory entry not found."));
+
+            var actor = User?.FindFirstValue(System.Security.Claims.ClaimTypes.Email) ?? User?.Identity?.Name ?? "Admin";
+            var nowUtc = DateTime.UtcNow;
+
+            var beforeSnapshot = new
+            {
+                itemName = movement.ProductTitle,
+                quantity = movement.QuantityDelta,
+                unitOfMeasure = movement.UnitOfMeasure,
+                totalCost = movement.TotalCost,
+                fundingSource = movement.FundingSource,
+                purchasedAtUtc = movement.PurchasedAtUtc,
+                notes = movement.Notes
+            };
+
+            decimal newTotal = Math.Round(Math.Max(0m, dto.TotalPurchaseCost ?? 0m), 2);
+            decimal newUnitCost = dto.Quantity > 0 ? Math.Round(newTotal / dto.Quantity, 2) : 0m;
+            var newPurchasedUtc = dto.PurchasedAtUtc.HasValue
+                ? DateTime.SpecifyKind(dto.PurchasedAtUtc.Value, DateTimeKind.Utc)
+                : movement.PurchasedAtUtc;
+            var newUnit = string.IsNullOrWhiteSpace(dto.UnitOfMeasure) ? "Piece" : dto.UnitOfMeasure.Trim();
+            var newFunding = string.IsNullOrWhiteSpace(dto.FundingSource) ? "CashDrawer" : dto.FundingSource.Trim();
+
+            var invCat = dto.BcpInventoryCategoryId.HasValue && dto.BcpInventoryCategoryId.Value != Guid.Empty
+                ? await _context.BcpInventoryCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == dto.BcpInventoryCategoryId.Value)
+                : null;
+
+            movement.ProductTitle = dto.ItemName.Trim();
+            movement.BcpInventoryCategoryId = invCat?.Id ?? dto.BcpInventoryCategoryId;
+            movement.CategoryName = invCat?.Name ?? dto.CategoryName?.Trim();
+            movement.UnitOfMeasure = newUnit;
+            movement.QuantityDelta = dto.Quantity;
+            movement.StockAfter = dto.Quantity;
+            movement.TotalCost = newTotal;
+            movement.UnitCostPrice = newUnitCost;
+            movement.FundingSource = newFunding;
+            movement.PurchasedAtUtc = newPurchasedUtc;
+            movement.Notes = dto.Notes?.Trim();
+            movement.InvoiceImageUrl = string.IsNullOrWhiteSpace(dto.InvoiceImageUrl) ? null : dto.InvoiceImageUrl.Trim();
+            movement.LastEditedBy = actor;
+            movement.LastEditedAtUtc = nowUtc;
+
+            var history = new List<object>();
+            if (!string.IsNullOrWhiteSpace(movement.EditHistoryJson))
+            {
+                try
+                {
+                    var existing = System.Text.Json.JsonSerializer.Deserialize<List<object>>(movement.EditHistoryJson);
+                    if (existing != null) history.AddRange(existing);
+                }
+                catch { /* ignore malformed legacy json */ }
+            }
+            else
+            {
+                history.Add(new
+                {
+                    action = "Created",
+                    actor = movement.RecordedBy ?? "System",
+                    timestampUtc = movement.CreatedAtUtc,
+                    reason = "Initial entry",
+                    after = beforeSnapshot
+                });
+            }
+
+            history.Add(new
+            {
+                action = "Edited",
+                actor,
+                timestampUtc = nowUtc,
+                reason = string.IsNullOrWhiteSpace(dto.EditReason) ? "Updated purchase details" : dto.EditReason.Trim(),
+                before = beforeSnapshot,
+                after = new
+                {
+                    itemName = movement.ProductTitle,
+                    quantity = movement.QuantityDelta,
+                    unitOfMeasure = movement.UnitOfMeasure,
+                    totalCost = movement.TotalCost,
+                    fundingSource = movement.FundingSource,
+                    purchasedAtUtc = movement.PurchasedAtUtc,
+                    notes = movement.Notes
+                }
+            });
+
+            movement.EditHistoryJson = System.Text.Json.JsonSerializer.Serialize(history);
+            await _context.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { movement }, "Inventory entry updated and logged."));
+        }
     }
 
     /// <summary>Multipart request model for product media uploads.</summary>
@@ -2090,5 +3032,112 @@ namespace Ozikol_BCC.Api.Controllers
         public List<string>? Attributes { get; set; }
         public List<object>? Options { get; set; }
         public bool Publish { get; set; } = true;
+    }
+
+    /// <summary>Request payload for saving unique sequential product sort order.</summary>
+    public class UpdateProductSortOrderDto
+    {
+        /// <summary>Ordered list of product IDs representing their new display sequence.</summary>
+        public List<Guid> OrderedProductIds { get; set; } = new();
+    }
+
+    /// <summary>Request payload for saving unique sequential category sort order.</summary>
+    public class UpdateCategorySortOrderDto
+    {
+        /// <summary>Ordered list of category IDs representing their new display sequence.</summary>
+        public List<Guid> OrderedCategoryIds { get; set; } = new();
+    }
+
+    /// <summary>Request payload for toggling a product's Featured flag.</summary>
+    public class ToggleFeaturedProductDto
+    {
+        /// <summary>Desired Featured state; if null, flips the current value.</summary>
+        public bool? IsFeatured { get; set; }
+    }
+
+    /// <summary>Request payload for configuring products per row on Store and Menu pages.</summary>
+    public class UpdateStoreDisplaySettingsDto
+    {
+        /// <summary>Number of product cards per row on the Store page (1-6).</summary>
+        public int StoreProductsPerRow { get; set; } = 4;
+        /// <summary>Number of product cards per row on the Store Menu page (1-6).</summary>
+        public int MenuProductsPerRow { get; set; } = 2;
+    }
+
+    /// <summary>Request payload for recording a market/supply purchase or optional product-linked stock adjustment.</summary>
+    public class InventoryAdjustDto
+    {
+        /// <summary>Optional target product ID (null for general market/supply purchases).</summary>
+        public Guid? ProductId { get; set; }
+        /// <summary>Item name bought when recording a general market/supply purchase.</summary>
+        public string? ItemName { get; set; }
+        /// <summary>Unit or pack format (e.g. Carton, Bag (kg), Pack, Litre, Kg, Crate, Box, Dozen, Piece).</summary>
+        public string? UnitOfMeasure { get; set; }
+        /// <summary>Optional exact UTC date/time when bought (defaults to now).</summary>
+        public DateTime? PurchasedAtUtc { get; set; }
+        /// <summary>Movement type: MarketPurchase, RestockPurchase, InHouseUsage, Spoilage, or Adjustment.</summary>
+        public string MovementType { get; set; } = "MarketPurchase";
+        /// <summary>Positive quantity of units/packs bought.</summary>
+        public int Quantity { get; set; }
+        /// <summary>For Adjustment only: true to deduct stock, false to add.</summary>
+        public bool IsDecrease { get; set; }
+        /// <summary>Total amount paid for the purchase.</summary>
+        public decimal? TotalPurchaseCost { get; set; }
+        /// <summary>Whether to update the product's unit CostPrice from TotalPurchaseCost / Quantity.</summary>
+        public bool UpdateCostPrice { get; set; } = true;
+        /// <summary>Funding source: CashDrawer, Bank, or External.</summary>
+        public string? FundingSource { get; set; }
+        /// <summary>Optional notes or supplier name.</summary>
+        public string? Notes { get; set; }
+        /// <summary>Optional uploaded invoice/receipt image URL.</summary>
+        public string? InvoiceImageUrl { get; set; }
+        /// <summary>Optional inventory category ID.</summary>
+        public Guid? BcpInventoryCategoryId { get; set; }
+        /// <summary>Optional inventory category name.</summary>
+        public string? CategoryName { get; set; }
+        /// <summary>Optional reason for editing a recorded inventory entry.</summary>
+        public string? EditReason { get; set; }
+    }
+
+    /// <summary>Request payload for creating an internal inventory category.</summary>
+    public class CreateInventoryCategoryDto
+    {
+        /// <summary>Category name (e.g. Bakery &amp; Bread, Meat &amp; Poultry).</summary>
+        public string Name { get; set; } = string.Empty;
+        /// <summary>Optional short description.</summary>
+        public string? Description { get; set; }
+    }
+
+    /// <summary>Request payload for toggling Store governance settings (Inventory lock, Expense delete, Restaurant mode, POS controls).</summary>
+    public class InventoryLockSettingsDto
+    {
+        /// <summary>When true, recorded inventory purchases cannot be edited.</summary>
+        public bool? LockInventoryEdits { get; set; }
+        /// <summary>When true, Delete button is enabled on Expense History.</summary>
+        public bool? AllowExpenseDelete { get; set; }
+        /// <summary>When true, Kitchen Display sidebar item and Tables in POS are enabled.</summary>
+        public bool? EnableRestaurantMode { get; set; }
+        /// <summary>When true, cashiers can apply percentage discounts on POS cart lines.</summary>
+        public bool? AllowPosPercentDiscount { get; set; }
+        /// <summary>When true, cashiers can apply fixed cash discounts on POS orders.</summary>
+        public bool? AllowPosCashDiscount { get; set; }
+        /// <summary>When true, cashiers can override product unit prices on POS cart lines.</summary>
+        public bool? AllowPosPriceOverride { get; set; }
+        /// <summary>Initial product count loaded in Counter POS before infinite scroll (10 to 200).</summary>
+        public int? PosInitialLoadLimit { get; set; }
+    }
+
+    internal class StoreDisplayConfigPayload
+    {
+        public int StoreProductsPerRow { get; set; } = 4;
+        public int MenuProductsPerRow { get; set; } = 2;
+        public bool LockInventoryEdits { get; set; } = true;
+        public bool AllowExpenseDelete { get; set; } = false;
+        public bool EnableRestaurantMode { get; set; } = false;
+        public bool AllowPosPercentDiscount { get; set; } = false;
+        public bool AllowPosCashDiscount { get; set; } = false;
+        public bool AllowPosPriceOverride { get; set; } = false;
+        public int PosInitialLoadLimit { get; set; } = 40;
+        public Dictionary<string, int> ProductSortOrder { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     }
 }

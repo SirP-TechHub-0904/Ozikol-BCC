@@ -34,7 +34,7 @@ function renderDualStateCartButtons(p: any, cartQtyMap: Record<string, number>, 
   }
   if (qty > 0) {
     return `<div class="oz-cart-btn-group" data-oz-cart-group="${pid}">` +
-      `<button type="button" class="oz-btn-added" data-oz-add-to-cart="${pid}">✓ Added (${qty})</button>` +
+      `<button type="button" class="oz-btn-added" data-oz-add-to-cart="${pid}">✓ Added (${qty}) +1</button>` +
       `<a href="${escapeHtml(checkoutUrl)}" class="oz-btn-checkout" data-oz-nav-checkout="true">Checkout →</a>` +
       `</div>`;
   }
@@ -178,6 +178,7 @@ export function hydrateStoreNav(template: string, ctx: HydrationContext): string
       `<a href="${escapeHtml(accountUrl)}?tab=profile" class="oz-snav-profile-link"><span class="material-symbols-outlined">person</span>My Profile</a>` +
       `<a href="${escapeHtml(accountUrl)}?tab=addresses" class="oz-snav-profile-link"><span class="material-symbols-outlined">location_on</span>Delivery Addresses</a>` +
       `<a href="${escapeHtml(accountUrl)}?tab=orders" class="oz-snav-profile-link"><span class="material-symbols-outlined">receipt_long</span>My Orders</a>` +
+      `<a href="${escapeHtml(accountUrl)}?tab=credits" class="oz-snav-profile-link"><span class="material-symbols-outlined">account_balance_wallet</span>My Credits</a>` +
       `<a href="${escapeHtml(accountUrl)}?tab=coupons" class="oz-snav-profile-link"><span class="material-symbols-outlined">confirmation_number</span>My Coupon History</a>` +
       `<a href="${escapeHtml(accountUrl)}?tab=transactions" class="oz-snav-profile-link"><span class="material-symbols-outlined">payments</span>Transaction History</a>` +
       `<a href="${escapeHtml(accountUrl)}?tab=password" class="oz-snav-profile-link"><span class="material-symbols-outlined">lock</span>Change Password</a>` +

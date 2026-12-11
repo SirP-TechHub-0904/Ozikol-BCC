@@ -1711,6 +1711,12 @@ namespace Ozikol_BCC.Api.Controllers
             // Generate deterministic shift reference code based on tenant's configured Shift ID format (Option 1, 2, or 3)
             var shiftCode = await GenerateNextShiftCodeAsync(request.ClientSiteId, startUtc, null, ct);
             var reqCount = Math.Max(1, request.RequiredStaffCount);
+            if (targetAssignments.Count > reqCount)
+            {
+                return BadRequest(ApiResponse<Guid>.FailureResponse(
+                    $"Cannot assign {targetAssignments.Count} staff member(s) because Required Headcount is {reqCount}.",
+                    errorCode: "ERR-2001"));
+            }
             var initialStatus = targetAssignments.Count >= reqCount
                 ? "Scheduled"
                 : (targetAssignments.Count > 0 ? "PartiallyFilled" : "Open");
@@ -1739,7 +1745,8 @@ namespace Ozikol_BCC.Api.Controllers
                 HourlyChargeRate = request.HourlyChargeRate,
                 AcceptanceDeadlineUtc = request.AcceptanceDeadlineUtc,
                 Status = initialStatus,
-                IsConfirmedByGuard = false,
+                IsConfirmedByGuard = string.Equals(request.AssignmentMode, "Mandatory", StringComparison.OrdinalIgnoreCase) && targetAssignments.Count > 0,
+                ConfirmedAtUtc = string.Equals(request.AssignmentMode, "Mandatory", StringComparison.OrdinalIgnoreCase) && targetAssignments.Count > 0 ? DateTime.UtcNow : null,
                 AssignmentMode = string.Equals(request.AssignmentMode, "Mandatory", StringComparison.OrdinalIgnoreCase) ? "Mandatory" : "Offer",
                 RequireClaimApproval = request.RequireClaimApproval,
                 Notes = request.Notes?.Trim(),
@@ -1749,11 +1756,16 @@ namespace Ozikol_BCC.Api.Controllers
 
             _db.BcpShifts.Add(shift);
 
+            var isMandatoryMode = string.Equals(shift.AssignmentMode, "Mandatory", StringComparison.OrdinalIgnoreCase);
+
             // Persist individual shift assignments with position, rank, lead flags, and resolved pay rates
             foreach (var item in targetAssignments)
             {
                 var profile = await _db.BcpShiftStaffProfiles.AsNoTracking()
                     .FirstOrDefaultAsync(p => p.TenantKey == CurrentTenantKey && p.UserId == item.UserId, ct);
+                var resolvedName = !string.IsNullOrWhiteSpace(item.StaffFullName)
+                    ? item.StaffFullName.Trim()
+                    : await _db.Users.AsNoTracking().Where(u => u.Id == item.UserId).Select(u => u.FullName ?? u.Email).FirstOrDefaultAsync(ct);
                 var resolvedRate = item.HourlyPayRateOverride ?? profile?.DefaultHourlyRate ?? request.HourlyPayRate;
 
                 var assign = new BcpShiftAssignment
@@ -1763,13 +1775,14 @@ namespace Ozikol_BCC.Api.Controllers
                     ShiftId = shift.Id,
                     UserId = item.UserId,
                     StaffProfileId = item.StaffProfileId ?? profile?.Id,
-                    StaffFullName = item.StaffFullName,
+                    StaffFullName = resolvedName,
                     DutyPosition = string.IsNullOrWhiteSpace(item.DutyPosition) ? (shift.JobRoleTitle ?? "General Duty") : item.DutyPosition.Trim(),
                     DutyRole = string.IsNullOrWhiteSpace(item.DutyRole) ? (profile?.JobTitle ?? "Duty Officer") : item.DutyRole.Trim(),
                     IsLeadOfficer = item.IsLeadOfficer,
                     HourlyPayRateOverride = resolvedRate,
-                    Status = "Scheduled",
-                    IsConfirmedByGuard = false,
+                    Status = isMandatoryMode ? "Confirmed" : "Scheduled",
+                    IsConfirmedByGuard = isMandatoryMode,
+                    ConfirmedAtUtc = isMandatoryMode ? DateTime.UtcNow : null,
                     AssignedAtUtc = DateTime.UtcNow,
                     CreatedUtc = DateTime.UtcNow,
                     AssignedByUserId = CurrentUserId,
@@ -2502,6 +2515,12 @@ namespace Ozikol_BCC.Api.Controllers
             var oldStart = shift.StartsAtUtc;
             var oldEnd = shift.EndsAtUtc;
             var reqCount = Math.Max(1, request.RequiredStaffCount);
+            if (targetAssignments.Count > reqCount)
+            {
+                return BadRequest(ApiResponse<Guid>.FailureResponse(
+                    $"Cannot assign {targetAssignments.Count} staff member(s) because Required Headcount is {reqCount}.",
+                    errorCode: "ERR-2001"));
+            }
 
             shift.ClientSiteId = request.ClientSiteId;
             shift.RequiredStaffCount = reqCount;
@@ -2536,6 +2555,8 @@ namespace Ozikol_BCC.Api.Controllers
                 _db.BcpShiftAssignments.Remove(rem);
             }
 
+            var isMandatoryUpdate = string.Equals(shift.AssignmentMode, "Mandatory", StringComparison.OrdinalIgnoreCase);
+
             // Update existing or add new assignments
             foreach (var incoming in targetAssignments)
             {
@@ -2546,13 +2567,32 @@ namespace Ozikol_BCC.Api.Controllers
                     existing.DutyRole = incoming.DutyRole;
                     existing.IsLeadOfficer = incoming.IsLeadOfficer;
                     existing.HourlyPayRateOverride = incoming.HourlyPayRateOverride ?? existing.HourlyPayRateOverride;
-                    existing.StaffFullName = incoming.StaffFullName ?? existing.StaffFullName;
+                    if (!string.IsNullOrWhiteSpace(incoming.StaffFullName))
+                    {
+                        existing.StaffFullName = incoming.StaffFullName.Trim();
+                    }
+                    else if (string.IsNullOrWhiteSpace(existing.StaffFullName))
+                    {
+                        existing.StaffFullName = await _db.Users.AsNoTracking()
+                            .Where(u => u.Id == incoming.UserId)
+                            .Select(u => u.FullName ?? u.Email)
+                            .FirstOrDefaultAsync(ct);
+                    }
+                    if (isMandatoryUpdate && !existing.IsConfirmedByGuard)
+                    {
+                        existing.IsConfirmedByGuard = true;
+                        existing.ConfirmedAtUtc = DateTime.UtcNow;
+                        existing.Status = "Confirmed";
+                    }
                     existing.UpdatedUtc = DateTime.UtcNow;
                 }
                 else
                 {
                     var staffProfile = await _db.BcpShiftStaffProfiles.AsNoTracking()
                         .FirstOrDefaultAsync(p => p.TenantKey == CurrentTenantKey && p.UserId == incoming.UserId, ct);
+                    var resolvedName = !string.IsNullOrWhiteSpace(incoming.StaffFullName)
+                        ? incoming.StaffFullName.Trim()
+                        : await _db.Users.AsNoTracking().Where(u => u.Id == incoming.UserId).Select(u => u.FullName ?? u.Email).FirstOrDefaultAsync(ct);
                     var rateOverride = incoming.HourlyPayRateOverride ?? staffProfile?.DefaultHourlyRate ?? shift.HourlyPayRate;
 
                     var newAssign = new BcpShiftAssignment
@@ -2562,13 +2602,14 @@ namespace Ozikol_BCC.Api.Controllers
                         ShiftId = shift.Id,
                         UserId = incoming.UserId,
                         StaffProfileId = incoming.StaffProfileId ?? staffProfile?.Id,
-                        StaffFullName = incoming.StaffFullName,
+                        StaffFullName = resolvedName,
                         DutyPosition = string.IsNullOrWhiteSpace(incoming.DutyPosition) ? (shift.JobRoleTitle ?? "General Duty") : incoming.DutyPosition.Trim(),
                         DutyRole = string.IsNullOrWhiteSpace(incoming.DutyRole) ? "Duty Officer" : incoming.DutyRole.Trim(),
                         IsLeadOfficer = incoming.IsLeadOfficer,
                         HourlyPayRateOverride = rateOverride,
-                        Status = "Scheduled",
-                        IsConfirmedByGuard = false,
+                        Status = isMandatoryUpdate ? "Confirmed" : "Scheduled",
+                        IsConfirmedByGuard = isMandatoryUpdate,
+                        ConfirmedAtUtc = isMandatoryUpdate ? DateTime.UtcNow : null,
                         AssignedAtUtc = DateTime.UtcNow,
                         CreatedUtc = DateTime.UtcNow,
                         AssignedByUserId = CurrentUserId,
@@ -2758,6 +2799,122 @@ namespace Ozikol_BCC.Api.Controllers
             await _db.SaveChangesAsync(ct);
 
             return Ok(ApiResponse<string>.SuccessResponse(restoredStatus, $"Shift {shift.ShiftCode} restored to {restoredStatus}."));
+        }
+
+        /// <summary>
+        /// Sends a manual shift reminder (Email, and optionally Push / In-App) to all personnel assigned to an upcoming shift.
+        /// Every dispatch is logged in the Message Pool via CentralNotificationDispatcher.
+        /// </summary>
+        [HttpPost("shifts/{id:guid}/send-reminder")]
+        [RequireFeaturePermission("Workforce.Shifts", BcpActionRole.FeatureEditor)]
+        public async Task<ActionResult<ApiResponse<object>>> SendShiftReminder(
+            Guid id,
+            [FromBody] SendShiftReminderRequest request,
+            CancellationToken ct)
+        {
+            if (_notificationDispatcher == null)
+                return StatusCode(500, ApiResponse<object>.FailureResponse("Notification dispatcher is not available."));
+
+            if (request == null || string.IsNullOrWhiteSpace(request.Message))
+                return BadRequest(ApiResponse<object>.FailureResponse("Reminder message cannot be empty.", errorCode: "ERR-2001"));
+
+            if (!request.SendEmail && !request.SendPush && !request.SendInApp)
+                return BadRequest(ApiResponse<object>.FailureResponse("Select at least one delivery channel (Email, Push, or In-App).", errorCode: "ERR-2001"));
+
+            var shift = await _db.BcpShifts
+                .AsNoTracking()
+                .Include(s => s.ClientSite)
+                .FirstOrDefaultAsync(s => s.Id == id && s.TenantKey == CurrentTenantKey, ct);
+
+            if (shift == null)
+                return NotFound(ApiResponse<object>.FailureResponse("Shift not found.", errorCode: "ERR-2004"));
+
+            if (shift.StartsAtUtc <= DateTime.UtcNow)
+                return BadRequest(ApiResponse<object>.FailureResponse("Reminders can only be sent for upcoming shifts.", errorCode: "ERR-2002"));
+
+            var assignments = await _db.BcpShiftAssignments
+                .AsNoTracking()
+                .Where(a => a.ShiftId == id)
+                .Select(a => new { a.UserId, a.StaffFullName })
+                .ToListAsync(ct);
+
+            var recipientIds = new List<string>();
+            var fallbackNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var a in assignments)
+            {
+                if (!string.IsNullOrWhiteSpace(a.UserId) && !fallbackNames.ContainsKey(a.UserId))
+                {
+                    recipientIds.Add(a.UserId);
+                    fallbackNames[a.UserId] = a.StaffFullName ?? "Staff Member";
+                }
+            }
+
+            if (recipientIds.Count == 0)
+                return BadRequest(ApiResponse<object>.FailureResponse("No personnel are currently assigned to this shift.", errorCode: "ERR-2003"));
+
+            var users = await _db.Users
+                .AsNoTracking()
+                .Where(u => recipientIds.Contains(u.Id) && !u.IsDeleted)
+                .Select(u => new { u.Id, u.Email, u.FullName })
+                .ToDictionaryAsync(u => u.Id, StringComparer.OrdinalIgnoreCase, ct);
+
+            NotificationChannels channels = NotificationChannels.None;
+            if (request.SendEmail) channels |= NotificationChannels.Email;
+            if (request.SendPush) channels |= NotificationChannels.Push;
+            if (request.SendInApp) channels |= NotificationChannels.InApp;
+
+            var siteName = shift.ClientSite?.SiteName ?? shift.FacilityName ?? "Assigned Site";
+            var subject = string.IsNullOrWhiteSpace(request.Subject)
+                ? $"Shift Reminder: {shift.ShiftCode} at {siteName}"
+                : request.Subject.Trim();
+            var bodyText = request.Message.Trim();
+            var plainBodyText = System.Text.RegularExpressions.Regex.Replace(
+                System.Text.RegularExpressions.Regex.Replace(bodyText, "<[^>]+>", " "),
+                @"\s+", " ").Trim();
+
+            int emailCount = 0;
+            int pushCount = 0;
+            int inAppCount = 0;
+
+            foreach (var userId in recipientIds)
+            {
+                users.TryGetValue(userId, out var user);
+                var recipientName = user?.FullName ?? fallbackNames[userId];
+
+                var dispatchResult = await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
+                {
+                    TargetType = NotificationDispatchTarget.SingleUser,
+                    TargetUserId = userId,
+                    RecipientEmail = user?.Email,
+                    RecipientName = recipientName,
+                    TenantKey = CurrentTenantKey,
+                    Title = subject,
+                    Message = bodyText,
+                    EmailSubject = subject,
+                    PushTitle = subject,
+                    PushBody = plainBodyText.Length > 180 ? plainBodyText[..177] + "..." : plainBodyText,
+                    Category = BcpMessageCategory.General,
+                    Severity = NotificationSeverity.Info,
+                    Channels = channels,
+                    SendEmailCopy = request.SendEmail,
+                    Module = "Workforce",
+                    Icon = "notifications_active",
+                    ActionUrl = $"/workspace/shifts/{shift.Id}"
+                }, ct);
+
+                emailCount += dispatchResult.DispatchedEmailCount;
+                pushCount += dispatchResult.DispatchedPushCount;
+                inAppCount += dispatchResult.DispatchedInAppCount;
+            }
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                recipientCount = recipientIds.Count,
+                emailCount,
+                pushCount,
+                inAppCount
+            }, $"Reminder sent to {recipientIds.Count} assigned staff member(s) and logged in the Message Pool."));
         }
 
         /// <summary>
@@ -7846,6 +8003,15 @@ namespace Ozikol_BCC.Api.Controllers
     public class UpdateWorkforceTicketStatusRequest
     {
         public string Status { get; set; } = "Closed"; // "Open" | "Closed"
+    }
+
+    public class SendShiftReminderRequest
+    {
+        public string? Subject { get; set; }
+        public string Message { get; set; } = string.Empty;
+        public bool SendEmail { get; set; } = true;
+        public bool SendPush { get; set; }
+        public bool SendInApp { get; set; }
     }
 }
 

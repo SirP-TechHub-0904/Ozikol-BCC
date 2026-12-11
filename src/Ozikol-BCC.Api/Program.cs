@@ -94,6 +94,7 @@ namespace Ozikol_BCC.Api // CI trigger comment – no functional change
             builder.Services.AddHostedService<Ozikol_BCC.Api.Services.BillingRealtimeWorker>();
             // Autonomous background worker that evaluates upcoming shifts and dispatches reminders (default 1h or custom 3 slots)
             builder.Services.AddHostedService<Ozikol_BCC.Api.Services.WorkforceShiftReminderWorker>();
+builder.Services.AddHostedService<Ozikol_BCC.Api.Services.ProductExpiryAlertWorker>();
             builder.Services.AddHostedService<Ozikol_BCC.Api.Services.WorkforceShiftAutoCloseWorker>();
             builder.Services.AddSingleton<Ozikol_BCC.Api.Services.ITemplateSecurityInspectorService, Ozikol_BCC.Api.Services.TemplateSecurityInspectorService>();
             builder.Services.AddMemoryCache();
@@ -101,6 +102,12 @@ namespace Ozikol_BCC.Api // CI trigger comment – no functional change
             builder.Services.AddHttpClient();
             builder.Services.AddScoped<Ozikol_BCC.Application.Interfaces.Services.IAiSmartAssistService, Ozikol_BCC.AiServices.Services.AiSmartAssistService>();
             builder.Services.AddScoped<Ozikol_BCC.Application.Interfaces.Services.IPaymentGatewayService, Ozikol_BCC.PaymentServices.Paystack.Services.PaystackPaymentGatewayService>();
+            builder.Services.AddScoped<Ozikol_BCC.Application.Interfaces.Services.IUniversalPaymentProvider, Ozikol_BCC.PaymentServices.Paystack.Services.PaystackUniversalPaymentProvider>();
+            builder.Services.AddScoped<Ozikol_BCC.Application.Interfaces.Services.IUniversalPaymentProvider, Ozikol_BCC.PaymentServices.Stripe.StripePaymentGatewayService>();
+            builder.Services.AddScoped<Ozikol_BCC.Application.Interfaces.Services.IUniversalPaymentProvider, Ozikol_BCC.PaymentServices.Flutterwave.FlutterwavePaymentGatewayService>();
+            builder.Services.AddScoped<Ozikol_BCC.Application.Interfaces.Services.IUniversalPaymentGatewayRouter, Ozikol_BCC.PaymentServices.UniversalPaymentGatewayRouter>();
+            builder.Services.AddScoped<Ozikol_BCC.Api.Services.ThirdPartyCourierService>();
+builder.Services.AddScoped<Ozikol_BCC.Api.Services.BroadcastChannelDispatcher>();
             builder.Services.AddScoped<Ozikol_BCC.Application.Services.IMemberIdGeneratorService, Ozikol_BCC.Application.Services.MemberIdGeneratorService>();
 
             // 1b. Multi-Server Distributed Cache (Redis / Valkey / Garnet with L1+L2 fallback) & DataProtection Key Ring

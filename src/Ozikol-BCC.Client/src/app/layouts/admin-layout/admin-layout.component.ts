@@ -897,21 +897,51 @@ export interface SuiteInfoDetail {
                   </button>
                 </div>
               </li>
-              <li *ngIf="canViewSubRole('Store.OrdersPos')">
+              <li *ngIf="canViewSubRole('Store.Orders')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/orders" [class.active]="isParentActive('/store/console/orders') || isParentActive('/products/console/orders')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">point_of_sale</span>Live Orders &amp; Counter POS</span>
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">receipt_long</span>Live Orders</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/orders')" (click)="togglePin('Live Orders & POS', '/store/console/orders', 'point_of_sale')" [title]="isPinned('/store/console/orders') ? 'Unpin Task' : 'Pin Task'">
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/orders')" (click)="togglePin('Live Orders', '/store/console/orders', 'receipt_long')" [title]="isPinned('/store/console/orders') ? 'Unpin Task' : 'Pin Task'">
                     <span class="material-symbols-outlined">{{ isPinned('/store/console/orders') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
+                </div>
+              </li>
+              <li *ngIf="canViewSubRole('Store.Pos')">
+                <div class="sub-nav-wrapper">
+                  <a routerLink="/store/console/pos" [class.active]="isCurrentRoute('/store/console/pos')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">point_of_sale</span>Counter POS</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/pos')" (click)="togglePin('Counter POS', '/store/console/pos', 'point_of_sale')" [title]="isPinned('/store/console/pos') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console/pos') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
+                </div>
+              </li>
+              <li *ngIf="enableRestaurantMode && canViewSubRole('Store.Kitchen')">
+                <div class="sub-nav-wrapper">
+                  <a routerLink="/store/console/kitchen" [class.active]="isCurrentRoute('/store/console/kitchen')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">skillet</span>Kitchen</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/kitchen')" (click)="togglePin('Kitchen', '/store/console/kitchen', 'skillet')" [title]="isPinned('/store/console/kitchen') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console/kitchen') ? 'keep_off' : 'push_pin' }}</span>
                   </button>
                 </div>
               </li>
               <li *ngIf="canViewSubRole('Store.Catalog')">
                 <div class="sub-nav-wrapper">
                   <a routerLink="/store/console/products" [class.active]="isCurrentRoute('/store/console/products') || isCurrentRoute('/products/console')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">inventory_2</span>Products &amp; Inventory</span>
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">inventory_2</span>Products &amp; Catalog</span>
                   </a>
+                </div>
+              </li>
+              <li *ngIf="canViewSubRole('Store.Inventory')">
+                <div class="sub-nav-wrapper">
+                  <a routerLink="/store/console/inventory" [class.active]="isCurrentRoute('/store/console/inventory')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">warehouse</span>Inventory &amp; Stock</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/inventory')" (click)="togglePin('Inventory & Stock', '/store/console/inventory', 'warehouse')" [title]="isPinned('/store/console/inventory') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console/inventory') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
                 </div>
               </li>
               <li *ngIf="canViewSubRole('Store.Catalog')">
@@ -926,6 +956,26 @@ export interface SuiteInfoDetail {
                   <a routerLink="/store/console/customers" [class.active]="isCurrentRoute('/store/console/customers')" class="sub-nav-item">
                     <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">group</span>{{ customerTermPlural }}</span>
                   </a>
+                </div>
+              </li>
+              <li *ngIf="canViewSubRole('Store.AccountBalance')">
+                <div class="sub-nav-wrapper">
+                  <a routerLink="/store/console/account-balance" [class.active]="isCurrentRoute('/store/console/account-balance')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">account_balance</span>Account Balance</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/account-balance')" (click)="togglePin('Account Balance', '/store/console/account-balance', 'account_balance')" [title]="isPinned('/store/console/account-balance') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console/account-balance') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
+                </div>
+              </li>
+              <li *ngIf="canViewSubRole('Store.Expenses')">
+                <div class="sub-nav-wrapper">
+                  <a routerLink="/store/console/expenses" [class.active]="isCurrentRoute('/store/console/expenses')" class="sub-nav-item">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">payments</span>Expenses</span>
+                  </a>
+                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/store/console/expenses')" (click)="togglePin('Expenses', '/store/console/expenses', 'payments')" [title]="isPinned('/store/console/expenses') ? 'Unpin Task' : 'Pin Task'">
+                    <span class="material-symbols-outlined">{{ isPinned('/store/console/expenses') ? 'keep_off' : 'push_pin' }}</span>
+                  </button>
                 </div>
               </li>
               <li *ngIf="canViewSubRole('Store.Coupons')">
@@ -1038,42 +1088,64 @@ export interface SuiteInfoDetail {
             </a>
           </div>
           <div class="nav-item has-sub" [class.open]="isFeatureActive('bcp-mass-communication') && isMenuOpen('notifications')" *ngSwitchCase="'bcp-mass-communication'">
-            <a class="nav-link" href="javascript:void(0)" [class.active]="isFeatureActive('bcp-mass-communication') && isCurrentRoute('/users/console/notifications')" [class.feature-locked]="!isFeatureActive('bcp-mass-communication')" (click)="onFeatureMenuClick('bcp-mass-communication', getFeatureFullTitle('bcp-mass-communication', 'Marketing Studio & Promotional Campaigns'), $event, 'notifications')">
+            <a class="nav-link" href="javascript:void(0)" [class.active]="isFeatureActive('bcp-mass-communication') && isCurrentRoute('/broadcast')" [class.feature-locked]="!isFeatureActive('bcp-mass-communication')" (click)="onFeatureMenuClick('bcp-mass-communication', getFeatureFullTitle('bcp-mass-communication', 'Broadcast & Mass Communication'), $event, 'notifications')">
               <div class="nav-link-content">
                 <span class="material-symbols-outlined">campaign</span>
-                <span>{{ getFeatureMenuTitle('bcp-mass-communication', 'Marketing Studio') }}</span>
+                <span>{{ getFeatureMenuTitle('bcp-mass-communication', 'Broadcast & Communications') }}</span>
               </div>
               <span class="feature-lock-pill" *ngIf="isFeatureAvailable('bcp-mass-communication') && !isFeatureActive('bcp-mass-communication')"><span class="material-symbols-outlined">lock</span></span>
               <span class="badge-pill badge-soon" *ngIf="!isFeatureAvailable('bcp-mass-communication')">{{ 'badge.soon' | translate }}</span>
               <span class="material-symbols-outlined arrow-icon" *ngIf="isFeatureActive('bcp-mass-communication')">chevron_right</span>
             </a>
             <ul class="nav-submenu" *ngIf="isFeatureActive('bcp-mass-communication') && isMenuOpen('notifications')">
-              <li>
+              <!-- Nested: Email Marketing -->
+              <li class="nav-item has-sub" [class.open]="nestedOpenMenus['broadcast_email']">
                 <div class="sub-nav-wrapper">
-                  <a routerLink="/dashboard/messages" [class.active]="isCurrentRoute('/dashboard/messages')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">hub</span>{{ 'adm.communications_hub' | translate:'Communications Hub' }}</span>
+                  <a href="javascript:void(0)" class="sub-nav-item" (click)="toggleNestedMenu('broadcast_email', $event)">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">mail</span><span>Email Marketing</span></span>
+                    <span class="material-symbols-outlined arrow-icon" style="margin-left:auto;font-size:16px;">{{ nestedOpenMenus['broadcast_email'] ? 'expand_more' : 'chevron_right' }}</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/dashboard/messages')" (click)="togglePin('Communications Hub', '/dashboard/messages', 'hub')" [title]="isPinned('/dashboard/messages') ? 'Unpin Task' : 'Pin Task'">
-                    <span class="material-symbols-outlined">{{ isPinned('/dashboard/messages') ? 'keep_off' : 'push_pin' }}</span>
-                  </button>
                 </div>
+                <ul class="nav-submenu" style="display: block; padding-left: 14px;" *ngIf="nestedOpenMenus['broadcast_email']">
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/email/dashboard" [class.active]="isCurrentRoute('/broadcast/email/dashboard')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">space_dashboard</span><span>Dashboard</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/email" [class.active]="isCurrentRoute('/broadcast/email')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">edit_square</span><span>Compose &amp; Send</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/email/templates" [class.active]="isCurrentRoute('/broadcast/email/templates')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">drafts</span><span>Templates</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/email/report" [class.active]="isCurrentRoute('/broadcast/email/report')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">mark_email_read</span><span>Delivery Report</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/email/settings" [class.active]="isCurrentRoute('/broadcast/email/settings')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">tune</span><span>Email Settings</span></span></a></div></li>
+                </ul>
               </li>
-              <li>
+
+              <!-- Nested: WhatsApp -->
+              <li class="nav-item has-sub" [class.open]="nestedOpenMenus['broadcast_whatsapp']">
                 <div class="sub-nav-wrapper">
-                  <a routerLink="/users/console/notifications" [class.active]="isCurrentRoute('/users/console/notifications')" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">analytics</span>{{ 'adm.broadcasts_dashboard' | translate:'Broadcasts Dashboard' }}</span>
+                  <a href="javascript:void(0)" class="sub-nav-item" (click)="toggleNestedMenu('broadcast_whatsapp', $event)">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">chat</span><span>WhatsApp</span></span>
+                    <span class="material-symbols-outlined arrow-icon" style="margin-left:auto;font-size:16px;">{{ nestedOpenMenus['broadcast_whatsapp'] ? 'expand_more' : 'chevron_right' }}</span>
                   </a>
-                  <button type="button" class="pin-btn" [class.pinned]="isPinned('/users/console/notifications')" (click)="togglePin('Notification Studio', '/users/console/notifications', 'campaign')" [title]="isPinned('/users/console/notifications') ? 'Unpin Task' : 'Pin Task'">
-                    <span class="material-symbols-outlined">{{ isPinned('/users/console/notifications') ? 'keep_off' : 'push_pin' }}</span>
-                  </button>
                 </div>
+                <ul class="nav-submenu" style="display: block; padding-left: 14px;" *ngIf="nestedOpenMenus['broadcast_whatsapp']">
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/whatsapp/dashboard" [class.active]="isCurrentRoute('/broadcast/whatsapp/dashboard')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">space_dashboard</span><span>Dashboard</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/whatsapp" [class.active]="isCurrentRoute('/broadcast/whatsapp')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">send</span><span>Send Template</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/whatsapp/report" [class.active]="isCurrentRoute('/broadcast/whatsapp/report')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">mark_email_read</span><span>Delivery Report</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/whatsapp/settings" [class.active]="isCurrentRoute('/broadcast/whatsapp/settings')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">tune</span><span>Cloud API Settings</span></span></a></div></li>
+                </ul>
               </li>
-              <li>
+
+              <!-- Nested: Push & In-App -->
+              <li class="nav-item has-sub" [class.open]="nestedOpenMenus['broadcast_push_inapp']">
                 <div class="sub-nav-wrapper">
-                  <a routerLink="/users/console/notifications" class="sub-nav-item">
-                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">send</span>{{ 'adm.compose_broadcast' | translate:'Compose Broadcast' }}</span>
+                  <a href="javascript:void(0)" class="sub-nav-item" (click)="toggleNestedMenu('broadcast_push_inapp', $event)">
+                    <span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">notifications_active</span><span>Push &amp; In-App</span></span>
+                    <span class="material-symbols-outlined arrow-icon" style="margin-left:auto;font-size:16px;">{{ nestedOpenMenus['broadcast_push_inapp'] ? 'expand_more' : 'chevron_right' }}</span>
                   </a>
                 </div>
+                <ul class="nav-submenu" style="display: block; padding-left: 14px;" *ngIf="nestedOpenMenus['broadcast_push_inapp']">
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/push-inapp/dashboard" [class.active]="isCurrentRoute('/broadcast/push-inapp/dashboard')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">space_dashboard</span><span>Dashboard</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/push" [class.active]="isCurrentRoute('/broadcast/push')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">notifications_active</span><span>Push Notifications</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/in-app" [class.active]="isCurrentRoute('/broadcast/in-app')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">notifications</span><span>In-App Alerts</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/push-inapp/report" [class.active]="isCurrentRoute('/broadcast/push-inapp/report')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">mark_email_read</span><span>Delivery Report</span></span></a></div></li>
+                  <li><div class="sub-nav-wrapper"><a routerLink="/broadcast/push-inapp/settings" [class.active]="isCurrentRoute('/broadcast/push-inapp/settings')" class="sub-nav-item"><span class="sub-nav-content"><span class="material-symbols-outlined sub-icon">tune</span><span>Settings</span></span></a></div></li>
+                </ul>
               </li>
             </ul>
           </div>
@@ -1207,39 +1279,6 @@ export interface SuiteInfoDetail {
                 </ng-container>
               </ng-container>
             </ng-container>
-          </ng-container>
-
-          <!-- System Menu: Broadcast & Communications (Push, In-App, Email Multi-Channel Broadcasts) -->
-          <ng-container *ngIf="canAccessSuite('broadcast')">
-          <div class="menu-title suite-header-row">
-            <span class="suite-header-text" style="display:inline-flex; align-items:center; gap:6px;">
-              <span class="material-symbols-outlined" style="font-size:15px; vertical-align:middle; color:#0050e5;">campaign</span>
-              <span>BROADCAST &amp; COMMUNICATIONS</span>
-            </span>
-          </div>
-          <div class="nav-item">
-            <a routerLink="/broadcast/studio" [class.active]="isCurrentRoute('/broadcast/studio') || isCurrentRoute('/broadcast')" class="nav-link">
-              <div class="nav-link-content">
-                <span class="material-symbols-outlined">campaign</span>
-                <span>Broadcast Studio</span>
-                <span class="badge-pill badge-hot">Live</span>
-              </div>
-              <button type="button" class="pin-btn" [class.pinned]="isPinned('/broadcast/studio')" (click)="togglePin('Broadcast Studio', '/broadcast/studio', 'campaign'); $event.preventDefault(); $event.stopPropagation();" [title]="isPinned('/broadcast/studio') ? 'Unpin Task' : 'Pin Task'">
-                <span class="material-symbols-outlined">{{ isPinned('/broadcast/studio') ? 'keep_off' : 'push_pin' }}</span>
-              </button>
-            </a>
-          </div>
-          <div class="nav-item">
-            <a routerLink="/broadcast/logs" [class.active]="isCurrentRoute('/broadcast/logs')" class="nav-link">
-              <div class="nav-link-content">
-                <span class="material-symbols-outlined">mark_email_read</span>
-                <span>Broadcast Logs &amp; Delivery</span>
-              </div>
-              <button type="button" class="pin-btn" [class.pinned]="isPinned('/broadcast/logs')" (click)="togglePin('Broadcast Logs & Delivery', '/broadcast/logs', 'mark_email_read'); $event.preventDefault(); $event.stopPropagation();" [title]="isPinned('/broadcast/logs') ? 'Unpin Task' : 'Pin Task'">
-                <span class="material-symbols-outlined">{{ isPinned('/broadcast/logs') ? 'keep_off' : 'push_pin' }}</span>
-              </button>
-            </a>
-          </div>
           </ng-container>
 
           <!-- Suite 13: Billing & Subscriptions (Fixed System Menu at Bottom) -->
@@ -1453,11 +1492,12 @@ export interface SuiteInfoDetail {
 
             <!-- 2. My Schedule & Rota -->
             <div class="nav-item">
-              <a routerLink="/workforce/workspace/my-shifts" [class.active]="isCurrentRoute('/workforce/workspace/my-shifts')" class="nav-link">
+              <a routerLink="/workforce/workspace/my-shifts" [class.active]="isCurrentRoute('/workforce/workspace/my-shifts')" class="nav-link position-relative">
                 <div class="nav-link-content">
                   <span class="material-symbols-outlined">calendar_month</span>
                   <span>My Schedule &amp; Rota</span>
                 </div>
+                <span class="sidebar-badge-sup" *ngIf="pendingShiftsCount > 0">{{ pendingShiftsCount }}</span>
               </a>
             </div>
 
@@ -4002,8 +4042,12 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   private committeeAliasesSub?: Subscription;
   private openShiftsSub?: Subscription;
   public openShiftsCount = 0;
+  private pendingShiftsSub?: Subscription;
+  public pendingShiftsCount = 0;
   private staffMessagesSub?: Subscription;
   public staffMessagesCount = 0;
+  public enableRestaurantMode = false;
+  private hasLoadedStoreSettings = false;
   sidebarCollapsed = false;
   darkMode = false;
 
@@ -4465,8 +4509,8 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     if (this.canAccessSuite('cms')) {
       items.push({ name: 'Website & CMS Studio', icon: 'web', access: resolveAccess('contentmanager') });
     }
-    if (this.canAccessSuite('broadcast')) {
-      items.push({ name: 'Broadcast & Communications', icon: 'campaign', access: resolveAccess('broadcast') });
+    if (this.isFeatureActive('bcp-mass-communication') && this.canAccessSuite('broadcast')) {
+      items.push({ name: 'Broadcast & Communications', icon: 'campaign', access: resolveAccess('bcp-mass-communication') });
     }
     if (this.canAccessSuite('identity')) {
       items.push({ name: 'Roles, Security & Governance', icon: 'shield', access: resolveAccess('identitymanager') });
@@ -5088,9 +5132,13 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    // 0. Live workforce open shifts count listener for sidebar indicator
+    // 0. Live workforce open shifts & pending acceptance count listeners for sidebar indicator
     this.openShiftsSub = this.workforceService.openShiftsCount$.subscribe(count => {
       this.openShiftsCount = count;
+      this.cdr.markForCheck();
+    });
+    this.pendingShiftsSub = this.workforceService.pendingShiftsCount$.subscribe(count => {
+      this.pendingShiftsCount = count;
       this.cdr.markForCheck();
     });
 
@@ -5367,7 +5415,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     'bcp-company-assets': 'Company Assets',
     'bcp-project-tasks': 'Projects & Tasks',
     'bcp-ai-smart-assist': 'AI Smart Assist',
-    'bcp-mass-communication': 'Marketing Studio',
+    'bcp-mass-communication': 'Broadcast & Communications',
     'bcp-helpdesk-support': 'Helpdesk & Support',
     'bcp-live-chat': 'Live Chat Widget',
     'bcp-social-media': 'Social Media Marketer',
@@ -5836,6 +5884,7 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     if (!this.hasLoadedOpenShiftsCount && (this.isFeatureActive('bcp-staff-rota') || this.isFeatureActive('bcp-attendance-tracking'))) {
       this.hasLoadedOpenShiftsCount = true;
       this.workforceService.refreshOpenShiftsCount();
+      this.workforceService.refreshPendingShiftsCount();
     }
 
     if (!this.hasLoadedStaffMessagesCount && this.isAdmin && this.isFeatureActive('bcp-staff-rota')) {
@@ -5850,6 +5899,18 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
           if (res?.isSuccess && res.data) {
             this.committeesService.applyAliases(res.data);
           }
+        },
+        error: () => { }
+      });
+    }
+
+    if (!this.hasLoadedStoreSettings && this.isFeatureActive('bcp-store-ecommerce')) {
+      this.hasLoadedStoreSettings = true;
+      this.api.get<any>('ProductsApi/inventory-settings').subscribe({
+        next: (res) => {
+          const d = res?.data ?? res;
+          this.enableRestaurantMode = !!(d?.enableRestaurantMode);
+          this.cdr.markForCheck();
         },
         error: () => { }
       });
@@ -6509,7 +6570,24 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     if (url.includes('/dashboard/messages') || url.includes('/admin/messages') || url.includes('/messages')) { tabTitle = 'Communications Hub'; tabIcon = 'hub'; }
     else if (url.includes('/dashboard/mxmails') || url.includes('/admin/mxmails') || url.includes('/mxmails')) { tabTitle = 'MX Email Logs'; tabIcon = 'mark_email_read'; }
     else if (url.includes('/dashboard/mxsms') || url.includes('/admin/mxsms') || url.includes('/mxsms')) { tabTitle = 'MX SMS Logs'; tabIcon = 'sms'; }
-    else if (url.includes('/users/console/notifications')) { tabTitle = 'Notification Studio'; tabIcon = 'campaign'; }
+    else if (url.includes('/broadcast/email/dashboard')) { tabTitle = 'Email Marketing Dashboard'; tabIcon = 'space_dashboard'; }
+    else if (url.includes('/broadcast/email/templates')) { tabTitle = 'Email Templates'; tabIcon = 'drafts'; }
+    else if (url.includes('/broadcast/email/report')) { tabTitle = 'Email Delivery Report'; tabIcon = 'mark_email_read'; }
+    else if (url.includes('/broadcast/email/settings')) { tabTitle = 'Email Settings'; tabIcon = 'tune'; }
+    else if (url.includes('/broadcast/email')) { tabTitle = 'Compose & Send Email'; tabIcon = 'mail'; }
+    else if (url.includes('/broadcast/whatsapp/dashboard')) { tabTitle = 'WhatsApp Dashboard'; tabIcon = 'space_dashboard'; }
+    else if (url.includes('/broadcast/whatsapp/report')) { tabTitle = 'WhatsApp Delivery Report'; tabIcon = 'mark_email_read'; }
+    else if (url.includes('/broadcast/whatsapp/settings')) { tabTitle = 'WhatsApp Cloud API Settings'; tabIcon = 'tune'; }
+    else if (url.includes('/broadcast/whatsapp')) { tabTitle = 'Send WhatsApp Template'; tabIcon = 'chat'; }
+    else if (url.includes('/broadcast/push-inapp/dashboard')) { tabTitle = 'Push & In-App Dashboard'; tabIcon = 'space_dashboard'; }
+    else if (url.includes('/broadcast/push-inapp/report')) { tabTitle = 'Push & In-App Delivery Report'; tabIcon = 'mark_email_read'; }
+    else if (url.includes('/broadcast/push-inapp/settings')) { tabTitle = 'Push & In-App Settings'; tabIcon = 'tune'; }
+    else if (url.includes('/broadcast/push')) { tabTitle = 'Push Notifications'; tabIcon = 'notifications_active'; }
+    else if (url.includes('/broadcast/in-app')) { tabTitle = 'In-App Alerts'; tabIcon = 'notifications'; }
+    else if (url.includes('/broadcast/contacts')) { tabTitle = 'Contacts & Lists'; tabIcon = 'contacts'; }
+    else if (url.includes('/broadcast/settings')) { tabTitle = 'Email Settings'; tabIcon = 'tune'; }
+    else if (url.includes('/broadcast/logs')) { tabTitle = 'Delivery Report'; tabIcon = 'mark_email_read'; }
+    else if (url.includes('/broadcast/studio') || url.includes('/users/console/notifications')) { tabTitle = 'Email Marketing Dashboard'; tabIcon = 'mail'; }
     else if (url.includes('/users/workspace/notifications')) { tabTitle = 'Notifications'; tabIcon = 'notifications'; }
     else if (url.includes('/dashboard/workspace')) { tabTitle = 'Workspace Home'; tabIcon = 'space_dashboard'; }
     else if (url.includes('/dashboard/console') || url.includes('/admin/dashboard')) { tabTitle = 'Dashboard'; tabIcon = 'dashboard'; }
@@ -6522,15 +6600,39 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     else if (url.includes('/store/console/statistics')) { tabTitle = 'Statistical Analysis'; tabIcon = 'bar_chart'; }
     else if (url.includes('/store/console/product-analytics')) { tabTitle = 'Product Analytics'; tabIcon = 'inventory_2'; }
     else if (url.includes('/store/console/customer-analytics')) { tabTitle = `${this.customerTermSingular} Statistics`; tabIcon = 'groups'; }
+    else if (url.includes('/store/console/kitchen')) { tabTitle = 'Kitchen Display'; tabIcon = 'skillet'; }
+    else if (url.includes('/store/console/pos')) { tabTitle = 'Counter POS'; tabIcon = 'point_of_sale'; }
+    else if (url.includes('/store/console/orders/details')) { tabTitle = 'Order Details'; tabIcon = 'receipt_long'; }
     else if (url.includes('/store/console/orders')) { tabTitle = 'Live Orders & POS'; tabIcon = 'point_of_sale'; }
+    else if (url.includes('/store/console/inventory/create')) { tabTitle = 'Add Inventory Purchase'; tabIcon = 'warehouse'; }
+    else if (url.includes('/store/console/inventory/edit')) { tabTitle = 'Edit Inventory Purchase'; tabIcon = 'warehouse'; }
+    else if (url.includes('/store/console/inventory/details')) { tabTitle = 'Inventory Purchase Details'; tabIcon = 'warehouse'; }
+    else if (url.includes('/store/console/inventory')) { tabTitle = 'Inventory & Stock'; tabIcon = 'warehouse'; }
+    else if (url.includes('/store/console/account-balance')) { tabTitle = 'Account Balance'; tabIcon = 'account_balance'; }
+    else if (url.includes('/store/console/expenses/create')) { tabTitle = 'Add Expense'; tabIcon = 'receipt'; }
+    else if (url.includes('/store/console/expenses')) { tabTitle = 'Expenses & Bills'; tabIcon = 'receipt'; }
     else if (url.includes('/store/console/customers')) { tabTitle = `Store ${this.customerTermPlural}`; tabIcon = 'group'; }
     else if (url.includes('/store/console/coupons')) { tabTitle = 'Coupons & Discounts'; tabIcon = 'confirmation_number'; }
+    else if (url.includes('/store/console/categories/create')) { tabTitle = 'Create Category'; tabIcon = 'category'; }
+    else if (url.includes('/store/console/categories/edit')) { tabTitle = 'Edit Category'; tabIcon = 'category'; }
     else if (url.includes('/store/console/categories')) { tabTitle = 'Store Categories'; tabIcon = 'category'; }
     else if (url.includes('/store/console/transactions')) { tabTitle = 'Transactions & Refunds'; tabIcon = 'receipt_long'; }
+    else if (url.includes('/store/console/products/create')) { tabTitle = 'Create Product'; tabIcon = 'inventory_2'; }
+    else if (url.includes('/store/console/products/edit')) { tabTitle = 'Edit Product'; tabIcon = 'inventory_2'; }
+    else if (url.includes('/store/console/products/details')) { tabTitle = 'Product Details'; tabIcon = 'inventory_2'; }
     else if (url.includes('/store/console/products')) { tabTitle = 'Products & Inventory'; tabIcon = 'inventory_2'; }
-    else if (url.includes('/store/console')) { tabTitle = 'Live Overview'; tabIcon = 'bolt'; }
+    else if (/\/store\/console\/?(\?|$)/.test(url)) { tabTitle = 'Live Overview'; tabIcon = 'bolt'; }
     else if (url.includes('/workforce/console/staff')) { tabTitle = `${this.userTermSingular} Manager`; tabIcon = 'badge'; }
     else if (url.includes('/workforce/console/messages')) { tabTitle = `${this.userTermSingular} Message Pool`; tabIcon = 'forum'; }
+    else if (url.includes('/workforce/console') || url.includes('/workforce/rota')) { tabTitle = 'Workforce & Shifts'; tabIcon = 'calendar_month'; }
+    else if (url.includes('/workforce/workspace')) { tabTitle = 'My Shifts'; tabIcon = 'schedule'; }
+    else if (url.includes('/users/console/permissions')) { tabTitle = 'User Permissions'; tabIcon = 'admin_panel_settings'; }
+    else if (url.includes('/users/console/create')) { tabTitle = `Create ${this.userTermSingular}`; tabIcon = 'person_add'; }
+    else if (url.includes('/users/console/details')) { tabTitle = `${this.userTermSingular} Details`; tabIcon = 'person'; }
+    else if (url.includes('/users/console/edit')) { tabTitle = `Edit ${this.userTermSingular}`; tabIcon = 'edit'; }
+    else if (url.includes('/users/console/list')) { tabTitle = `${this.userTermPlural} List`; tabIcon = 'groups'; }
+    else if (url.includes('/users/console/activity')) { tabTitle = 'Activity Logs'; tabIcon = 'history'; }
+    else if (url.includes('/users/console/categories')) { tabTitle = `${this.userTermSingular} Categories`; tabIcon = 'category'; }
     else if (url.includes('/users/console') || url.includes('/admin/users')) { tabTitle = `${this.userTermSingular} Directory`; tabIcon = 'groups'; }
     else if (url.includes('/identity/console/roles')) { tabTitle = 'Roles & Permissions'; tabIcon = 'verified_user'; }
     else if (url.includes('/identity/console/invitations')) { tabTitle = `${this.userTermSingular} Invitations`; tabIcon = 'mail'; }
@@ -6560,6 +6662,13 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
     else if (url.includes('/workspace/stations')) { tabTitle = 'Workstations & Gatekeeper'; tabIcon = 'desktop_windows'; }
     else if (url.includes('/settings')) { tabTitle = 'Brand Settings'; tabIcon = 'palette'; }
 
+    if (tabTitle === 'Page') {
+      const routeTitle = this.getDeepestRouteTitle();
+      if (routeTitle) {
+        tabTitle = routeTitle;
+      }
+    }
+
     this.syncDocumentTitle(tabTitle !== 'Page' ? tabTitle : 'Workspace');
 
     const exists = this.openTabs.some(t => t.url === url);
@@ -6571,6 +6680,19 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
         closable: url !== '/admin/dashboard'
       });
     }
+  }
+
+  private getDeepestRouteTitle(): string | null {
+    let cur: any = this.router?.routerState?.snapshot?.root;
+    let found: string | null = null;
+    while (cur) {
+      const t = cur.routeConfig?.title;
+      if (typeof t === 'string' && t.trim()) {
+        found = t.trim();
+      }
+      cur = cur.firstChild;
+    }
+    return found;
   }
 
   closeTab(tab: TaskTab, event: Event): void {
@@ -6652,7 +6774,13 @@ export class AdminLayoutComponent implements OnInit, OnDestroy {
 
   formatTimeAgo(dateStr: any): string {
     if (!dateStr) return '';
-    const dt = new Date(dateStr);
+    let normalized = dateStr;
+    if (typeof dateStr === 'string') {
+      const trimmed = dateStr.trim();
+      const hasZone = /([zZ]|[+-]\d{2}:\d{2})$/.test(trimmed);
+      normalized = hasZone ? trimmed : `${trimmed}Z`;
+    }
+    const dt = new Date(normalized);
     if (isNaN(dt.getTime())) return '';
     const now = new Date();
     const diffMs = now.getTime() - dt.getTime();

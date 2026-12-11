@@ -259,6 +259,114 @@ namespace Ozikol_BCC.Api.Controllers
                 "Page documentation saved to Central Master Catalog successfully."));
         }
 
+        /// <summary>
+        /// Publicly accessible Help Authoring upsert authenticated by a Central-generated <c>X-Help-Sync-Key</c>.
+        /// </summary>
+        [HttpPost("public/upsert")]
+        [AllowAnonymous]
+        public async Task<IActionResult> PublicUpsertPageHelp(
+            [FromBody] PublicMasterHelpUpsertRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            if (_masterDb == null)
+                return StatusCode(StatusCodes.Status503ServiceUnavailable, ApiResponse<object>.FailureResponse("Master Catalog database is not configured."));
+
+            string? rawKey = Request.Headers["X-Help-Sync-Key"].FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(rawKey))
+            {
+                var auth = Request.Headers["Authorization"].FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(auth) && auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                    rawKey = auth["Bearer ".Length..].Trim();
+            }
+            if (string.IsNullOrWhiteSpace(rawKey))
+                return Unauthorized(ApiResponse<object>.FailureResponse("Missing X-Help-Sync-Key header."));
+
+            var incomingHash = HelpAuthoringKeyHelper.ComputeSha256Hex(rawKey);
+            var keyRecord = await _masterDb.MasterHelpAuthoringKeys
+                .FirstOrDefaultAsync(k => k.KeyHash == incomingHash, cancellationToken);
+
+            if (keyRecord == null || !keyRecord.IsActive || !HelpAuthoringKeyHelper.VerifyHash(rawKey, keyRecord.KeyHash))
+                return Unauthorized(ApiResponse<object>.FailureResponse("Invalid or revoked Help Authoring security code."));
+            if (keyRecord.ExpiresAtUtc.HasValue && keyRecord.ExpiresAtUtc.Value <= DateTime.UtcNow)
+                return Unauthorized(ApiResponse<object>.FailureResponse("Help Authoring security code has expired."));
+
+            if (request == null || string.IsNullOrWhiteSpace(request.RouteKey))
+                return BadRequest(ApiResponse<object>.FailureResponse("RouteKey is required."));
+
+            keyRecord.LastUsedAtUtc = DateTime.UtcNow;
+
+            var normalized = MasterHelpBaselineCatalog.NormalizeRoute(request.RouteKey);
+            var existing = await _masterDb.MasterPageHelps.FirstOrDefaultAsync(p => p.RouteKey == normalized, cancellationToken);
+
+            var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+            string? actionsJson = !string.IsNullOrWhiteSpace(request.ActionsJson)
+                ? request.ActionsJson
+                : (request.Actions != null ? JsonSerializer.Serialize(request.Actions, jsonOpts) : null);
+            string? relatedJson = !string.IsNullOrWhiteSpace(request.RelatedRoutesJson)
+                ? request.RelatedRoutesJson
+                : (request.RelatedRoutes != null ? JsonSerializer.Serialize(request.RelatedRoutes, jsonOpts) : null);
+            string? tourJson = !string.IsNullOrWhiteSpace(request.TourStepsJson)
+                ? request.TourStepsJson
+                : (request.TourSteps != null ? JsonSerializer.Serialize(request.TourSteps, jsonOpts) : null);
+
+            var authorLabel = $"key:{keyRecord.Label} ({keyRecord.KeyPrefix})";
+            if (existing == null)
+            {
+                existing = new MasterPageHelp
+                {
+                    Id = Guid.NewGuid(),
+                    RouteKey = normalized,
+                    FeatureSuite = string.IsNullOrWhiteSpace(request.FeatureSuite) ? "General" : request.FeatureSuite.Trim(),
+                    PageTitle = string.IsNullOrWhiteSpace(request.PageTitle) ? FormatRouteAsTitle(normalized) : request.PageTitle.Trim(),
+                    ShortSummary = request.ShortSummary?.Trim(),
+                    OverviewMarkdown = request.OverviewMarkdown ?? string.Empty,
+                    ActionsJson = actionsJson,
+                    RelatedRoutesJson = relatedJson,
+                    TourStepsJson = tourJson,
+                    Category = string.IsNullOrWhiteSpace(request.Category) ? "Console" : request.Category.Trim(),
+                    IsPublished = request.IsPublished ?? true,
+                    LastUpdatedBy = authorLabel,
+                    CreatedAtUtc = DateTime.UtcNow,
+                    UpdatedAtUtc = DateTime.UtcNow
+                };
+                await _masterDb.MasterPageHelps.AddAsync(existing, cancellationToken);
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(request.FeatureSuite)) existing.FeatureSuite = request.FeatureSuite.Trim();
+                if (!string.IsNullOrWhiteSpace(request.PageTitle)) existing.PageTitle = request.PageTitle.Trim();
+                if (request.ShortSummary != null) existing.ShortSummary = request.ShortSummary.Trim();
+                if (request.OverviewMarkdown != null) existing.OverviewMarkdown = request.OverviewMarkdown;
+                if (actionsJson != null) existing.ActionsJson = actionsJson;
+                if (relatedJson != null) existing.RelatedRoutesJson = relatedJson;
+                if (tourJson != null) existing.TourStepsJson = tourJson;
+                if (!string.IsNullOrWhiteSpace(request.Category)) existing.Category = request.Category.Trim();
+                if (request.IsPublished.HasValue) existing.IsPublished = request.IsPublished.Value;
+                existing.LastUpdatedBy = authorLabel;
+                existing.UpdatedAtUtc = DateTime.UtcNow;
+            }
+
+            await _masterDb.SaveChangesAsync(cancellationToken);
+            return Ok(ApiResponse<MasterPageHelpDto>.SuccessResponse(MapToDto(existing), $"Help page '{existing.RouteKey}' updated successfully."));
+        }
+
+        public sealed class PublicMasterHelpUpsertRequest
+        {
+            public string RouteKey { get; set; } = string.Empty;
+            public string? FeatureSuite { get; set; }
+            public string? PageTitle { get; set; }
+            public string? ShortSummary { get; set; }
+            public string? OverviewMarkdown { get; set; }
+            public string? Category { get; set; }
+            public bool? IsPublished { get; set; }
+            public string? ActionsJson { get; set; }
+            public string? RelatedRoutesJson { get; set; }
+            public string? TourStepsJson { get; set; }
+            public List<HelpActionItemDto>? Actions { get; set; }
+            public List<HelpRelatedRouteDto>? RelatedRoutes { get; set; }
+            public List<object>? TourSteps { get; set; }
+        }
+
         private static MasterPageHelpDto MapToDto(MasterPageHelp model)
         {
             var dto = new MasterPageHelpDto

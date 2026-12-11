@@ -70,6 +70,20 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
             <span class="material-symbols-outlined spin" *ngIf="isSaving">sync</span>
             <span>{{ isSaving ? 'Saving...' : 'Save Report &amp; Fines' }}</span>
           </button>
+          <ng-container *ngIf="isUpcomingShift">
+            <button
+              *ozCanEdit="'bcp-staff-rota'"
+              type="button"
+              class="btn btn-outline"
+              style="border-color: #0050e5; color: #0050e5; background: #eff6ff;"
+              (click)="openReminderModal()"
+              [disabled]="isLoading"
+              title="Send reminder to all staff assigned to this upcoming shift"
+            >
+              <span class="material-symbols-outlined">notifications_active</span>
+              <span>Send Reminder</span>
+            </button>
+          </ng-container>
         </div>
       </div>
 
@@ -794,7 +808,7 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
 
       <!-- Modal 1: Inline Assign Staff to Shift Modal -->
       <div class="duty-modal-backdrop" *ngIf="showAssignStaffModal" (click)="closeAssignStaffModal()">
-        <div class="duty-modal-card" (click)="$event.stopPropagation()">
+        <div class="duty-modal-card" style="max-width: 820px; width: 92vw;" (click)="$event.stopPropagation()">
           <div class="duty-modal-header">
             <div class="duty-modal-title-wrap">
               <div class="duty-modal-icon">
@@ -811,13 +825,22 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
           </div>
 
           <div class="duty-modal-body">
-            <div class="modal-search-box">
-              <span class="material-symbols-outlined">search</span>
-              <input
-                type="text"
-                [(ngModel)]="assignSearchTerm"
-                placeholder="Search staff by name or email..."
-              />
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <div class="modal-search-box" style="flex: 1; min-width: 220px;">
+                <span class="material-symbols-outlined">search</span>
+                <input
+                  type="text"
+                  [(ngModel)]="assignSearchTerm"
+                  placeholder="Search staff by name or email..."
+                />
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;" *ngIf="!isLoadingStaffDirectory && filteredAvailableStaff.length > 0">
+                <span style="font-size: 12px; font-weight: 700; color: #0050e5; background: #eff6ff; padding: 4px 10px; border-radius: 999px;">
+                  {{ selectedStaffUserIds.length }} selected
+                </span>
+                <button type="button" class="btn btn-sm btn-outline" (click)="selectAllFilteredStaff()">Select All</button>
+                <button type="button" class="btn btn-sm btn-outline" *ngIf="selectedStaffUserIds.length > 0" (click)="selectedStaffUserIds = []">Clear</button>
+              </div>
             </div>
 
             <div class="staff-picker-loading" *ngIf="isLoadingStaffDirectory">
@@ -834,13 +857,14 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
               <label
                 class="staff-picker-row"
                 *ngFor="let m of filteredAvailableStaff"
-                [class.selected]="selectedStaffUserId === (m.id || m.userId)"
+                [class.selected]="isStaffSelected(m.id || m.userId)"
+                [style.opacity]="!isStaffSelected(m.id || m.userId) && selectedStaffUserIds.length >= getOpenSlotsCount() ? '0.55' : '1'"
               >
                 <input
-                  type="radio"
-                  name="selectedStaffMember"
-                  [value]="m.id || m.userId"
-                  [(ngModel)]="selectedStaffUserId"
+                  type="checkbox"
+                  [checked]="isStaffSelected(m.id || m.userId)"
+                  [disabled]="!isStaffSelected(m.id || m.userId) && selectedStaffUserIds.length >= getOpenSlotsCount()"
+                  (change)="toggleStaffSelection(m.id || m.userId)"
                 />
                 <div class="picker-avatar">{{ getInitials(m.fullName || m.email || 'Staff') }}</div>
                 <div class="picker-info">
@@ -868,6 +892,22 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
                   <span>Primary point of contact for this shift</span>
                 </div>
               </label>
+              <label class="assign-lead-toggle" style="grid-column: 1 / -1;">
+                <input type="checkbox" [(ngModel)]="assignRequiresAcceptance" />
+                <div>
+                  <strong>Require Staff Acceptance</strong>
+                  <span>{{ assignRequiresAcceptance ? 'Staff must Accept or Decline this shift before it is confirmed.' : 'Automatic (Direct Assign) — staff are confirmed immediately without needing to accept.' }}</span>
+                </div>
+              </label>
+            </div>
+
+            <div class="assign-field" *ngIf="assignAsLeadOfficer && selectedStaffObjects.length > 1" style="margin-top: 4px; padding: 10px 12px; background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px;">
+              <label style="color: #92400e;">Select Who Is the Lead Officer *</label>
+              <select [(ngModel)]="leadOfficerUserId" style="width: 100%; padding: 8px 10px; border: 1px solid #fcd34d; border-radius: 8px; background: #fff; font-size: 13px; font-weight: 600;">
+                <option *ngFor="let m of selectedStaffObjects" [value]="m.id || m.userId">
+                  {{ m.fullName || m.email }} ({{ m.email || 'Selected Staff' }})
+                </option>
+              </select>
             </div>
           </div>
 
@@ -876,12 +916,12 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
             <button
               type="button"
               class="btn btn-sm btn-primary"
-              [disabled]="!selectedStaffUserId || isUpdatingRoster"
+              [disabled]="selectedStaffUserIds.length === 0 || isUpdatingRoster"
               (click)="confirmAssignStaff()"
             >
               <span class="material-symbols-outlined" *ngIf="!isUpdatingRoster">check</span>
               <span class="material-symbols-outlined spin" *ngIf="isUpdatingRoster">sync</span>
-              <span>{{ isUpdatingRoster ? 'Assigning...' : 'Assign to Shift' }}</span>
+              <span>{{ isUpdatingRoster ? 'Assigning...' : ('Assign ' + (selectedStaffUserIds.length > 0 ? selectedStaffUserIds.length + ' ' : '') + 'to Shift') }}</span>
             </button>
           </div>
         </div>
@@ -1112,6 +1152,92 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
               <span class="material-symbols-outlined" *ngIf="!isReviewingOvertime">check_circle</span>
               <span class="material-symbols-outlined spin" *ngIf="isReviewingOvertime">sync</span>
               <span>{{ isReviewingOvertime ? 'Saving...' : 'Approve +' + (approvedOvertimeMinutes || 0) + ' min' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal 4: Send Shift Reminder Modal (Upcoming Shifts) -->
+      <div class="duty-modal-backdrop" *ngIf="showReminderModal" (click)="closeReminderModal()">
+        <div class="duty-modal-card" style="max-width: 600px;" (click)="$event.stopPropagation()">
+          <div class="duty-modal-header">
+            <div class="duty-modal-title-wrap">
+              <div class="duty-modal-icon" style="background: #eff6ff; color: #0050e5;">
+                <span class="material-symbols-outlined">notifications_active</span>
+              </div>
+              <div>
+                <h3>Send Shift Reminder</h3>
+                <p>Sending to {{ getStaffList().length }} assigned personnel &bull; Logged in Message Pool</p>
+              </div>
+            </div>
+            <button type="button" class="duty-modal-close" (click)="closeReminderModal()">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+          </div>
+
+          <div class="duty-modal-body" style="display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <label style="font-size: 12.5px; font-weight: 700; color: #334155;">Email / Notification Subject</label>
+              <input
+                type="text"
+                [(ngModel)]="reminderForm.subject"
+                placeholder="Shift Reminder Subject..."
+                style="width: 100%; box-sizing: border-box; padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13.5px;"
+              />
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 6px;">
+              <label style="font-size: 12.5px; font-weight: 700; color: #334155;">Reminder Message (Edit or add extra notes below)</label>
+              <div style="border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; background: #fff;">
+                <div style="display: flex; align-items: center; gap: 4px; padding: 6px 10px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; flex-wrap: wrap;">
+                  <button type="button" (mousedown)="$event.preventDefault()" (click)="execReminderFormat('bold')" title="Bold" style="padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-weight: 800; font-size: 12.5px; cursor: pointer;">B</button>
+                  <button type="button" (mousedown)="$event.preventDefault()" (click)="execReminderFormat('italic')" title="Italic" style="padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-style: italic; font-size: 12.5px; cursor: pointer;">I</button>
+                  <button type="button" (mousedown)="$event.preventDefault()" (click)="execReminderFormat('underline')" title="Underline" style="padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; text-decoration: underline; font-size: 12.5px; cursor: pointer;">U</button>
+                  <span style="width: 1px; height: 18px; background: #cbd5e1; margin: 0 4px;"></span>
+                  <button type="button" (mousedown)="$event.preventDefault()" (click)="execReminderFormat('insertUnorderedList')" title="Bullet List" style="padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; cursor: pointer;">&bull; List</button>
+                  <button type="button" (mousedown)="$event.preventDefault()" (click)="execReminderFormat('insertOrderedList')" title="Numbered List" style="padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; cursor: pointer;">1. List</button>
+                  <button type="button" (mousedown)="$event.preventDefault()" (click)="execReminderFormat('removeFormat')" title="Clear Formatting" style="padding: 4px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; font-size: 12px; color: #64748b; cursor: pointer; margin-left: auto;">Clear</button>
+                </div>
+                <div
+                  #reminderEditor
+                  contenteditable="true"
+                  (input)="onReminderEditorInput($event)"
+                  [innerHTML]="reminderEditorInitialHtml"
+                  style="min-height: 200px; max-height: 300px; overflow-y: auto; padding: 12px 14px; font-size: 13.5px; line-height: 1.55; color: #0f172a; outline: none;"
+                ></div>
+              </div>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px;">
+              <span style="font-size: 12px; font-weight: 700; color: #475569; text-transform: uppercase; letter-spacing: 0.4px;">Delivery Channels (Logged to Message Pool)</span>
+              <div style="display: flex; flex-wrap: wrap; gap: 16px;">
+                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: #0f172a; cursor: pointer;">
+                  <input type="checkbox" [(ngModel)]="reminderForm.sendEmail" />
+                  <span>Email</span>
+                </label>
+                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: #0f172a; cursor: pointer;">
+                  <input type="checkbox" [(ngModel)]="reminderForm.sendPush" />
+                  <span>Push Notification</span>
+                </label>
+                <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: #0f172a; cursor: pointer;">
+                  <input type="checkbox" [(ngModel)]="reminderForm.sendInApp" />
+                  <span>In-App Notification</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="duty-modal-footer">
+            <button type="button" class="btn btn-sm btn-outline" (click)="closeReminderModal()" [disabled]="isSendingReminder">Cancel</button>
+            <button
+              type="button"
+              class="btn btn-sm btn-primary"
+              [disabled]="isSendingReminder"
+              (click)="submitShiftReminder()"
+            >
+              <span class="material-symbols-outlined" *ngIf="!isSendingReminder">send</span>
+              <span class="material-symbols-outlined spin" *ngIf="isSendingReminder">sync</span>
+              <span>{{ isSendingReminder ? 'Sending...' : 'Send Reminder' }}</span>
             </button>
           </div>
         </div>
@@ -2272,11 +2398,12 @@ import { OzCanEditDirective } from '../../../shared/directives/oz-can-edit.direc
       color: #0f172a;
     }
     .staff-picker-list {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 240px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 10px;
+      max-height: 380px;
       overflow-y: auto;
+      padding-right: 4px;
     }
     .staff-picker-row {
       display: flex;
@@ -2768,8 +2895,10 @@ export class WorkforceDutyDetailComponent implements OnInit {
   isUpdatingRoster = false;
   allStaffMembers: any[] = [];
   assignSearchTerm = '';
-  selectedStaffUserId = '';
+  selectedStaffUserIds: string[] = [];
   assignAsLeadOfficer = false;
+  assignRequiresAcceptance = true;
+  leadOfficerUserId = '';
   assignPayOverride: number | null = null;
 
   // Per-Staff Report Modal State
@@ -2783,6 +2912,17 @@ export class WorkforceDutyDetailComponent implements OnInit {
   selectedOvertimeStaff: any = null;
   approvedOvertimeMinutes = 0;
   isReviewingOvertime = false;
+
+  // Send Shift Reminder Modal State (Upcoming Shifts)
+  showReminderModal = false;
+  isSendingReminder = false;
+  reminderForm = {
+    subject: '',
+    message: '',
+    sendEmail: true,
+    sendPush: false,
+    sendInApp: false
+  };
 
   constructor(
     private route: ActivatedRoute,
@@ -3133,8 +3273,10 @@ export class WorkforceDutyDetailComponent implements OnInit {
   openAssignStaffModal(): void {
     this.showAssignStaffModal = true;
     this.assignSearchTerm = '';
-    this.selectedStaffUserId = '';
+    this.selectedStaffUserIds = [];
+    this.leadOfficerUserId = '';
     this.assignAsLeadOfficer = this.getStaffList().length === 0;
+    this.assignRequiresAcceptance = (this.shift?.assignmentMode || 'Offer') !== 'Mandatory';
     this.assignPayOverride = null;
 
     if (this.allStaffMembers.length === 0) {
@@ -3152,6 +3294,48 @@ export class WorkforceDutyDetailComponent implements OnInit {
     }
   }
 
+  get selectedStaffObjects(): any[] {
+    return this.allStaffMembers.filter(m => this.selectedStaffUserIds.includes(m.id || m.userId));
+  }
+
+  isStaffSelected(userId: string): boolean {
+    return !!userId && this.selectedStaffUserIds.includes(userId);
+  }
+
+  toggleStaffSelection(userId: string): void {
+    if (!userId) return;
+    if (this.selectedStaffUserIds.includes(userId)) {
+      this.selectedStaffUserIds = this.selectedStaffUserIds.filter(id => id !== userId);
+    } else {
+      const maxSlots = this.getOpenSlotsCount();
+      if (this.selectedStaffUserIds.length >= maxSlots) {
+        this.toast.warning(`This shift only has ${maxSlots} open slot${maxSlots === 1 ? '' : 's'} remaining.`);
+        return;
+      }
+      this.selectedStaffUserIds = [...this.selectedStaffUserIds, userId];
+    }
+    this.syncLeadOfficerSelection();
+  }
+
+  selectAllFilteredStaff(): void {
+    const maxSlots = this.getOpenSlotsCount();
+    const ids = this.filteredAvailableStaff.map((m: any) => m.id || m.userId).filter(Boolean);
+    const merged = Array.from(new Set([...this.selectedStaffUserIds, ...ids])).slice(0, maxSlots);
+    this.selectedStaffUserIds = merged;
+    if (ids.length > maxSlots) {
+      this.toast.info(`Selected ${merged.length} staff member(s) to match the ${maxSlots} open slot(s) remaining.`);
+    }
+    this.syncLeadOfficerSelection();
+  }
+
+  private syncLeadOfficerSelection(): void {
+    if (this.selectedStaffUserIds.length === 0) {
+      this.leadOfficerUserId = '';
+    } else if (!this.leadOfficerUserId || !this.selectedStaffUserIds.includes(this.leadOfficerUserId)) {
+      this.leadOfficerUserId = this.selectedStaffUserIds[0];
+    }
+  }
+
   /**
    * Closes the inline Assign Staff modal.
    */
@@ -3160,28 +3344,53 @@ export class WorkforceDutyDetailComponent implements OnInit {
   }
 
   /**
-   * Assigns the selected staff member to this shift via updateShift and refreshes the roster.
+   * Assigns the selected staff member(s) to this shift via updateShift and refreshes the roster.
    */
   confirmAssignStaff(): void {
-    if (!this.shift || !this.selectedStaffUserId) return;
-    const member = this.allStaffMembers.find(m => (m.id || m.userId) === this.selectedStaffUserId);
+    if (!this.shift || this.selectedStaffUserIds.length === 0) return;
     const existing = this.getStaffList().map(s => ({
       userId: s.userId || s.staffProfileId,
+      staffFullName: s.staffFullName || null,
       dutyPosition: s.dutyPosition || s.dutyRole || this.shift.postName || 'General Assignment',
       isLeadOfficer: !!s.isLeadOfficer,
       hourlyPayRateOverride: s.hourlyPayRateOverride ?? null
     }));
 
-    existing.push({
-      userId: this.selectedStaffUserId,
-      dutyPosition: this.shift.postName || 'General Assignment',
-      isLeadOfficer: this.assignAsLeadOfficer,
-      hourlyPayRateOverride: this.assignPayOverride && this.assignPayOverride > 0 ? this.assignPayOverride : null
+    const designatedLeadId = this.assignAsLeadOfficer
+      ? (this.leadOfficerUserId && this.selectedStaffUserIds.includes(this.leadOfficerUserId)
+          ? this.leadOfficerUserId
+          : this.selectedStaffUserIds[0])
+      : '';
+
+    const existingIds = new Set(existing.map(e => e.userId));
+    let addedCount = 0;
+    this.selectedStaffUserIds.forEach((uid) => {
+      if (!existingIds.has(uid)) {
+        const m = this.allStaffMembers.find(x => (x.id || x.userId) === uid);
+        existing.push({
+          userId: uid,
+          staffFullName: m?.fullName || m?.email || null,
+          dutyPosition: this.shift.postName || 'General Assignment',
+          isLeadOfficer: this.assignAsLeadOfficer && uid === designatedLeadId,
+          hourlyPayRateOverride: this.assignPayOverride && this.assignPayOverride > 0 ? this.assignPayOverride : null
+        });
+        existingIds.add(uid);
+        addedCount++;
+      }
     });
+
+    if (addedCount === 0) return;
+
+    const reqCount = this.getRequiredCount();
+    if (existing.length > reqCount) {
+      this.toast.error(`Cannot assign ${existing.length} staff member(s) because Required Headcount is ${reqCount}.`);
+      return;
+    }
 
     this.isUpdatingRoster = true;
     const payload = {
       ...this.shift,
+      assignmentMode: this.assignRequiresAcceptance ? 'Offer' : 'Mandatory',
       assignments: existing,
       assignedUserIds: existing.map(a => a.userId).filter(Boolean)
     };
@@ -3190,12 +3399,12 @@ export class WorkforceDutyDetailComponent implements OnInit {
       next: () => {
         this.isUpdatingRoster = false;
         this.showAssignStaffModal = false;
-        this.toast.success(`${member?.fullName || 'Staff member'} assigned to shift.`);
+        this.toast.success(`${addedCount} staff member(s) assigned to shift.`);
         this.loadShiftReport();
       },
       error: (err: any) => {
         this.isUpdatingRoster = false;
-        this.toast.error(err?.error?.message || 'Failed to assign staff member.');
+        this.toast.error(err?.error?.message || 'Failed to assign staff member(s).');
       }
     });
   }
@@ -3342,6 +3551,75 @@ export class WorkforceDutyDetailComponent implements OnInit {
       error: (err: any) => {
         this.isReviewingOvertime = false;
         this.toast.error(err?.error?.message || 'Failed to save overtime review.');
+      }
+    });
+  }
+
+  get isUpcomingShift(): boolean {
+    if (!this.shift?.startsAtUtc) return false;
+    const startMs = new Date(this.shift.startsAtUtc).getTime();
+    return !Number.isNaN(startMs) && startMs > Date.now();
+  }
+
+  openReminderModal(): void {
+    if (!this.shift) return;
+    const siteName = this.shift.siteName || this.shift.facilityName || 'Assigned Site';
+    const start = new Date(this.shift.startsAtUtc);
+    const end = new Date(this.shift.endsAtUtc);
+    const dateStr = start.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+    const startStr = start.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const endStr = end.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    const briefing = this.shift.notes ? `<p><strong>Shift Briefing:</strong><br/>${this.shift.notes}</p>` : '';
+
+    const initialHtml = `<p>Hello,</p><p>This is a reminder for your upcoming scheduled shift:</p><ul><li><strong>Shift Code:</strong> ${this.shift.shiftCode || 'N/A'}</li><li><strong>Site / Location:</strong> ${siteName}</li><li><strong>Date:</strong> ${dateStr}</li><li><strong>Time:</strong> ${startStr} &ndash; ${endStr}</li></ul>${briefing}<p>Please ensure you arrive on time and clock in via the portal upon arrival.</p><p><strong>Additional Notes:</strong><br/></p>`;
+
+    this.reminderEditorInitialHtml = initialHtml;
+    this.reminderForm = {
+      subject: `Upcoming Shift Reminder: ${this.shift.shiftCode || ''} at ${siteName}`.trim(),
+      message: initialHtml,
+      sendEmail: true,
+      sendPush: false,
+      sendInApp: false
+    };
+    this.showReminderModal = true;
+  }
+
+  reminderEditorInitialHtml = '';
+
+  execReminderFormat(command: string): void {
+    document.execCommand(command, false);
+  }
+
+  onReminderEditorInput(event: Event): void {
+    const el = event.target as HTMLElement;
+    this.reminderForm.message = el?.innerHTML || '';
+  }
+
+  closeReminderModal(): void {
+    this.showReminderModal = false;
+  }
+
+  submitShiftReminder(): void {
+    if (!this.shift?.id) return;
+    if (!this.reminderForm.message.trim()) {
+      this.toast.error('Please enter a reminder message.');
+      return;
+    }
+    if (!this.reminderForm.sendEmail && !this.reminderForm.sendPush && !this.reminderForm.sendInApp) {
+      this.toast.error('Select at least one channel (Email, Push, or In-App).');
+      return;
+    }
+
+    this.isSendingReminder = true;
+    this.api.post<any>(`workforce/shifts/${this.shift.id}/send-reminder`, this.reminderForm).subscribe({
+      next: (res: any) => {
+        this.isSendingReminder = false;
+        this.showReminderModal = false;
+        this.toast.success(res?.message || 'Shift reminder sent and logged in Message Pool.');
+      },
+      error: (err: any) => {
+        this.isSendingReminder = false;
+        this.toast.error(err?.error?.message || 'Failed to send shift reminder.');
       }
     });
   }

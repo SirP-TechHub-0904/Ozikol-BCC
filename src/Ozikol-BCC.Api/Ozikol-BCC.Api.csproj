@@ -39,7 +39,10 @@
     <ProjectReference Include="..\Ozikol-BCC.CloudinaryServices\Ozikol-BCC.CloudinaryServices.csproj" />
     <ProjectReference Include="..\Ozikol-BCC.Domain\Ozikol-BCC.Domain.csproj" />
     <ProjectReference Include="..\Ozikol-BCC.Infrastructure\Ozikol-BCC.Infrastructure.csproj" />
+    <ProjectReference Include="..\Ozikol-BCC.PaymentServices\Ozikol-BCC.PaymentServices.csproj" />
     <ProjectReference Include="..\Ozikol-BCC.PaymentServices.Paystack\Ozikol-BCC.PaymentServices.Paystack.csproj" />
+    <ProjectReference Include="..\Ozikol-BCC.PaymentServices.Stripe\Ozikol-BCC.PaymentServices.Stripe.csproj" />
+    <ProjectReference Include="..\Ozikol-BCC.PaymentServices.Flutterwave\Ozikol-BCC.PaymentServices.Flutterwave.csproj" />
     <ProjectReference Include="..\Ozikol-BCC.Persistence.EF.SQL\Ozikol-BCC.Persistence.EF.SQL.csproj" />
     <ProjectReference Include="..\Ozikol-BCC.Telemetry.Sentry\Ozikol-BCC.Telemetry.Sentry.csproj" />
   </ItemGroup>

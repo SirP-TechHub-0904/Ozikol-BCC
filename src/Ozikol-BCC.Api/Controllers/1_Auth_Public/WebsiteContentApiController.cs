@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -8,6 +10,7 @@ using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Application.Interfaces.Services;
 using Ozikol_BCC.Domain.Models;
 using static Ozikol_BCC.Domain.Enum.Enum;
+using Ozikol_BCC.Infrastructure.Caching;
 using Ozikol_BCC.Infrastructure.Services.Recaptcha;
 using Ozikol_BCC.Persistence.EF.SQL;
 using Ozikol_BCC.Infrastructure.TenantSupport;
@@ -31,20 +34,31 @@ namespace Ozikol_BCC.Api.Controllers
         private readonly ITenantProvider? _tenantProvider;
         private readonly ICentralNotificationDispatcher? _notificationDispatcher;
         private readonly IServiceScopeFactory? _scopeFactory;
+        private readonly ITenantContentCacheService? _contentCache;
+        private static readonly JsonSerializerOptions CacheJsonOpts = new()
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            ReferenceHandler = ReferenceHandler.IgnoreCycles
+        };
 
         public WebsiteContentApiController(
             DashboardDbContext context,
             IRecaptchaService recaptchaService,
             ITenantProvider? tenantProvider = null,
             ICentralNotificationDispatcher? notificationDispatcher = null,
-            IServiceScopeFactory? scopeFactory = null)
+            IServiceScopeFactory? scopeFactory = null,
+            ITenantContentCacheService? contentCache = null)
         {
             _context = context ?? throw new ArgumentNullException(nameof(context));
             _recaptchaService = recaptchaService ?? throw new ArgumentNullException(nameof(recaptchaService));
             _tenantProvider = tenantProvider;
             _notificationDispatcher = notificationDispatcher;
             _scopeFactory = scopeFactory;
+            _contentCache = contentCache;
         }
+
+        private string ResolveWebsiteTenantKey() =>
+            _tenantProvider?.CurrentTenant ?? HttpContext?.Request.Headers["X-Tenant-Key"].ToString() ?? "_default";
 
         // ==========================================
         // 1. PUBLIC WEB PAGES
@@ -57,34 +71,48 @@ namespace Ozikol_BCC.Api.Controllers
         [HttpGet("pages")]
         public async Task<IActionResult> GetPublishedPages([FromQuery] bool? securityPagesOnly = null)
         {
-            var query = _context.WebPages
-                .Include(p => p.PageCategory)
-                .Where(p => p.Publish);
-
-            if (securityPagesOnly.HasValue)
+            async Task<object> FetchAsync()
             {
-                query = query.Where(p => p.SecurityPage == securityPagesOnly.Value);
+                var query = _context.WebPages
+                    .AsNoTracking()
+                    .Include(p => p.PageCategory)
+                    .Where(p => p.Publish);
+
+                if (securityPagesOnly.HasValue)
+                {
+                    query = query.Where(p => p.SecurityPage == securityPagesOnly.Value);
+                }
+
+                var pages = await query
+                    .OrderBy(p => p.SortOrder)
+                    .ToListAsync();
+
+                // Normalize system auth and registration page URLs so published menus never point to raw CMS slugs
+                foreach (var p in pages)
+                {
+                    var clean = (p.DirectUrl ?? string.Empty).Trim().Trim('/').ToLowerInvariant();
+                    if (clean == "auth-login" || clean == "login" || clean == "auth/login")
+                    {
+                        p.DirectUrl = "/auth/login";
+                    }
+                    else if (clean == "auth-register" || clean == "register" || clean == "auth/register")
+                    {
+                        p.DirectUrl = "/register";
+                    }
+                }
+
+                return ApiResponse<object>.SuccessResponse(pages, "Published web pages retrieved successfully.");
             }
 
-            var pages = await query
-                .OrderBy(p => p.SortOrder)
-                .ToListAsync();
-
-            // Normalize system auth and registration page URLs so published menus never point to raw CMS slugs
-            foreach (var p in pages)
+            if (_contentCache != null)
             {
-                var clean = (p.DirectUrl ?? string.Empty).Trim().Trim('/').ToLowerInvariant();
-                if (clean == "auth-login" || clean == "login" || clean == "auth/login")
-                {
-                    p.DirectUrl = "/auth/login";
-                }
-                else if (clean == "auth-register" || clean == "register" || clean == "auth/register")
-                {
-                    p.DirectUrl = "/register";
-                }
+                var subKey = $"pages:{securityPagesOnly?.ToString() ?? "all"}";
+                var json = await _contentCache.GetOrCreateJsonAsync(ResolveWebsiteTenantKey(), "website", subKey, TimeSpan.FromMinutes(5), async () =>
+                    JsonSerializer.Serialize(await FetchAsync(), CacheJsonOpts));
+                return Content(json, "application/json");
             }
 
-            return Ok(ApiResponse<object>.SuccessResponse(pages, "Published web pages retrieved successfully."));
+            return Ok(await FetchAsync());
         }
 
         /// <summary>
@@ -199,13 +227,26 @@ namespace Ozikol_BCC.Api.Controllers
         [HttpGet("categories")]
         public async Task<IActionResult> GetPublishedCategories()
         {
-            var categories = await _context.PageCategories
-                .Where(c => c.Publish && c.ShowInMenu && c.WebPages.Any(p => p.Publish && p.ShowInMenuDropDown))
-                .Include(c => c.WebPages!.Where(p => p.Publish && p.ShowInMenuDropDown).OrderBy(p => p.DropdownSortOrder != 0 ? p.DropdownSortOrder : p.SortOrder))
-                .OrderBy(c => c.MenuSortOrder)
-                .ToListAsync();
+            async Task<object> FetchAsync()
+            {
+                var categories = await _context.PageCategories
+                    .AsNoTracking()
+                    .Where(c => c.Publish && c.ShowInMenu && c.WebPages.Any(p => p.Publish && p.ShowInMenuDropDown))
+                    .Include(c => c.WebPages!.Where(p => p.Publish && p.ShowInMenuDropDown).OrderBy(p => p.DropdownSortOrder != 0 ? p.DropdownSortOrder : p.SortOrder))
+                    .OrderBy(c => c.MenuSortOrder)
+                    .ToListAsync();
 
-            return Ok(ApiResponse<object>.SuccessResponse(categories, "Public navigation categories retrieved."));
+                return ApiResponse<object>.SuccessResponse(categories, "Public navigation categories retrieved.");
+            }
+
+            if (_contentCache != null)
+            {
+                var json = await _contentCache.GetOrCreateJsonAsync(ResolveWebsiteTenantKey(), "website", "categories", TimeSpan.FromMinutes(5), async () =>
+                    JsonSerializer.Serialize(await FetchAsync(), CacheJsonOpts));
+                return Content(json, "application/json");
+            }
+
+            return Ok(await FetchAsync());
         }
 
         // ==========================================
@@ -903,28 +944,39 @@ namespace Ozikol_BCC.Api.Controllers
         [HttpGet("theme/active-templates")]
         public async Task<IActionResult> GetActiveThemeTemplates()
         {
-            // Query active installed templates from the tenant database
-            var activeTemplates = await _context.TenantInstalledTemplates
-                .AsNoTracking()
-                .Where(t => t.IsActive)
-                .OrderBy(t => t.CategoryKey)
-                .ThenBy(t => t.InstalledUtc)
-                .Select(t => new
-                {
-                    t.Id,
-                    t.TemplateKey,
-                    t.CategoryKey,
-                    t.Name,
-                    t.VariantCode,
-                    t.HtmlTemplate,
-                    t.CssStyles,
-                    t.JsScript,
-                    t.DefaultContentJson,
-                    t.InstalledVersion
-                })
-                .ToListAsync();
+            async Task<object> FetchAsync()
+            {
+                var activeTemplates = await _context.TenantInstalledTemplates
+                    .AsNoTracking()
+                    .Where(t => t.IsActive)
+                    .OrderBy(t => t.CategoryKey)
+                    .ThenBy(t => t.InstalledUtc)
+                    .Select(t => new
+                    {
+                        t.Id,
+                        t.TemplateKey,
+                        t.CategoryKey,
+                        t.Name,
+                        t.VariantCode,
+                        t.HtmlTemplate,
+                        t.CssStyles,
+                        t.JsScript,
+                        t.DefaultContentJson,
+                        t.InstalledVersion
+                    })
+                    .ToListAsync();
 
-            return Ok(ApiResponse<object>.SuccessResponse(activeTemplates, "Active website theme templates retrieved successfully."));
+                return ApiResponse<object>.SuccessResponse(activeTemplates, "Active website theme templates retrieved successfully.");
+            }
+
+            if (_contentCache != null)
+            {
+                var json = await _contentCache.GetOrCreateJsonAsync(ResolveWebsiteTenantKey(), "website", "active-templates", TimeSpan.FromMinutes(5), async () =>
+                    JsonSerializer.Serialize(await FetchAsync(), CacheJsonOpts));
+                return Content(json, "application/json");
+            }
+
+            return Ok(await FetchAsync());
         }
 
         // ==========================================
@@ -989,6 +1041,18 @@ namespace Ozikol_BCC.Api.Controllers
         /// <returns>Public-safe UI settings record.</returns>
         [HttpGet("ui-settings")]
         public async Task<IActionResult> GetPublicUiSettings()
+        {
+            if (_contentCache != null)
+            {
+                var json = await _contentCache.GetOrCreateJsonAsync(ResolveWebsiteTenantKey(), "website", "ui-settings", TimeSpan.FromMinutes(5), async () =>
+                    JsonSerializer.Serialize(await BuildPublicUiSettingsResponseAsync(), CacheJsonOpts));
+                return Content(json, "application/json");
+            }
+
+            return Ok(await BuildPublicUiSettingsResponseAsync());
+        }
+
+        private async Task<object> BuildPublicUiSettingsResponseAsync()
         {
             var setting = await _context.MisWebsiteSettings.AsNoTracking().FirstOrDefaultAsync();
             var channels = await _context.MisWebsiteContactChannels
@@ -1076,7 +1140,7 @@ namespace Ozikol_BCC.Api.Controllers
                     }
                 };
 
-                return Ok(ApiResponse<object>.SuccessResponse(payload, "Public UI settings retrieved."));
+                return ApiResponse<object>.SuccessResponse(payload, "Public UI settings retrieved.");
             }
 
             var defaultSetting = new
@@ -1119,7 +1183,7 @@ namespace Ozikol_BCC.Api.Controllers
                 }
             };
 
-            return Ok(ApiResponse<object>.SuccessResponse(defaultSetting, "Default public UI settings retrieved."));
+            return ApiResponse<object>.SuccessResponse(defaultSetting, "Default public UI settings retrieved.");
         }
 
         /// <summary>

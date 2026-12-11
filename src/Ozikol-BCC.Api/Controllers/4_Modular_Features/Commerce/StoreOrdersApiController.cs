@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -9,7 +10,9 @@ using Microsoft.EntityFrameworkCore;
 using Ozikol_BCC.Api.Authorization;
 using Ozikol_BCC.Api.Attributes;
 using Ozikol_BCC.Api.Models;
+using Ozikol_BCC.Api.Services;
 using Ozikol_BCC.Application.Hubs;
+using Ozikol_BCC.Application.Interfaces.Services;
 using Ozikol_BCC.Domain.Constants;
 using Ozikol_BCC.Domain.Models;
 using Ozikol_BCC.Infrastructure.TenantSupport;
@@ -32,6 +35,9 @@ namespace Ozikol_BCC.Api.Controllers
         private readonly DashboardDbContext _db;
         private readonly IHubContext<NotificationHub>? _hub;
         private readonly ITenantProvider? _tenantProvider;
+        private readonly IOneSignalPushDispatcher? _pushDispatcher;
+        private readonly ICentralNotificationDispatcher? _notificationDispatcher;
+        private readonly ThirdPartyCourierService? _courierService;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="StoreOrdersApiController"/> class.
@@ -39,11 +45,17 @@ namespace Ozikol_BCC.Api.Controllers
         public StoreOrdersApiController(
             DashboardDbContext db,
             IHubContext<NotificationHub>? hub = null,
-            ITenantProvider? tenantProvider = null)
+            ITenantProvider? tenantProvider = null,
+            IOneSignalPushDispatcher? pushDispatcher = null,
+            ICentralNotificationDispatcher? notificationDispatcher = null,
+            ThirdPartyCourierService? courierService = null)
         {
             _db = db;
             _hub = hub;
             _tenantProvider = tenantProvider;
+            _pushDispatcher = pushDispatcher;
+            _notificationDispatcher = notificationDispatcher;
+            _courierService = courierService;
         }
 
         private async Task<(string Code, string Symbol)> GetTenantCurrencyAsync()
@@ -171,7 +183,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// for counter staff, store managers, and analytics drilldowns.
         /// </summary>
         [HttpGet("live")]
-        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.ReadOnly)]
+        [RequireFeaturePermission("Store.Orders", BcpActionRole.ReadOnly)]
         public async Task<IActionResult> GetLiveOrders(
             [FromQuery] string? status = null,
             [FromQuery] string? channel = null,
@@ -363,6 +375,7 @@ namespace Ozikol_BCC.Api.Controllers
                 paymentStatus = o.PaymentStatus.ToString(),
                 orderStatus = o.OrderStatus.ToString(),
                 o.CourierProvider,
+                o.ExternalCourierJobId,
                 o.CourierStatus,
                 o.CourierTrackingUrl,
                 o.CreatedAtUtc,
@@ -611,13 +624,19 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPost("pos-sale")]
         [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
-        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.FeatureEditor)]
+        [RequireFeaturePermission("Store.Pos", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> CreateCounterPosSale([FromBody] CreatePosSaleDto dto)
         {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_db);
+            await EnsurePosSessionSchemaAsync();
             if (dto == null || dto.Items == null || dto.Items.Count == 0)
                 return BadRequest(ApiResponse<object>.FailureResponse("At least one product item is required."));
 
+            var (cashierUserId, cashierFullName, _) = await ResolveCurrentCashierAsync();
+            var activeSession = await GetOrCreateOpenPosSessionAsync(cashierUserId, cashierFullName, dto.PosSessionId);
+
             var (currCode, currSymbol) = await GetTenantCurrencyAsync();
+            var (allowPctDisc, allowCashDisc, allowPriceOvr, enableRestaurantMode) = await ReadPosControlFlagsAsync();
             var productIds = dto.Items.Select(i => i.ProductId).Distinct().ToList();
             var products = await _db.BcpProducts.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
 
@@ -633,7 +652,18 @@ namespace Ozikol_BCC.Api.Controllers
                 if (product.TrackInventory && product.StockQuantity < reqItem.Quantity)
                     return BadRequest(ApiResponse<object>.FailureResponse($"Insufficient stock for '{product.Title}'. Available: {product.StockQuantity}."));
 
-                var lineTotal = product.Price * reqItem.Quantity;
+                if (reqItem.UnitPriceOverride.HasValue && reqItem.UnitPriceOverride.Value != product.Price && !allowPriceOvr)
+                    return StatusCode(403, ApiResponse<object>.FailureResponse("POS Price Override is disabled in Store Settings."));
+
+                if (reqItem.DiscountPercent > 0m && !allowPctDisc)
+                    return StatusCode(403, ApiResponse<object>.FailureResponse("POS Percentage Discount is disabled in Store Settings."));
+
+                decimal effectiveUnit = reqItem.UnitPriceOverride.HasValue && allowPriceOvr
+                    ? Math.Max(0m, Math.Round(reqItem.UnitPriceOverride.Value, 2))
+                    : product.Price;
+                decimal pctDisc = allowPctDisc ? Math.Clamp(reqItem.DiscountPercent, 0m, 100m) : 0m;
+                decimal rawLine = effectiveUnit * reqItem.Quantity;
+                var lineTotal = Math.Round(rawLine * (1m - (pctDisc / 100m)), 2);
                 subtotal += lineTotal;
 
                 if (product.TrackInventory)
@@ -644,16 +674,20 @@ namespace Ozikol_BCC.Api.Controllers
                 orderItems.Add(new BcpProductOrderItem
                 {
                     BcpProductId = product.Id,
-                    ProductTitle = product.Title,
+                    ProductTitle = pctDisc > 0 ? $"{product.Title} ({pctDisc:0.##}% off)" : product.Title,
                     ProductType = product.Type,
                     Quantity = reqItem.Quantity,
-                    UnitPrice = product.Price,
+                    UnitPrice = effectiveUnit,
+                    UnitCostPrice = product.CostPrice,
                     TotalPrice = lineTotal
                 });
             }
 
             if (orderItems.Count == 0)
                 return BadRequest(ApiResponse<object>.FailureResponse("Order contains no valid items."));
+
+            if (dto.DiscountAmount > 0m && !allowCashDisc)
+                return StatusCode(403, ApiResponse<object>.FailureResponse("POS Cash Discount is disabled in Store Settings."));
 
             decimal taxAmount = 0m;
             try
@@ -668,10 +702,11 @@ namespace Ozikol_BCC.Api.Controllers
             }
             catch { }
 
-            var discount = Math.Clamp(dto.DiscountAmount, 0m, subtotal);
+            var discount = allowCashDisc ? Math.Clamp(dto.DiscountAmount, 0m, subtotal) : 0m;
             var total = Math.Max(0m, subtotal - discount);
 
             var paymentProvider = dto.PaymentProvider is "CardAtCounter" or "BankTransfer" ? dto.PaymentProvider : "CashAtCounter";
+
             decimal? cashTendered = null;
             decimal? changeGiven = null;
             var finalNotes = dto.Notes?.Trim();
@@ -689,15 +724,46 @@ namespace Ozikol_BCC.Api.Controllers
                 finalNotes = string.IsNullOrWhiteSpace(finalNotes) ? cashNote : $"{finalNotes} — {cashNote}";
             }
 
-            var pickupCode = GeneratePickupCode();
+            string? matchedCustomerUserId = null;
+            string? cleanEmail = string.IsNullOrWhiteSpace(dto.CustomerEmail) ? null : dto.CustomerEmail.Trim().ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(cleanEmail))
+            {
+                matchedCustomerUserId = await _db.Users.AsNoTracking()
+                    .Where(u => u.Email != null && u.Email.ToLower() == cleanEmail)
+                    .Select(u => u.Id)
+                    .FirstOrDefaultAsync();
+            }
+
+            var existingShortNumbers = await _db.BcpProductOrders.AsNoTracking()
+                .Where(o => o.OrderChannel == "CounterPOS" && o.OrderNumber.StartsWith("POS-") && o.OrderNumber.Length <= 10)
+                .Select(o => o.OrderNumber)
+                .ToListAsync();
+            int maxSeq = 0;
+            foreach (var num in existingShortNumbers)
+            {
+                if (num.Length > 4 && int.TryParse(num.Substring(4), out var n) && n > maxSeq)
+                    maxSeq = n;
+            }
+            string nextOrderNumber = $"POS-{(maxSeq + 1):00000}";
+
+            var todayPosCount = await _db.BcpProductOrders.AsNoTracking()
+                .CountAsync(o => o.OrderChannel == "CounterPOS" && o.CreatedAtUtc >= DateTime.UtcNow.Date);
+            string pickupCode = $"{(todayPosCount + 1):000}";
+            string txReference = $"TXN-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}";
+
             var order = new BcpProductOrder
             {
-                OrderNumber = $"POS-{DateTime.UtcNow:yyyyMMdd}-{Random.Shared.Next(1000, 9999)}",
+                OrderNumber = nextOrderNumber,
                 OrderChannel = "CounterPOS",
                 FulfillmentType = "ClickAndCollect",
                 PickupCode = pickupCode,
+                PaymentReference = txReference,
+                PosSessionId = activeSession.Id,
+                CashierUserId = cashierUserId,
+                CashierName = cashierFullName,
+                CustomerUserId = matchedCustomerUserId,
                 CustomerName = string.IsNullOrWhiteSpace(dto.CustomerName) ? "Walk-In Customer" : dto.CustomerName.Trim(),
-                CustomerEmail = string.IsNullOrWhiteSpace(dto.CustomerEmail) ? "walkin@counter.local" : dto.CustomerEmail.Trim(),
+                CustomerEmail = cleanEmail ?? "walkin@counter.local",
                 CustomerPhone = dto.CustomerPhone?.Trim(),
                 CustomerOrderNotes = finalNotes,
                 Subtotal = subtotal,
@@ -709,15 +775,60 @@ namespace Ozikol_BCC.Api.Controllers
                 PaymentMethod = paymentProvider,
                 PaymentProvider = paymentProvider,
                 PaymentStatus = PaymentStatus.Success,
-                OrderStatus = ProductOrderStatus.Completed,
+                OrderStatus = (enableRestaurantMode && dto.SendToKitchen) ? ProductOrderStatus.Processing : ProductOrderStatus.Completed,
+                CourierStatus = (enableRestaurantMode && dto.SendToKitchen) ? "KitchenToCook" : null,
                 PaidAtUtc = DateTime.UtcNow,
-                FulfilledAtUtc = DateTime.UtcNow,
+                FulfilledAtUtc = (enableRestaurantMode && dto.SendToKitchen) ? null : DateTime.UtcNow,
                 CreatedAtUtc = DateTime.UtcNow,
                 Items = orderItems
             };
 
             _db.BcpProductOrders.Add(order);
+            activeSession.TotalOrders += 1;
+            if (string.Equals(paymentProvider, "CashAtCounter", StringComparison.OrdinalIgnoreCase))
+                activeSession.CashTotal += total;
+            else if (string.Equals(paymentProvider, "CardAtCounter", StringComparison.OrdinalIgnoreCase))
+                activeSession.CardTotal += total;
+            else if (string.Equals(paymentProvider, "BankTransfer", StringComparison.OrdinalIgnoreCase))
+                activeSession.TransferTotal += total;
+            activeSession.GrandTotal += total;
+            foreach (var item in orderItems)
+            {
+                if (products.TryGetValue(item.BcpProductId, out var prod))
+                {
+                    _db.BcpInventoryMovements.Add(new BcpInventoryMovement
+                    {
+                        BcpProductId = prod.Id,
+                        ProductTitle = prod.Title,
+                        MovementType = "PosSale",
+                        QuantityDelta = -item.Quantity,
+                        StockAfter = prod.StockQuantity,
+                        UnitCostPrice = item.UnitCostPrice,
+                        TotalCost = item.UnitCostPrice * item.Quantity,
+                        ReferenceOrderId = order.Id,
+                        ReferenceOrderNumber = order.OrderNumber,
+                        Notes = "Counter POS Sale",
+                        RecordedBy = User?.FindFirstValue(ClaimTypes.Email) ?? User?.Identity?.Name ?? "POS Staff",
+                        CreatedAtUtc = DateTime.UtcNow
+                    });
+                    if (prod.TrackInventory && prod.StockQuantity <= 5)
+                    {
+                        await NotifyStoreAdminsAsync(
+                            $"Low Stock Alert — {prod.Title}",
+                            $"Only {prod.StockQuantity} unit(s) remaining after POS sale #{order.OrderNumber}.",
+                            "/store/console/products",
+                            "inventory_2",
+                            NotificationSeverity.Failed,
+                            includeEmail: true);
+                    }
+                }
+            }
             await _db.SaveChangesAsync();
+
+            if (enableRestaurantMode && dto.SendToKitchen)
+            {
+                await DispatchKitchenStageNotificationsAsync(order, "ToCook", orderItems.Sum(i => i.Quantity));
+            }
 
             await BroadcastStoreEventAsync("StoreOrderCreated", new
             {
@@ -738,9 +849,10 @@ namespace Ozikol_BCC.Api.Controllers
                 order.TaxAmount,
                 cashTendered,
                 changeGiven,
+                kitchenStage = (enableRestaurantMode && dto.SendToKitchen) ? "ToCook" : "Completed",
                 currencyCode = currCode,
                 currencySymbol = currSymbol
-            }, "Counter POS sale completed."));
+            }, (enableRestaurantMode && dto.SendToKitchen) ? "Order paid and sent to Kitchen." : "Counter POS sale completed."));
         }
 
         /// <summary>
@@ -748,7 +860,7 @@ namespace Ozikol_BCC.Api.Controllers
         /// </summary>
         [HttpPatch("{id:guid}/status")]
         [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
-        [RequireFeaturePermission("Store.OrdersPos", BcpActionRole.FeatureEditor)]
+        [RequireFeaturePermission("Store.Orders", BcpActionRole.FeatureEditor)]
         public async Task<IActionResult> UpdateOrderStatus(Guid id, [FromBody] UpdateStoreOrderStatusDto dto)
         {
             var order = await _db.BcpProductOrders.FirstOrDefaultAsync(o => o.Id == id);
@@ -774,6 +886,48 @@ namespace Ozikol_BCC.Api.Controllers
 
             await _db.SaveChangesAsync();
 
+            if (_courierService != null && nextStatus == ProductOrderStatus.Processing &&
+                string.IsNullOrWhiteSpace(order.ExternalCourierJobId) &&
+                (string.Equals(order.CourierProvider, "Stuart", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(order.CourierProvider, "Gophr", StringComparison.OrdinalIgnoreCase)))
+            {
+                try
+                {
+                    var delCfg = await _db.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync();
+                    if (delCfg != null && delCfg.EnableThirdPartyDelivery && delCfg.AutoDispatchCourier)
+                    {
+                        var dispatchRes = await _courierService.DispatchJobAsync(delCfg, order);
+                        if (dispatchRes.Success)
+                        {
+                            order.ExternalCourierJobId = dispatchRes.ExternalJobId;
+                            order.CourierTrackingUrl = dispatchRes.TrackingUrl ?? order.CourierTrackingUrl;
+                            order.TrackingNumber = dispatchRes.TrackingUrl ?? order.TrackingNumber;
+                            order.CourierName = dispatchRes.Provider;
+                            order.CourierStatus = "Dispatched";
+                            await _db.SaveChangesAsync();
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            if (nextStatus is ProductOrderStatus.Processing or ProductOrderStatus.Completed or ProductOrderStatus.Cancelled)
+            {
+                string statusTitle = nextStatus switch
+                {
+                    ProductOrderStatus.Processing => $"Order #{order.OrderNumber} is Being Prepared",
+                    ProductOrderStatus.Completed => $"Order #{order.OrderNumber} Completed",
+                    ProductOrderStatus.Cancelled => $"Order #{order.OrderNumber} Cancelled",
+                    _ => $"Order #{order.OrderNumber} Updated"
+                };
+                string statusMsg = nextStatus == ProductOrderStatus.Completed
+                    ? $"Your order #{order.OrderNumber} has been completed. Thank you for shopping with us!"
+                    : (nextStatus == ProductOrderStatus.Cancelled
+                        ? $"Your order #{order.OrderNumber} has been cancelled."
+                        : $"Your order #{order.OrderNumber} is now in progress ({order.FulfillmentType}).");
+                await NotifyCustomerOrderAsync(order, statusTitle, statusMsg, nextStatus == ProductOrderStatus.Cancelled ? NotificationSeverity.Failed : NotificationSeverity.Success);
+            }
+
             await BroadcastStoreEventAsync("StoreOrderStatusUpdated", new
             {
                 order.Id,
@@ -786,8 +940,137 @@ namespace Ozikol_BCC.Api.Controllers
             {
                 order.Id,
                 orderStatus = order.OrderStatus.ToString(),
-                paymentStatus = order.PaymentStatus.ToString()
+                paymentStatus = order.PaymentStatus.ToString(),
+                order.CourierProvider,
+                order.ExternalCourierJobId,
+                order.TrackingNumber
             }, "Order status updated."));
+        }
+
+        /// <summary>
+        /// Manually dispatches a third-party courier job (Stuart or Gophr) for a delivery order.
+        /// </summary>
+        [HttpPost("{id:guid}/dispatch-courier")]
+        [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.Orders", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> DispatchCourierJob(Guid id, [FromQuery] string? overrideProvider = null)
+        {
+            if (_courierService == null)
+                return BadRequest(ApiResponse<object>.FailureResponse("Third-party courier service is not registered."));
+
+            var order = await _db.BcpProductOrders.FirstOrDefaultAsync(o => o.Id == id);
+            if (order == null) return NotFound(ApiResponse<object>.FailureResponse("Order not found."));
+
+            if (!string.IsNullOrWhiteSpace(overrideProvider))
+                order.CourierProvider = overrideProvider.Trim();
+
+            var delCfg = await _db.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync();
+            if (delCfg == null || !delCfg.EnableThirdPartyDelivery)
+                return BadRequest(ApiResponse<object>.FailureResponse("Third-party courier delivery is not enabled in Store Settings."));
+
+            var dispatchRes = await _courierService.DispatchJobAsync(delCfg, order);
+            if (!dispatchRes.Success)
+                return BadRequest(ApiResponse<object>.FailureResponse(dispatchRes.ErrorMessage ?? "Courier dispatch failed."));
+
+            order.ExternalCourierJobId = dispatchRes.ExternalJobId;
+            order.CourierTrackingUrl = dispatchRes.TrackingUrl ?? order.CourierTrackingUrl;
+            order.TrackingNumber = dispatchRes.TrackingUrl ?? order.TrackingNumber;
+            order.CourierName = dispatchRes.Provider;
+            order.CourierStatus = "Dispatched";
+            await _db.SaveChangesAsync();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                order.Id,
+                order.CourierProvider,
+                order.ExternalCourierJobId,
+                order.CourierTrackingUrl,
+                order.CourierStatus,
+                order.TrackingNumber
+            }, $"Dispatched via {dispatchRes.Provider}."));
+        }
+
+        /// <summary>
+        /// Syncs live courier status from Stuart or Gophr for a dispatched delivery order.
+        /// </summary>
+        [HttpPost("{id:guid}/sync-courier")]
+        [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.Orders", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> SyncCourierStatus(Guid id)
+        {
+            if (_courierService == null)
+                return BadRequest(ApiResponse<object>.FailureResponse("Third-party courier service is not registered."));
+
+            var order = await _db.BcpProductOrders.FirstOrDefaultAsync(o => o.Id == id);
+            if (order == null) return NotFound(ApiResponse<object>.FailureResponse("Order not found."));
+            if (string.IsNullOrWhiteSpace(order.ExternalCourierJobId) || string.IsNullOrWhiteSpace(order.CourierProvider))
+                return BadRequest(ApiResponse<object>.FailureResponse("Order has not been dispatched to a third-party courier yet."));
+
+            var delCfg = await _db.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync();
+            if (delCfg == null)
+                return BadRequest(ApiResponse<object>.FailureResponse("Store delivery settings are not configured."));
+
+            var statusRes = await _courierService.GetJobStatusAsync(delCfg, order.CourierProvider, order.ExternalCourierJobId);
+            if (!statusRes.Success)
+                return BadRequest(ApiResponse<object>.FailureResponse(statusRes.ErrorMessage ?? "Unable to sync courier status."));
+
+            var previousCourierStatus = order.CourierStatus;
+            order.CourierStatus = statusRes.NormalizedStatus;
+            if (!string.IsNullOrWhiteSpace(statusRes.TrackingUrl))
+            {
+                order.CourierTrackingUrl = statusRes.TrackingUrl;
+                order.TrackingNumber = statusRes.TrackingUrl;
+            }
+            if (!string.IsNullOrWhiteSpace(statusRes.CourierName))
+                order.CourierName = statusRes.CourierName;
+
+            if (statusRes.NormalizedStatus == "Delivered" && order.OrderStatus != ProductOrderStatus.Completed)
+            {
+                order.OrderStatus = ProductOrderStatus.Completed;
+                order.FulfilledAtUtc ??= DateTime.UtcNow;
+            }
+
+            await _db.SaveChangesAsync();
+
+            if (!string.Equals(previousCourierStatus, order.CourierStatus, StringComparison.OrdinalIgnoreCase))
+            {
+                if (order.CourierStatus == "Out for Delivery")
+                {
+                    await NotifyCustomerOrderAsync(
+                        order,
+                        $"Order #{order.OrderNumber} is Out for Delivery",
+                        $"Your {order.CourierProvider} rider has picked up order #{order.OrderNumber} and is on the way!{(string.IsNullOrWhiteSpace(order.CourierTrackingUrl) ? "" : " Track live: " + order.CourierTrackingUrl)}",
+                        NotificationSeverity.Success);
+                }
+                else if (order.CourierStatus == "Delivered")
+                {
+                    await NotifyCustomerOrderAsync(
+                        order,
+                        $"Order #{order.OrderNumber} Delivered",
+                        $"Your order #{order.OrderNumber} has been delivered. Thank you for shopping with us!",
+                        NotificationSeverity.Success);
+                }
+            }
+
+            await BroadcastStoreEventAsync("StoreOrderStatusUpdated", new
+            {
+                order.Id,
+                order.OrderNumber,
+                orderStatus = order.OrderStatus.ToString(),
+                paymentStatus = order.PaymentStatus.ToString(),
+                order.CourierStatus,
+                order.CourierTrackingUrl
+            });
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                order.Id,
+                order.CourierProvider,
+                order.CourierStatus,
+                order.CourierTrackingUrl,
+                order.CourierName,
+                orderStatus = order.OrderStatus.ToString()
+            }, $"Courier status synced: {order.CourierStatus}."));
         }
 
         /// <summary>
@@ -824,6 +1107,7 @@ namespace Ozikol_BCC.Api.Controllers
 
             if (dto.RestockItems)
             {
+                await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_db);
                 var productIds = order.Items.Select(i => i.BcpProductId).Distinct().ToList();
                 var products = await _db.BcpProducts.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
                 foreach (var item in order.Items)
@@ -831,11 +1115,33 @@ namespace Ozikol_BCC.Api.Controllers
                     if (products.TryGetValue(item.BcpProductId, out var prod) && prod.TrackInventory)
                     {
                         prod.StockQuantity += item.Quantity;
+                        _db.BcpInventoryMovements.Add(new BcpInventoryMovement
+                        {
+                            BcpProductId = prod.Id,
+                            ProductTitle = prod.Title,
+                            MovementType = "RefundRestock",
+                            QuantityDelta = item.Quantity,
+                            StockAfter = prod.StockQuantity,
+                            UnitCostPrice = item.UnitCostPrice > 0 ? item.UnitCostPrice : prod.CostPrice,
+                            TotalCost = (item.UnitCostPrice > 0 ? item.UnitCostPrice : prod.CostPrice) * item.Quantity,
+                            ReferenceOrderId = order.Id,
+                            ReferenceOrderNumber = order.OrderNumber,
+                            Notes = string.IsNullOrWhiteSpace(dto.Reason) ? "Order refund restock" : dto.Reason.Trim(),
+                            RecordedBy = User?.FindFirstValue(ClaimTypes.Email) ?? User?.Identity?.Name ?? "Admin",
+                            CreatedAtUtc = DateTime.UtcNow
+                        });
                     }
                 }
             }
 
             await _db.SaveChangesAsync();
+
+            await NotifyCustomerOrderAsync(
+                order,
+                $"Refund Issued — Order #{order.OrderNumber}",
+                $"A refund of {refundAmount:N2} {order.Currency} has been processed for order #{order.OrderNumber}.",
+                NotificationSeverity.Update);
+
             return Ok(ApiResponse<object>.SuccessResponse(new
             {
                 order.Id,
@@ -955,6 +1261,731 @@ namespace Ozikol_BCC.Api.Controllers
                 customers = sorted
             }, "Store customers retrieved."));
         }
+
+        /// <summary>
+        /// Retrieves active kitchen orders for the Restaurant Kitchen Display Board (To Cook, Ready, Completed).
+        /// </summary>
+        [HttpGet("kitchen")]
+        [RequireFeaturePermission("Store.Kitchen", BcpActionRole.ReadOnly)]
+        public async Task<IActionResult> GetKitchenOrders([FromQuery] string? stage = null)
+        {
+            var todayStart = DateTime.UtcNow.Date.AddDays(-1);
+            var orders = await _db.BcpProductOrders
+                .AsNoTracking()
+                .Include(o => o.Items)
+                .Where(o => o.CreatedAtUtc >= todayStart
+                    && o.OrderStatus != ProductOrderStatus.Cancelled
+                    && o.OrderStatus != ProductOrderStatus.Refunded
+                    && (o.CourierStatus == "KitchenToCook" || o.CourierStatus == "KitchenReady" || o.CourierStatus == "KitchenCompleted"))
+                .OrderByDescending(o => o.CreatedAtUtc)
+                .Take(100)
+                .ToListAsync();
+
+            var mapped = orders.Select(o =>
+            {
+                string kStage = (o.OrderStatus == ProductOrderStatus.Completed || string.Equals(o.CourierStatus, "KitchenCompleted", StringComparison.OrdinalIgnoreCase)) ? "Completed"
+                    : (string.Equals(o.CourierStatus, "KitchenReady", StringComparison.OrdinalIgnoreCase) ? "Ready" : "ToCook");
+                return new
+                {
+                    o.Id,
+                    o.OrderNumber,
+                    o.PickupCode,
+                    o.CustomerName,
+                    o.OrderChannel,
+                    o.CustomerOrderNotes,
+                    o.CreatedAtUtc,
+                    kitchenStage = kStage,
+                    items = o.Items.Select(i => new { i.ProductTitle, i.Quantity })
+                };
+            }).ToList();
+
+            var filtered = string.IsNullOrWhiteSpace(stage) || stage == "All"
+                ? mapped
+                : mapped.Where(m => string.Equals(m.kitchenStage, stage, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                items = filtered,
+                counts = new
+                {
+                    all = mapped.Count,
+                    toCook = mapped.Count(m => m.kitchenStage == "ToCook"),
+                    ready = mapped.Count(m => m.kitchenStage == "Ready"),
+                    completed = mapped.Count(m => m.kitchenStage == "Completed")
+                }
+            }));
+        }
+
+        /// <summary>
+        /// Updates an order's Kitchen Display stage (ToCook, Ready, or Completed) and broadcasts real-time
+        /// notifications to Counter POS and Live Orders when Kitchen marks an order Ready ("Kitchen Done").
+        /// </summary>
+        [HttpPatch("kitchen/{id:guid}/stage")]
+        public async Task<IActionResult> UpdateKitchenStage(Guid id, [FromBody] UpdateKitchenStageDto dto)
+        {
+            if (!RequireFeaturePermissionAttribute.HasPermission(User, "Store.Kitchen", BcpActionRole.FeatureEditor)
+                && !RequireFeaturePermissionAttribute.HasPermission(User, "Store.Orders", BcpActionRole.FeatureEditor)
+                && !RequireFeaturePermissionAttribute.HasPermission(User, "Store.Pos", BcpActionRole.FeatureEditor))
+            {
+                return StatusCode(403, ApiResponse<object>.FailureResponse("Missing permission to update kitchen stage."));
+            }
+
+            var order = await _db.BcpProductOrders.Include(o => o.Items).FirstOrDefaultAsync(o => o.Id == id);
+            if (order == null) return NotFound(ApiResponse<object>.FailureResponse("Order not found."));
+
+            var target = (dto?.Stage ?? "Ready").Trim();
+            string normalizedStage;
+            if (string.Equals(target, "Ready", StringComparison.OrdinalIgnoreCase))
+            {
+                order.OrderStatus = ProductOrderStatus.Processing;
+                order.CourierStatus = "KitchenReady";
+                normalizedStage = "Ready";
+            }
+            else if (string.Equals(target, "Completed", StringComparison.OrdinalIgnoreCase))
+            {
+                order.OrderStatus = ProductOrderStatus.Completed;
+                order.CourierStatus = "KitchenCompleted";
+                order.FulfilledAtUtc ??= DateTime.UtcNow;
+                normalizedStage = "Completed";
+            }
+            else
+            {
+                order.OrderStatus = ProductOrderStatus.Processing;
+                order.CourierStatus = "KitchenToCook";
+                normalizedStage = "ToCook";
+            }
+            await _db.SaveChangesAsync();
+
+            await DispatchKitchenStageNotificationsAsync(order, normalizedStage, order.Items.Sum(i => i.Quantity));
+
+            await BroadcastStoreEventAsync("StoreOrderUpdated", new
+            {
+                order.Id,
+                order.OrderNumber,
+                order.PickupCode,
+                order.OrderChannel,
+                order.CashierUserId,
+                kitchenStage = normalizedStage,
+                orderStatus = order.OrderStatus.ToString()
+            });
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { order.Id, stage = normalizedStage }, $"Order marked {normalizedStage}."));
+        }
+
+        private async Task DispatchKitchenStageNotificationsAsync(BcpProductOrder order, string stage, int itemCount)
+        {
+            try
+            {
+                var recipients = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                string title;
+                string message;
+                string actionUrl;
+                string icon;
+
+                if (stage == "ToCook")
+                {
+                    var kitchenUsers = await _db.BcpUserFeatureRoles.AsNoTracking()
+                        .Where(r => r.IsActive && r.FeatureAreaKey == "Store.Kitchen")
+                        .Select(r => r.ProfileId)
+                        .ToListAsync();
+                    foreach (var uid in kitchenUsers) recipients.Add(uid);
+
+                    title = $"New Kitchen Order — #{order.OrderNumber}";
+                    message = $"Pickup #{order.PickupCode} • {itemCount} item(s) to cook.";
+                    actionUrl = "/store/console/kitchen";
+                    icon = "skillet";
+                }
+                else if (stage == "Ready")
+                {
+                    // Notify ONLY the cashier who processed the order (fallback to Store.Orders only if no cashier)
+                    if (!string.IsNullOrWhiteSpace(order.CashierUserId))
+                    {
+                        recipients.Add(order.CashierUserId);
+                    }
+                    else
+                    {
+                        var orderStaff = await _db.BcpUserFeatureRoles.AsNoTracking()
+                            .Where(r => r.IsActive && r.FeatureAreaKey == "Store.Orders")
+                            .Select(r => r.ProfileId)
+                            .ToListAsync();
+                        foreach (var uid in orderStaff) recipients.Add(uid);
+                    }
+                    if (!string.IsNullOrWhiteSpace(order.CustomerUserId)) recipients.Add(order.CustomerUserId);
+
+                    title = $"Kitchen Done — #{order.OrderNumber}";
+                    message = $"Order #{order.OrderNumber} is ready for pickup or serving.";
+                    actionUrl = order.OrderChannel == "CounterPOS" ? "/store/console/pos" : "/store/console/orders";
+                    icon = "check_circle";
+
+                    await NotifyCustomerOrderAsync(order, title, message, NotificationSeverity.Success);
+                }
+                else
+                {
+                    // Notify ONLY the cashier who processed the order (fallback to Store.Orders if online) + kitchen
+                    if (!string.IsNullOrWhiteSpace(order.CashierUserId))
+                    {
+                        recipients.Add(order.CashierUserId);
+                    }
+                    else
+                    {
+                        var orderStaff = await _db.BcpUserFeatureRoles.AsNoTracking()
+                            .Where(r => r.IsActive && r.FeatureAreaKey == "Store.Orders")
+                            .Select(r => r.ProfileId)
+                            .ToListAsync();
+                        foreach (var uid in orderStaff) recipients.Add(uid);
+                    }
+                    var kitchenUsers = await _db.BcpUserFeatureRoles.AsNoTracking()
+                        .Where(r => r.IsActive && r.FeatureAreaKey == "Store.Kitchen")
+                        .Select(r => r.ProfileId)
+                        .ToListAsync();
+                    foreach (var uid in kitchenUsers) recipients.Add(uid);
+                    if (!string.IsNullOrWhiteSpace(order.CustomerUserId)) recipients.Add(order.CustomerUserId);
+
+                    title = $"Order Completed — #{order.OrderNumber}";
+                    message = $"Order #{order.OrderNumber} has been completed and handed over.";
+                    actionUrl = order.OrderChannel == "CounterPOS" ? "/store/console/pos" : "/store/console/orders";
+                    icon = "task_alt";
+
+                    await NotifyCustomerOrderAsync(order, title, message, NotificationSeverity.Success);
+                }
+
+                // Always include global admins if no specific sub-role user was found
+                if (recipients.Count == 0)
+                {
+                    var adminRoleIds = await _db.Roles.AsNoTracking()
+                        .Where(r => r.Name == SystemRoles.SuperAdmin || r.Name == SystemRoles.Admin)
+                        .Select(r => r.Id)
+                        .ToListAsync();
+                    var adminUsers = await _db.UserRoles.AsNoTracking()
+                        .Where(ur => adminRoleIds.Contains(ur.RoleId))
+                        .Select(ur => ur.UserId)
+                        .ToListAsync();
+                    foreach (var uid in adminUsers) recipients.Add(uid);
+                }
+
+                var recipientList = recipients.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();
+                foreach (var uid in recipientList)
+                {
+                    _db.BcpNotifications.Add(new BcpNotification
+                    {
+                        UserId = uid,
+                        IsBroadcast = false,
+                        Title = title,
+                        Message = message,
+                        Module = "StoreKitchen",
+                        Icon = icon,
+                        ActionUrl = actionUrl,
+                        IsRead = false,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+                if (recipientList.Count > 0)
+                {
+                    await _db.SaveChangesAsync();
+                }
+
+                if (_pushDispatcher != null && recipientList.Count > 0)
+                {
+                    var tenantKey = _tenantProvider?.CurrentTenant;
+                    await _pushDispatcher.SendPushNotificationAsync(
+                        title,
+                        message,
+                        actionUrl,
+                        recipientList,
+                        tenantKey,
+                        new Dictionary<string, string>
+                        {
+                            ["module"] = "StoreKitchen",
+                            ["orderId"] = order.Id.ToString(),
+                            ["orderNumber"] = order.OrderNumber,
+                            ["stage"] = stage
+                        });
+                }
+            }
+            catch
+            {
+                // Never block POS/KDS stage transitions if push delivery fails
+            }
+        }
+
+        private async Task NotifyCustomerOrderAsync(BcpProductOrder order, string title, string message, NotificationSeverity severity)
+        {
+            if (_notificationDispatcher == null) return;
+            bool hasEmail = !string.IsNullOrWhiteSpace(order.CustomerEmail) && !string.Equals(order.CustomerEmail, "walkin@counter.local", StringComparison.OrdinalIgnoreCase);
+            bool hasPhone = !string.IsNullOrWhiteSpace(order.CustomerPhone);
+            bool hasUser = !string.IsNullOrWhiteSpace(order.CustomerUserId);
+            if (!hasEmail && !hasPhone && !hasUser) return;
+
+            try
+            {
+                var channels = NotificationChannels.None;
+                if (hasEmail) channels |= NotificationChannels.Email;
+                if (hasPhone) channels |= NotificationChannels.Sms | NotificationChannels.WhatsApp;
+                if (hasUser) channels |= NotificationChannels.InApp | NotificationChannels.Push;
+
+                await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
+                {
+                    TargetType = NotificationDispatchTarget.SingleUser,
+                    TargetUserId = order.CustomerUserId,
+                    RecipientEmail = hasEmail ? order.CustomerEmail : null,
+                    RecipientName = order.CustomerName,
+                    TenantKey = _tenantProvider?.CurrentTenant,
+                    Title = title,
+                    Message = message,
+                    EmailSubject = title,
+                    SmsMessage = message.Length > 155 ? message.Substring(0, 152) + "..." : message,
+                    WhatsAppMessage = $"*{title}*\n{message}",
+                    ActionUrl = "/store",
+                    Module = "Commerce",
+                    Icon = "shopping_bag",
+                    Severity = severity,
+                    Channels = channels,
+                    SendEmailCopy = hasEmail
+                });
+            }
+            catch
+            {
+                // Non-fatal customer notification dispatch
+            }
+        }
+
+        private async Task NotifyStoreAdminsAsync(string title, string message, string actionUrl, string icon, NotificationSeverity severity, bool includeEmail = true)
+        {
+            if (_notificationDispatcher == null) return;
+            try
+            {
+                var adminRoleIds = await _db.Roles.AsNoTracking()
+                    .Where(r => r.Name == SystemRoles.SuperAdmin || r.Name == SystemRoles.Admin || r.Name == "StoreManager")
+                    .Select(r => r.Id)
+                    .ToListAsync();
+                var admins = await _db.UserRoles.AsNoTracking()
+                    .Where(ur => adminRoleIds.Contains(ur.RoleId))
+                    .Select(ur => ur.UserId)
+                    .Distinct()
+                    .ToListAsync();
+
+                foreach (var adminId in admins)
+                {
+                    var channels = NotificationChannels.InApp | NotificationChannels.Push;
+                    if (includeEmail) channels |= NotificationChannels.Email;
+                    await _notificationDispatcher.DispatchAsync(new NotificationDispatchPayload
+                    {
+                        TargetType = NotificationDispatchTarget.SingleUser,
+                        TargetUserId = adminId,
+                        TenantKey = _tenantProvider?.CurrentTenant,
+                        Title = title,
+                        Message = message,
+                        EmailSubject = title,
+                        ActionUrl = actionUrl,
+                        Module = "Commerce",
+                        Icon = icon,
+                        Severity = severity,
+                        Channels = channels,
+                        SendEmailCopy = includeEmail
+                    });
+                }
+            }
+            catch
+            {
+                // Non-fatal admin alert dispatch
+            }
+        }
+
+        /// <summary>
+        /// Opens or resumes an active POS Cashier Session ("Time In") for the currently logged-in user.
+        /// </summary>
+        [HttpPost("pos-sessions/start")]
+        [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.Pos", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> StartPosSession()
+        {
+            await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_db);
+            await EnsurePosSessionSchemaAsync();
+
+            var (userId, fullName, isAdmin) = await ResolveCurrentCashierAsync();
+            var session = await GetOrCreateOpenPosSessionAsync(userId, fullName, null);
+            await _db.SaveChangesAsync();
+            await RefreshSessionTotalsAsync(session);
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { session, isAdmin }, "POS session ready."));
+        }
+
+        /// <summary>
+        /// Closes the cashier's active POS Session ("Time Out") and persists final Cash, Card, Transfer, and order totals.
+        /// </summary>
+        [HttpPost("pos-sessions/close")]
+        [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.Pos", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> ClosePosSession([FromBody] ClosePosSessionDto? dto = null)
+        {
+            await EnsurePosSessionSchemaAsync();
+            var (userId, _, _) = await ResolveCurrentCashierAsync();
+
+            var session = await _db.BcpPosSessions
+                .Where(s => s.CashierUserId == userId && s.Status == "Open")
+                .OrderByDescending(s => s.TimeInUtc)
+                .FirstOrDefaultAsync();
+
+            if (session == null)
+            {
+                return Ok(ApiResponse<object>.SuccessResponse(new { closed = true }, "Register closed."));
+            }
+
+            await RefreshSessionTotalsAsync(session);
+            session.Status = "Closed";
+            session.TimeOutUtc = DateTime.UtcNow;
+            if (!string.IsNullOrWhiteSpace(dto?.ClosingNotes))
+            {
+                session.ClosingNotes = dto.ClosingNotes.Trim();
+            }
+            await _db.SaveChangesAsync();
+
+            await NotifyStoreAdminsAsync(
+                $"POS Register Closed — {session.PosCashierId}",
+                $"Cashier: {session.CashierFullName} | Orders: {session.TotalOrders} | Cash: {session.CashTotal:N2} | Card: {session.CardTotal:N2} | Transfer: {session.TransferTotal:N2} | Total: {session.GrandTotal:N2}",
+                "/store/console/pos",
+                "point_of_sale",
+                NotificationSeverity.Update,
+                includeEmail: true);
+
+            return Ok(ApiResponse<object>.SuccessResponse(new { session, closed = true }, "Register closed and shift recorded."));
+        }
+
+        /// <summary>
+        /// Retrieves paginated Counter POS Order History &amp; Daily Summary. Non-admin cashiers only see their own orders;
+        /// Admins/Managers see all cashiers and can filter by cashier or POS session.
+        /// </summary>
+        [HttpGet("pos-history/orders")]
+        [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.Pos", BcpActionRole.ReadOnly)]
+        public async Task<IActionResult> GetPosOrderHistory(
+            [FromQuery] DateTime? fromDate = null,
+            [FromQuery] DateTime? toDate = null,
+            [FromQuery] string? search = null,
+            [FromQuery] string? paymentMethod = null,
+            [FromQuery] string? cashierUserId = null,
+            [FromQuery] Guid? posSessionId = null,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20)
+        {
+            await EnsurePosSessionSchemaAsync();
+            var (userId, _, isAdmin) = await ResolveCurrentCashierAsync();
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 5, 100);
+
+            var query = _db.BcpProductOrders
+                .AsNoTracking()
+                .Include(o => o.Items)
+                .Where(o => o.OrderChannel == "CounterPOS");
+
+            if (!isAdmin)
+            {
+                query = query.Where(o => o.CashierUserId == userId);
+            }
+            else if (!string.IsNullOrWhiteSpace(cashierUserId) && cashierUserId != "All")
+            {
+                query = query.Where(o => o.CashierUserId == cashierUserId);
+            }
+
+            if (posSessionId.HasValue && posSessionId.Value != Guid.Empty)
+            {
+                query = query.Where(o => o.PosSessionId == posSessionId.Value);
+            }
+            else
+            {
+                var startUtc = (fromDate ?? DateTime.UtcNow.Date).Date;
+                var endUtc = (toDate ?? DateTime.UtcNow.Date).Date.AddDays(1);
+                query = query.Where(o => o.CreatedAtUtc >= startUtc && o.CreatedAtUtc < endUtc);
+            }
+
+            if (!string.IsNullOrWhiteSpace(paymentMethod) && paymentMethod != "All")
+            {
+                query = query.Where(o => o.PaymentProvider == paymentMethod || o.PaymentMethod == paymentMethod);
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var q = search.Trim().ToLower();
+                query = query.Where(o =>
+                    o.OrderNumber.ToLower().Contains(q) ||
+                    o.CustomerName.ToLower().Contains(q) ||
+                    (o.CashierName != null && o.CashierName.ToLower().Contains(q)) ||
+                    (o.PickupCode != null && o.PickupCode.ToLower().Contains(q)) ||
+                    o.Items.Any(i => i.ProductTitle.ToLower().Contains(q)));
+            }
+
+            var allMatched = await query
+                .OrderByDescending(o => o.CreatedAtUtc)
+                .ToListAsync();
+
+            var totalCount = allMatched.Count;
+            var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
+            var paged = allMatched.Skip((page - 1) * pageSize).Take(pageSize).Select(o => new
+            {
+                o.Id,
+                o.OrderNumber,
+                o.PickupCode,
+                o.CreatedAtUtc,
+                o.CustomerName,
+                o.CashierUserId,
+                cashierName = o.CashierName ?? "Staff",
+                o.PosSessionId,
+                paymentProvider = o.PaymentProvider ?? o.PaymentMethod ?? "CashAtCounter",
+                o.Subtotal,
+                o.DiscountAmount,
+                o.TaxAmount,
+                o.TotalAmount,
+                o.Currency,
+                o.CustomerOrderNotes,
+                orderStatus = o.OrderStatus.ToString(),
+                kitchenStage = o.OrderStatus == ProductOrderStatus.Completed ? "Completed"
+                    : (string.Equals(o.CourierStatus, "KitchenReady", StringComparison.OrdinalIgnoreCase) ? "Ready"
+                    : (string.Equals(o.CourierStatus, "KitchenToCook", StringComparison.OrdinalIgnoreCase) ? "ToCook" : "")),
+                itemCount = o.Items.Sum(i => i.Quantity),
+                items = o.Items.Select(i => new
+                {
+                    i.ProductTitle,
+                    i.Quantity,
+                    i.UnitPrice,
+                    i.TotalPrice
+                }).ToList()
+            }).ToList();
+
+            var summary = new
+            {
+                totalSales = allMatched.Sum(o => o.TotalAmount),
+                totalOrders = allMatched.Count,
+                cashTotal = allMatched.Where(o => (o.PaymentProvider ?? o.PaymentMethod) == "CashAtCounter").Sum(o => o.TotalAmount),
+                cardTotal = allMatched.Where(o => (o.PaymentProvider ?? o.PaymentMethod) == "CardAtCounter").Sum(o => o.TotalAmount),
+                transferTotal = allMatched.Where(o => (o.PaymentProvider ?? o.PaymentMethod) == "BankTransfer").Sum(o => o.TotalAmount)
+            };
+
+            var cashiers = isAdmin
+                ? await _db.BcpPosSessions.AsNoTracking()
+                    .Select(s => new { userId = s.CashierUserId, name = s.CashierFullName })
+                    .Distinct()
+                    .OrderBy(c => c.name)
+                    .ToListAsync()
+                : new();
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                isAdmin,
+                summary,
+                cashiers,
+                items = paged,
+                totalCount,
+                page,
+                pageSize,
+                totalPages
+            }));
+        }
+
+        /// <summary>
+        /// Retrieves paginated POS Cashier Login/Logout Sessions. Non-admin users only see their own sessions;
+        /// Admins/Managers see all cashiers' sessions.
+        /// </summary>
+        [HttpGet("pos-history/sessions")]
+        [Authorize(Roles = SystemRoles.StoreFulfillmentPosRoles)]
+        [RequireFeaturePermission("Store.Pos", BcpActionRole.ReadOnly)]
+        public async Task<IActionResult> GetPosSessionHistory(
+            [FromQuery] DateTime? fromDate = null,
+            [FromQuery] DateTime? toDate = null,
+            [FromQuery] string? search = null,
+            [FromQuery] string? cashierUserId = null,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20)
+        {
+            await EnsurePosSessionSchemaAsync();
+            var (userId, _, isAdmin) = await ResolveCurrentCashierAsync();
+            page = Math.Max(1, page);
+            pageSize = Math.Clamp(pageSize, 5, 100);
+
+            var query = _db.BcpPosSessions.AsQueryable();
+
+            if (!isAdmin)
+            {
+                query = query.Where(s => s.CashierUserId == userId);
+            }
+            else if (!string.IsNullOrWhiteSpace(cashierUserId) && cashierUserId != "All")
+            {
+                query = query.Where(s => s.CashierUserId == cashierUserId);
+            }
+
+            if (fromDate.HasValue || toDate.HasValue)
+            {
+                var startUtc = (fromDate ?? DateTime.UtcNow.Date).Date;
+                var endUtc = (toDate ?? DateTime.UtcNow.Date).Date.AddDays(1);
+                query = query.Where(s => s.TimeInUtc >= startUtc && s.TimeInUtc < endUtc);
+            }
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var q = search.Trim().ToLower();
+                query = query.Where(s =>
+                    s.PosCashierId.ToLower().Contains(q) ||
+                    s.CashierFullName.ToLower().Contains(q));
+            }
+
+            var totalCount = await query.CountAsync();
+            var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pageSize));
+            var sessions = await query
+                .OrderByDescending(s => s.TimeInUtc)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            foreach (var s in sessions.Where(x => x.Status == "Open"))
+            {
+                await RefreshSessionTotalsAsync(s);
+            }
+
+            return Ok(ApiResponse<object>.SuccessResponse(new
+            {
+                isAdmin,
+                items = sessions,
+                totalCount,
+                page,
+                pageSize,
+                totalPages
+            }));
+        }
+
+        private async Task<(string userId, string fullName, bool isAdmin)> ResolveCurrentCashierAsync()
+        {
+            var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)
+                ?? User.FindFirstValue("sub")
+                ?? string.Empty;
+            var isAdmin = User.IsInRole("SuperAdmin")
+                || User.IsInRole("Admin")
+                || User.IsInRole("StoreManager")
+                || User.IsInRole("CommerceManager");
+
+            string fullName = User.Identity?.Name ?? "Staff";
+            if (!string.IsNullOrWhiteSpace(userId))
+            {
+                var user = await _db.Users.AsNoTracking()
+                    .Where(u => u.Id == userId)
+                    .Select(u => new { u.FirstName, u.LastName, u.UserName, u.Email })
+                    .FirstOrDefaultAsync();
+                if (user != null)
+                {
+                    var combined = $"{user.FirstName} {user.LastName}".Trim();
+                    fullName = !string.IsNullOrWhiteSpace(combined) ? combined : (user.UserName ?? user.Email ?? fullName);
+                }
+            }
+            return (userId, fullName, isAdmin);
+        }
+
+        private async Task<BcpPosSession> GetOrCreateOpenPosSessionAsync(string userId, string fullName, Guid? requestedSessionId)
+        {
+            BcpPosSession? session = null;
+            if (requestedSessionId.HasValue && requestedSessionId.Value != Guid.Empty)
+            {
+                session = await _db.BcpPosSessions.FirstOrDefaultAsync(s => s.Id == requestedSessionId.Value && s.CashierUserId == userId && s.Status == "Open");
+            }
+            session ??= await _db.BcpPosSessions
+                .Where(s => s.CashierUserId == userId && s.Status == "Open")
+                .OrderByDescending(s => s.TimeInUtc)
+                .FirstOrDefaultAsync();
+
+            if (session == null)
+            {
+                var todayCount = await _db.BcpPosSessions.CountAsync(s => s.TimeInUtc >= DateTime.UtcNow.Date);
+                session = new BcpPosSession
+                {
+                    PosCashierId = $"POS-SHF-{DateTime.UtcNow:yyyyMMdd}-{(todayCount + 1):0000}",
+                    CashierUserId = userId,
+                    CashierFullName = fullName,
+                    TimeInUtc = DateTime.UtcNow,
+                    Status = "Open"
+                };
+                _db.BcpPosSessions.Add(session);
+            }
+            return session;
+        }
+
+        private async Task RefreshSessionTotalsAsync(BcpPosSession session)
+        {
+            var orders = await _db.BcpProductOrders.AsNoTracking()
+                .Where(o => o.PosSessionId == session.Id)
+                .Select(o => new { o.TotalAmount, o.PaymentProvider, o.PaymentMethod })
+                .ToListAsync();
+            session.TotalOrders = orders.Count;
+            session.CashTotal = orders.Where(o => (o.PaymentProvider ?? o.PaymentMethod) == "CashAtCounter").Sum(o => o.TotalAmount);
+            session.CardTotal = orders.Where(o => (o.PaymentProvider ?? o.PaymentMethod) == "CardAtCounter").Sum(o => o.TotalAmount);
+            session.TransferTotal = orders.Where(o => (o.PaymentProvider ?? o.PaymentMethod) == "BankTransfer").Sum(o => o.TotalAmount);
+            session.GrandTotal = orders.Sum(o => o.TotalAmount);
+        }
+
+        private async Task EnsurePosSessionSchemaAsync()
+        {
+            const string sql = @"
+IF OBJECT_ID(N'BcpPosSessions', N'U') IS NULL
+BEGIN
+    CREATE TABLE [BcpPosSessions] (
+        [Id] uniqueidentifier NOT NULL,
+        [PosCashierId] nvarchar(40) NOT NULL,
+        [CashierUserId] nvarchar(450) NOT NULL,
+        [CashierFullName] nvarchar(200) NOT NULL,
+        [TimeInUtc] datetime2 NOT NULL,
+        [TimeOutUtc] datetime2 NULL,
+        [Status] nvarchar(20) NOT NULL,
+        [TotalOrders] int NOT NULL,
+        [CashTotal] decimal(18,2) NOT NULL,
+        [CardTotal] decimal(18,2) NOT NULL,
+        [TransferTotal] decimal(18,2) NOT NULL,
+        [GrandTotal] decimal(18,2) NOT NULL,
+        [ClosingNotes] nvarchar(500) NULL,
+        CONSTRAINT [PK_BcpPosSessions] PRIMARY KEY ([Id])
+    );
+    CREATE INDEX [IX_BcpPosSessions_CashierUserId] ON [BcpPosSessions] ([CashierUserId]);
+    CREATE INDEX [IX_BcpPosSessions_TimeInUtc] ON [BcpPosSessions] ([TimeInUtc]);
+END
+IF COL_LENGTH(N'BcpProductOrders', N'PosSessionId') IS NULL
+BEGIN
+    ALTER TABLE [BcpProductOrders] ADD [PosSessionId] uniqueidentifier NULL;
+    CREATE INDEX [IX_BcpProductOrders_PosSessionId] ON [BcpProductOrders] ([PosSessionId]);
+END
+IF COL_LENGTH(N'BcpProductOrders', N'CashierUserId') IS NULL
+BEGIN
+    ALTER TABLE [BcpProductOrders] ADD [CashierUserId] nvarchar(450) NULL;
+    CREATE INDEX [IX_BcpProductOrders_CashierUserId] ON [BcpProductOrders] ([CashierUserId]);
+END
+IF COL_LENGTH(N'BcpProductOrders', N'CashierName') IS NULL
+BEGIN
+    ALTER TABLE [BcpProductOrders] ADD [CashierName] nvarchar(200) NULL;
+END";
+            await _db.Database.ExecuteSqlRawAsync(sql);
+        }
+
+        private async Task<(bool allowPercentDiscount, bool allowCashDiscount, bool allowPriceOverride, bool enableRestaurantMode)> ReadPosControlFlagsAsync()
+        {
+            try
+            {
+                var row = await _db.TenantInstalledTemplates
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(t => t.TemplateKey == "STORE_DISPLAY_CONFIG");
+                if (!string.IsNullOrWhiteSpace(row?.DefaultContentJson))
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(row.DefaultContentJson);
+                    bool pct = doc.RootElement.TryGetProperty("allowPosPercentDiscount", out var p1) && p1.ValueKind == System.Text.Json.JsonValueKind.True;
+                    bool cash = doc.RootElement.TryGetProperty("allowPosCashDiscount", out var p2) && p2.ValueKind == System.Text.Json.JsonValueKind.True;
+                    bool ovr = doc.RootElement.TryGetProperty("allowPosPriceOverride", out var p3) && p3.ValueKind == System.Text.Json.JsonValueKind.True;
+                    bool rest = doc.RootElement.TryGetProperty("enableRestaurantMode", out var p4) && p4.ValueKind == System.Text.Json.JsonValueKind.True;
+                    return (pct, cash, ovr, rest);
+                }
+            }
+            catch { }
+            return (false, false, false, false);
+        }
+    }
+
+    /// <summary>Request DTO for updating a Kitchen Display order stage.</summary>
+    public class UpdateKitchenStageDto
+    {
+        /// <summary>ToCook, Ready, or Completed.</summary>
+        public string Stage { get; set; } = "Ready";
     }
 
     /// <summary>Request DTO for Walk-In Counter POS sale.</summary>
@@ -967,7 +1998,16 @@ namespace Ozikol_BCC.Api.Controllers
         public decimal DiscountAmount { get; set; }
         public decimal? CashTendered { get; set; }
         public string? Notes { get; set; }
+        public Guid? PosSessionId { get; set; }
+        public bool SendToKitchen { get; set; } = false;
+        public string? ServiceMode { get; set; }
         public List<PosSaleItemDto> Items { get; set; } = new();
+    }
+
+    /// <summary>Request DTO for closing a POS cashier session.</summary>
+    public class ClosePosSessionDto
+    {
+        public string? ClosingNotes { get; set; }
     }
 
     /// <summary>Single product line in a Counter POS sale.</summary>
@@ -975,6 +2015,8 @@ namespace Ozikol_BCC.Api.Controllers
     {
         public Guid ProductId { get; set; }
         public int Quantity { get; set; } = 1;
+        public decimal DiscountPercent { get; set; }
+        public decimal? UnitPriceOverride { get; set; }
     }
 
     /// <summary>Request DTO for updating Store order lifecycle status.</summary>

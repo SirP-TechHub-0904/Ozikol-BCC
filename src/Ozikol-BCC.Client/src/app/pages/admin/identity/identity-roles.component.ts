@@ -145,7 +145,7 @@ interface GroupMemberPreview {
               <span class="material-symbols-outlined">shield_person</span>
             </div>
             <div class="stat-meta">
-              <span class="stat-val">{{ majorRoles.length + systemModuleRoles.length + paidFeatureRoles.length }}</span>
+              <span class="stat-val">{{ majorRoles.length + systemModuleRoles.length + allPaidFeatureAndSubRoles.length }}</span>
               <span class="stat-lbl">{{ 'identity.roles.all_permissions' | translate:'All Permissions' }}</span>
             </div>
           </div>
@@ -198,7 +198,7 @@ interface GroupMemberPreview {
           (click)="setFilter('permissions')"
         >
           <span class="material-symbols-outlined">shield_person</span>
-          <span>{{ 'identity.roles.tab_all_permissions' | translate:'All Permissions' }} ({{ majorRoles.length + systemModuleRoles.length + paidFeatureRoles.length }})</span>
+          <span>{{ 'identity.roles.tab_all_permissions' | translate:'All Permissions' }} ({{ majorRoles.length + systemModuleRoles.length + allPaidFeatureAndSubRoles.length }})</span>
         </button>
         <button 
           type="button" 
@@ -759,32 +759,38 @@ interface GroupMemberPreview {
               </div>
               <div>
                 <div class="header-title-row">
-                  <h3>Feature & Paid Roles</h3>
-                  <span class="section-count-badge badge-editor">{{ paidFeatureRoles.length }} Active</span>
+                  <h3>Feature, Paid &amp; Sub-Roles</h3>
+                  <span class="section-count-badge badge-editor">{{ allPaidFeatureAndSubRoles.length }} Roles</span>
                 </div>
-                <p>Dynamic domain capabilities unlocked exclusively by active workspace subscription add-ons.</p>
+                <p>Dynamic paid feature roles and their granular sub-roles unlocked by active workspace subscription add-ons.</p>
               </div>
             </div>
           </div>
 
-          <div class="table-responsive" *ngIf="paidFeatureRoles.length > 0">
+          <div class="table-responsive" *ngIf="allPaidFeatureAndSubRoles.length > 0">
             <table class="roles-data-table">
               <thead>
                 <tr>
-                  <th class="th-role-col">Feature Role</th>
+                  <th class="th-role-col">Feature / Sub-Role</th>
                   <th>Description & Modular Scope</th>
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let role of paidFeatureRoles">
+                <tr *ngFor="let role of allPaidFeatureAndSubRoles" [class.sub-role-row]="role.isSubRole">
                   <td style="vertical-align: top;">
-                    <div class="role-cell">
+                    <div class="role-cell" [style.padding-left]="role.isSubRole ? '26px' : '0'">
+                      <span *ngIf="role.isSubRole" class="sub-role-tree-branch" aria-hidden="true" style="color: #94a3b8; font-weight: 700; margin-right: 4px;">└</span>
                       <div class="role-icon-box" [ngClass]="role.badge || 'badge-feature-authority'">
                         <span class="material-symbols-outlined">{{ role.icon || 'calendar_month' }}</span>
                       </div>
                       <div class="role-title-box">
-                        <span class="role-name">{{ role.name }}</span>
-                        <span class="role-pill-badge badge-feature">Paid Feature</span>
+                        <div class="role-name-row">
+                          <span class="role-name">{{ role.name }}</span>
+                          <span class="role-key-tag" *ngIf="role.roleKey">{{ role.roleKey }}</span>
+                        </div>
+                        <span class="role-pill-badge" [ngClass]="role.isSubRole ? 'badge-identity' : 'badge-feature'">
+                          {{ role.isSubRole ? 'Sub-Role' : 'Paid Feature' }}
+                        </span>
                       </div>
                     </div>
                   </td>
@@ -799,7 +805,7 @@ interface GroupMemberPreview {
             </table>
           </div>
 
-          <div class="empty-paid-state" *ngIf="paidFeatureRoles.length === 0">
+          <div class="empty-paid-state" *ngIf="allPaidFeatureAndSubRoles.length === 0">
             <div class="empty-paid-icon">
               <span class="material-symbols-outlined">workspace_premium</span>
             </div>
@@ -3093,14 +3099,6 @@ export class IdentityRolesComponent implements OnInit {
       description: 'System roles, fine-grained permissions, user groups, member invitations, and security policies.'
     },
     {
-      name: 'Broadcast & Communications',
-      roleKey: 'Broadcast Manager',
-      icon: 'campaign',
-      badge: 'badge-feature-authority',
-      scope: 'Broadcast Studio & Communications',
-      description: 'Internal Broadcast Studio announcements (Push, Email, SMS bulletins) and delivery receipt logs.'
-    },
-    {
       name: 'Billing & Subscriptions',
       roleKey: 'Billing Manager',
       icon: 'credit_card',
@@ -3131,7 +3129,6 @@ export class IdentityRolesComponent implements OnInit {
       'cms studio manager', 'website & cms',
       'user manager', 'user management',
       'identity manager', 'identity & access control',
-      'broadcast manager', 'broadcast & communications',
       'billing manager', 'billing & subscriptions', 'billing & invoices',
       'settings & audit manager', 'settings & audit',
       'global editor', 'feature editor', 'read only'
@@ -3153,6 +3150,61 @@ export class IdentityRolesComponent implements OnInit {
     }
 
     return list;
+  }
+
+  /**
+   * Flattened list of active Paid Feature roles together with all nested Granular Sub-Roles
+   * for the All Permissions reference tab.
+   */
+  get allPaidFeatureAndSubRoles(): Array<{
+    name: string;
+    roleKey?: string;
+    icon: string;
+    badge: string;
+    scope: string;
+    description: string;
+    isSubRole: boolean;
+  }> {
+    const items: Array<{
+      name: string;
+      roleKey?: string;
+      icon: string;
+      badge: string;
+      scope: string;
+      description: string;
+      isSubRole: boolean;
+    }> = [];
+
+    for (const pf of this.paidFeatureRoles) {
+      const targetKey = pf.featureAreaKey || pf.name;
+      const canonicalCode = this.resolveCanonicalPaidFeatureCode(targetKey, pf.name);
+      const displayName = (pf.name || '').replace(/ Manager$/i, '').trim();
+
+      items.push({
+        name: displayName,
+        roleKey: canonicalCode || targetKey,
+        icon: pf.icon || 'workspace_premium',
+        badge: pf.badge || 'badge-feature-authority',
+        scope: pf.scope || 'Full Feature Access',
+        description: pf.description || `Full access across all capabilities in '${displayName}'.`,
+        isSubRole: false
+      });
+
+      const subRoles = this.paidFeatureSubRolesMap[canonicalCode] || [];
+      for (const sr of subRoles) {
+        items.push({
+          name: sr.name,
+          roleKey: sr.key,
+          icon: sr.icon,
+          badge: 'badge-identity',
+          scope: `${displayName} Sub-Role`,
+          description: sr.description,
+          isSubRole: true
+        });
+      }
+    }
+
+    return items;
   }
 
   /**
@@ -3267,9 +3319,14 @@ export class IdentityRolesComponent implements OnInit {
   private readonly paidFeatureSubRolesMap: Record<string, Array<{ key: string; name: string; icon: string; description: string }>> = {
     'bcp-store-ecommerce': [
       { key: 'Store.Dashboard', name: 'Store Dashboard & Analytics', icon: 'space_dashboard', description: 'View Live Overview, Statistical Analysis, Product Analytics, and Customer Statistics.' },
-      { key: 'Store.OrdersPos', name: 'Live Orders & Counter POS', icon: 'point_of_sale', description: 'Read Only: view queue & details. Editor: prepare/complete orders & ring up Walk-In POS sales (excludes refunds).' },
+      { key: 'Store.Orders', name: 'Live Orders Queue', icon: 'receipt_long', description: 'Read Only: view online order queue & order details. Editor: accept, prepare, complete & cancel online orders.' },
+      { key: 'Store.Pos', name: 'Walk-In Counter POS', icon: 'point_of_sale', description: 'Read Only: view Counter POS & products. Editor: ring up walk-in Counter POS sales, apply discounts & print receipts.' },
+      { key: 'Store.Kitchen', name: 'Kitchen Display Board', icon: 'skillet', description: 'Read Only: view Kitchen Display (To Cook, Ready, Completed). Editor: mark orders Ready, Completed, or Recall (Restaurant Mode).' },
       { key: 'Store.Refunds', name: 'Order Refunds', icon: 'currency_exchange', description: 'Read Only: view refund history. Editor: issue full or partial refunds on paid orders.' },
       { key: 'Store.Catalog', name: 'Products, Categories & Stock', icon: 'inventory_2', description: 'Read Only: browse catalog & stock. Editor: create/edit/delete products, categories, prices, stock & media.' },
+      { key: 'Store.Inventory', name: 'Inventory & Stock Movements', icon: 'warehouse', description: 'Read Only: view stock levels & movement ledger. Editor: record restock purchases (Cash/Bank/External), in-house usage, spoilage & stock adjustments.' },
+      { key: 'Store.AccountBalance', name: 'Account Balance (Cash & Bank)', icon: 'account_balance', description: 'Read Only: view Cash Drawer vs. Business Bank balances & ledger. Editor: record bank deposits, owner withdrawals & manual adjustments.' },
+      { key: 'Store.Expenses', name: 'Expenses & Recurring Bills', icon: 'payments', description: 'Read Only: view expense categories, bills & history. Editor: manage expense categories, record one-time/recurring bills & post due bills.' },
       { key: 'Store.Coupons', name: 'Coupons & Discounts', icon: 'confirmation_number', description: 'Read Only: view coupon codes & usage. Editor: create, edit, toggle, and delete discount codes.' },
       { key: 'Store.Customers', name: 'Store Customers', icon: 'group', description: 'Read Only: view customer directory & order history. Editor: manage store customer profiles & notes.' },
       { key: 'Store.Transactions', name: 'Transactions & Refunds History', icon: 'receipt_long', description: 'Read Only: inspect financial ledger & gateway logs. Editor: reconcile & export transaction history.' },
@@ -3289,6 +3346,10 @@ export class IdentityRolesComponent implements OnInit {
       { key: 'Workspace.Policies', name: 'App Whitelist & Directory Policy', icon: 'rule', description: 'Read Only: view allowed apps & sandbox rules. Editor: manage app whitelist, USB blocking & directory policies.' },
       { key: 'Workspace.AccessRequests', name: 'Access Requests', icon: 'notification_important', description: 'Read Only: view pending & historical app requests. Editor: approve (timed) or deny staff app access requests.' },
       { key: 'Workspace.Logs', name: 'Violations & Activity Logs', icon: 'shield_with_heart', description: 'Read Only: inspect interception violations & activity screenshots. Editor: review & export tamper-proof audit logs.' }
+    ],
+    'bcp-mass-communication': [
+      { key: 'Broadcast.Studio', name: 'Broadcast Studio', icon: 'campaign', description: 'Read Only: preview broadcast composer. Editor: dispatch multi-channel In-App, Push, Email, SMS & WhatsApp broadcasts.' },
+      { key: 'Broadcast.Logs', name: 'Broadcast Logs & Delivery', icon: 'mark_email_read', description: 'Read Only: view broadcast delivery receipts & logs. Editor: manage & clean up dispatched broadcast history.' }
     ]
   };
 
@@ -3300,6 +3361,7 @@ export class IdentityRolesComponent implements OnInit {
     if (clean.includes('bcp-store-ecommerce') || clean.includes('store') || clean.includes('commerce')) return 'bcp-store-ecommerce';
     if (clean.includes('bcp-staff-rota') || clean.includes('workforce') || clean.includes('rota')) return 'bcp-staff-rota';
     if (clean.includes('bcp-workspace') || clean.includes('workspace') || clean.includes('workstation')) return 'bcp-workspace';
+    if (clean.includes('bcp-mass-communication') || clean.includes('mass communication') || clean.includes('broadcast')) return 'bcp-mass-communication';
     return (featureAreaKey || name || '').trim();
   }
 
@@ -3358,15 +3420,6 @@ export class IdentityRolesComponent implements OnInit {
       category: 'Core System Role',
       icon: 'admin_panel_settings',
       description: 'System roles, fine-grained permissions, member invitations, and security policies.',
-      scope: 'None',
-      isPaid: false
-    },
-    {
-      key: 'Broadcast',
-      name: 'Broadcast & Communications',
-      category: 'Core System Role',
-      icon: 'campaign',
-      description: 'Internal Broadcast Studio announcements (Push, Email, SMS bulletins) and delivery receipt logs.',
       scope: 'None',
       isPaid: false
     },
@@ -3470,7 +3523,8 @@ export class IdentityRolesComponent implements OnInit {
           cleanPerm === cleanCanonical ||
           (cleanCanonical === 'bcpstaffrota' && (cleanPerm === 'workforce' || cleanPerm === 'staffrota' || cleanPerm === 'workforceshifts')) ||
           (cleanCanonical === 'bcpstoreecommerce' && (cleanPerm === 'store' || cleanPerm === 'commerce' || cleanPerm === 'storemanager')) ||
-          (cleanCanonical === 'bcpworkspace' && (cleanPerm === 'workspace' || cleanPerm === 'workstations'));
+          (cleanCanonical === 'bcpworkspace' && (cleanPerm === 'workspace' || cleanPerm === 'workstations')) ||
+          (cleanCanonical === 'bcpmasscommunication' && (cleanPerm === 'broadcast' || cleanPerm === 'broadcastcommunications' || cleanPerm === 'masscommunication'));
       });
 
       let scope: 'None' | 'ReadOnly' | 'FeatureEdit' = 'None';

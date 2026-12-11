@@ -32,7 +32,7 @@ export interface StoreDateFilter {
         </div>
 
         <div class="quick-header-actions">
-          <a routerLink="/store/console/orders" [queryParams]="{ tab: 'pos' }" class="btn-outline-sm">
+          <a routerLink="/store/console/pos" class="btn-outline-sm">
             <span class="material-symbols-outlined">point_of_sale</span>
             <span>Counter POS</span>
           </a>

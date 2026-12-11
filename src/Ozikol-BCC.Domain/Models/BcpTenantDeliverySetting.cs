@@ -294,6 +294,27 @@ namespace Ozikol_BCC.Domain.Models
         [StringLength(1500)]
         public string? RefundPolicyText { get; set; }
 
+        // ── Business Category & Product Expiry Alerts ─────────────────────────────
+        /// <summary>
+        /// Business vertical category (e.g. "GeneralRetail", "SupermarketGrocery", "PharmacyHealthcare", "FoodRestaurant", "CosmeticsBeauty", "FashionApparel", "Electronics", "DigitalSoftware", "Services").
+        /// </summary>
+        [StringLength(60)]
+        public string StoreBusinessCategory { get; set; } = "GeneralRetail";
+
+        /// <summary>
+        /// Enables optional product Expiry Date tracking on Create/Edit Product and Products List.
+        /// </summary>
+        public bool EnableProductExpiryDate { get; set; } = false;
+
+        /// <summary>
+        /// Number of months before a product's ExpiryDate to trigger admin alerts (0 = disabled).
+        /// </summary>
+        public int ExpiryAlertMonthsBefore { get; set; } = 1;
+
+        public bool ExpiryAlertEmail { get; set; } = true;
+        public bool ExpiryAlertPush { get; set; } = true;
+        public bool ExpiryAlertInApp { get; set; } = true;
+
         /// <summary>
         /// UTC timestamp of the last update.
         /// </summary>

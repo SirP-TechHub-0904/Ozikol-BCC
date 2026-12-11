@@ -193,6 +193,7 @@ public static class RedisInfrastructureExtensions
         }
 
         services.AddSingleton<ITenantCacheInvalidator, RedisTenantCacheInvalidator>();
+        services.AddSingleton<ITenantContentCacheService, RedisTenantContentCacheService>();
         return services;
     }
 }

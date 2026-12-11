@@ -126,6 +126,11 @@ public class MasterCatalogDbContext : IdentityDbContext<CentralUser, CentralRole
     public DbSet<MasterPageHelp> MasterPageHelps { get; set; } = null!;
 
     /// <summary>
+    /// Central hashed security codes for authenticating external updates to <see cref="MasterPageHelp"/>.
+    /// </summary>
+    public DbSet<MasterHelpAuthoringKey> MasterHelpAuthoringKeys { get; set; } = null!;
+
+    /// <summary>
     /// Central cross-tenant message pool and delivery outbox (Email, SMS, Push, WhatsApp).
     /// </summary>
     public DbSet<MasterMessagePool> MasterMessagePools { get; set; } = null!;
@@ -763,6 +768,7 @@ public class MasterCatalogDbContext : IdentityDbContext<CentralUser, CentralRole
             entity.Property(e => e.CloudflareZoneId).HasMaxLength(255);
             entity.Property(e => e.CloudflareDnsApiToken).HasConversion(NullableEncryptedStringValueConverter.Instance);
             entity.Property(e => e.OneSignalRestApiKey).HasConversion(NullableEncryptedStringValueConverter.Instance);
+            entity.Property(e => e.PlatformKudiSmsToken).HasConversion(NullableEncryptedStringValueConverter.Instance);
             entity.Property(e => e.AiGatewayUrl).HasMaxLength(500);
             entity.Property(e => e.HtmlExtractorApiUrl).HasMaxLength(500);
         });

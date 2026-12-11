@@ -103,9 +103,19 @@ export class SettingsService {
   });
   public regional$ = this.regionalSubject.asObservable();
 
+  private lastSettingsLoadedAt = 0;
+  private settingsLoadInFlight = false;
+
   constructor(private api: ApiService) {}
 
-  public loadSettings(): void {
+  public loadSettings(force = false): void {
+    const now = Date.now();
+    if (!force && (this.settingsLoadInFlight || (this.lastSettingsLoadedAt > 0 && now - this.lastSettingsLoadedAt < 60_000))) {
+      return;
+    }
+    this.settingsLoadInFlight = true;
+    this.lastSettingsLoadedAt = now;
+    setTimeout(() => { this.settingsLoadInFlight = false; }, 2000);
     // 0. Load Central Master Dynamic Client Config & Dual-Terminology (Rule 28)
     this.api.get<any>('SetupApi/client-config').subscribe({
       next: (res) => {
@@ -188,23 +198,26 @@ export class SettingsService {
       }
     });
 
-    // 4. Load Database Currency & Operating Country Defaults
-    this.api.get<any>('SettingsApi/currency').subscribe({
-      next: (res) => {
-        if (res && res.isSuccess && res.data) {
-          const code = res.data.currencyCode || 'NGN';
-          const defaultCountry = code === 'NGN' ? 'NG' : (code === 'USD' ? 'US' : (code === 'GBP' ? 'GB' : 'NG'));
-          this.regionalSubject.next({
-            currencyCode: code,
-            currencySymbol: res.data.currencySymbol || (code === 'NGN' ? '₦' : '$'),
-            operatingCountry: (res.data.operatingCountry && (code !== 'NGN' || res.data.operatingCountry !== 'GB'))
-              ? res.data.operatingCountry
-              : defaultCountry
-          });
-        }
-      },
-      error: (err) => console.warn('Using default regional settings.', err)
-    });
+    // 4. Load Database Currency & Operating Country Defaults (authenticated sessions only — public pages get currency from bootstrap)
+    const token = typeof localStorage !== 'undefined' ? (localStorage.getItem('access_token') || localStorage.getItem('token')) : null;
+    if (token) {
+      this.api.get<any>('SettingsApi/currency').subscribe({
+        next: (res) => {
+          if (res && res.isSuccess && res.data) {
+            const code = res.data.currencyCode || 'NGN';
+            const defaultCountry = code === 'NGN' ? 'NG' : (code === 'USD' ? 'US' : (code === 'GBP' ? 'GB' : 'NG'));
+            this.regionalSubject.next({
+              currencyCode: code,
+              currencySymbol: res.data.currencySymbol || (code === 'NGN' ? '₦' : '$'),
+              operatingCountry: (res.data.operatingCountry && (code !== 'NGN' || res.data.operatingCountry !== 'GB'))
+                ? res.data.operatingCountry
+                : defaultCountry
+            });
+          }
+        },
+        error: (err) => console.warn('Using default regional settings.', err)
+      });
+    }
   }
 
   /**

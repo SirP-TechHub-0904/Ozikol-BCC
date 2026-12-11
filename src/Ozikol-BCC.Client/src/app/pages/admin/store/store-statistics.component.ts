@@ -1,7 +1,9 @@
 import { Component } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
+import { ToastService } from '../../../core/services/toast.service';
 import { StoreAnalyticsHeaderComponent, StoreDateFilter } from './store-analytics-header.component';
 
 interface ShareSlice {
@@ -24,7 +26,7 @@ interface ShareSlice {
 @Component({
   selector: 'app-store-statistics',
   standalone: true,
-  imports: [CommonModule, RouterModule, StoreAnalyticsHeaderComponent],
+  imports: [CommonModule, FormsModule, RouterModule, StoreAnalyticsHeaderComponent],
   template: `
     <div class="store-analytics-page">
       <app-store-analytics-header
@@ -352,6 +354,191 @@ interface ShareSlice {
           </div>
         </div>
       </div>
+
+      <!-- STORE ACCOUNTING, EXPENDITURE & CASH/BANK BALANCING -->
+      <div class="acct-section" *ngIf="accounting">
+        <div class="acct-head-bar">
+          <div>
+            <h2 style="margin:0; font-size:18px; font-weight:800; color:#0f172a;">Store Accounting, Expenditure &amp; Cash/Bank Balancing</h2>
+            <p class="panel-sub" style="margin:2px 0 0;">Track Profit &amp; Loss (Sales − COGS − Expenses − In-House Usage) and Cash Drawer vs. Business Bank balances.</p>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="period-pills">
+              <button type="button" class="p-pill" [class.active]="acctPeriod === 'day'" (click)="setAccountingPeriod('day')">Day</button>
+              <button type="button" class="p-pill" [class.active]="acctPeriod === 'week'" (click)="setAccountingPeriod('week')">Week</button>
+              <button type="button" class="p-pill" [class.active]="acctPeriod === 'month'" (click)="setAccountingPeriod('month')">Month</button>
+              <button type="button" class="p-pill" [class.active]="acctPeriod === 'year'" (click)="setAccountingPeriod('year')">Year</button>
+            </div>
+            <button type="button" class="acct-btn primary" (click)="showExpenseModal = true">+ Log Expense</button>
+            <button type="button" class="acct-btn" (click)="showCashBankModal = true">+ Cash / Bank / Capital</button>
+            <button type="button" class="acct-btn" (click)="showCatModal = true">+ Category</button>
+          </div>
+        </div>
+
+        <!-- Due Recurring Expenses Alert -->
+        <div *ngIf="accounting.dueRecurringExpenses?.length > 0" class="due-banner">
+          <strong>Due Recurring Expenses ({{ accounting.dueRecurringExpenses.length }})</strong>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:8px;">
+            <div *ngFor="let dr of accounting.dueRecurringExpenses" style="display:flex; align-items:center; gap:8px; background:#fff; padding:6px 10px; border-radius:8px; border:1px solid #fde68a;">
+              <span>{{ dr.title }} ({{ currencySymbol }}{{ dr.amount | number:'1.2-2' }} · {{ dr.recurrenceInterval }})</span>
+              <button type="button" class="acct-btn primary" style="padding:4px 10px; font-size:11.5px;" (click)="postRecurring(dr.id)">Post Now</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- P&L + Cash/Bank Cards -->
+        <div class="acct-cards-2">
+          <!-- True Profit & Loss -->
+          <div class="panel-card">
+            <h3 style="margin:0 0 12px;"><span class="material-symbols-outlined">calculate</span> Profit &amp; Loss ({{ acctPeriod | uppercase }})</h3>
+            <div class="bal-row"><span>Net Sales Revenue (after refunds)</span><strong>{{ currencySymbol }}{{ accounting.pnl?.netSalesRevenue | number:'1.2-2' }}</strong></div>
+            <div class="bal-row minus"><span>− Cost of Goods Sold (COGS)</span><strong>-{{ currencySymbol }}{{ accounting.pnl?.cogs | number:'1.2-2' }}</strong></div>
+            <div class="bal-row sub"><span>= Gross Profit</span><strong>{{ currencySymbol }}{{ accounting.pnl?.grossProfit | number:'1.2-2' }}</strong></div>
+            <div class="bal-row minus"><span>− Operating Expenses</span><strong>-{{ currencySymbol }}{{ accounting.pnl?.operatingExpenses | number:'1.2-2' }}</strong></div>
+            <div class="bal-row minus"><span>− In-House Usage &amp; Spoilage</span><strong>-{{ currencySymbol }}{{ accounting.pnl?.inHouseAndSpoilageCost | number:'1.2-2' }}</strong></div>
+            <div class="bal-row total" [class.neg]="accounting.pnl?.netProfit < 0">
+              <span>= Net Profit</span>
+              <strong>{{ currencySymbol }}{{ accounting.pnl?.netProfit | number:'1.2-2' }}</strong>
+            </div>
+          </div>
+
+          <!-- Cash Drawer vs Business Bank Reconciliation -->
+          <div class="panel-card">
+            <h3 style="margin:0 0 12px;"><span class="material-symbols-outlined">account_balance</span> Cash Drawer vs. Business Bank</h3>
+            <div class="bal-row"><span>Cash Drawer (Opening + In − Out)</span><strong>{{ currencySymbol }}{{ accounting.cashAndBank?.closingCash | number:'1.2-2' }}</strong></div>
+            <div class="bal-sub-detail">
+              Opening {{ currencySymbol }}{{ accounting.cashAndBank?.openingCash | number:'1.2-2' }} ·
+              +{{ currencySymbol }}{{ accounting.cashAndBank?.periodCashIn | number:'1.2-2' }} in ·
+              −{{ currencySymbol }}{{ accounting.cashAndBank?.periodCashOut | number:'1.2-2' }} out
+            </div>
+            <div class="bal-row" style="margin-top:8px;"><span>Business Bank (Opening + In − Out)</span><strong>{{ currencySymbol }}{{ accounting.cashAndBank?.closingBank | number:'1.2-2' }}</strong></div>
+            <div class="bal-sub-detail">
+              Opening {{ currencySymbol }}{{ accounting.cashAndBank?.openingBank | number:'1.2-2' }} ·
+              +{{ currencySymbol }}{{ accounting.cashAndBank?.periodBankIn | number:'1.2-2' }} in ·
+              −{{ currencySymbol }}{{ accounting.cashAndBank?.periodBankOut | number:'1.2-2' }} out
+            </div>
+            <div class="bal-row total">
+              <span>= Total Business Cash &amp; Bank</span>
+              <strong>{{ currencySymbol }}{{ accounting.cashAndBank?.totalBusinessCash | number:'1.2-2' }}</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Expenses & Cash/Bank Tables -->
+        <div class="acct-cards-2">
+          <div class="panel-card">
+            <h3 style="margin:0 0 10px;">Expenses ({{ accounting.expenses?.length || 0 }})</h3>
+            <div style="overflow-x:auto;">
+              <table class="mini-acct-table">
+                <thead><tr><th>Date</th><th>Expense</th><th>Category</th><th>Type / From</th><th style="text-align:right;">Amount</th><th></th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let e of accounting.expenses">
+                    <td>{{ e.expenseDateUtc | date:'dd MMM' }}</td>
+                    <td><strong>{{ e.title }}</strong></td>
+                    <td>{{ e.categoryName }}</td>
+                    <td>{{ e.expenseType }} ({{ e.paidFrom }})</td>
+                    <td style="text-align:right; color:#dc2626; font-weight:700;">-{{ currencySymbol }}{{ e.amount | number:'1.2-2' }}</td>
+                    <td><button type="button" class="del-x" (click)="deleteExpense(e.id)" title="Delete">✕</button></td>
+                  </tr>
+                  <tr *ngIf="!accounting.expenses?.length"><td colspan="6" style="text-align:center; padding:18px; color:#64748b;">No expenses in this period.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel-card">
+            <h3 style="margin:0 0 10px;">Cash / Bank / Capital Movements ({{ accounting.cashBankTransactions?.length || 0 }})</h3>
+            <div style="overflow-x:auto;">
+              <table class="mini-acct-table">
+                <thead><tr><th>Date</th><th>Type</th><th>Account</th><th>Party / Notes</th><th style="text-align:right;">Amount</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let t of accounting.cashBankTransactions">
+                    <td>{{ t.transactionDateUtc | date:'dd MMM' }}</td>
+                    <td><strong>{{ t.transactionType }}</strong></td>
+                    <td>{{ t.account }}</td>
+                    <td>{{ t.partyName || t.notes || '—' }}</td>
+                    <td style="text-align:right; font-weight:700;" [style.color]="t.direction === 'In' ? '#16a34a' : '#dc2626'">
+                      {{ t.direction === 'In' ? '+' : '-' }}{{ currencySymbol }}{{ t.amount | number:'1.2-2' }}
+                    </td>
+                  </tr>
+                  <tr *ngIf="!accounting.cashBankTransactions?.length"><td colspan="5" style="text-align:center; padding:18px; color:#64748b;">No cash/bank transfers or capital logs in this period.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- LOG EXPENSE MODAL -->
+      <div class="acct-modal-backdrop" *ngIf="showExpenseModal">
+        <div class="acct-modal-card">
+          <h3 style="margin:0;">Log Business Expense</h3>
+          <input type="text" [(ngModel)]="expForm.title" placeholder="Expense title (e.g. Shop Rent, Electricity, Boxes) *" />
+          <select [(ngModel)]="expForm.bcpExpenseCategoryId">
+            <option [ngValue]="null">-- Select Category --</option>
+            <option *ngFor="let c of accounting?.expenseCategories" [ngValue]="c.id">{{ c.name }}</option>
+          </select>
+          <input type="number" min="0.01" step="0.01" [(ngModel)]="expForm.amount" placeholder="Amount *" />
+          <select [(ngModel)]="expForm.expenseType">
+            <option value="OneTime">One-Time Expense</option>
+            <option value="Recurring">Recurring Expense</option>
+          </select>
+          <select *ngIf="expForm.expenseType === 'Recurring'" [(ngModel)]="expForm.recurrenceInterval">
+            <option value="Daily">Daily</option>
+            <option value="Weekly">Weekly</option>
+            <option value="Monthly">Monthly</option>
+            <option value="Yearly">Yearly</option>
+          </select>
+          <select [(ngModel)]="expForm.paidFrom">
+            <option value="CashDrawer">Paid From: Cash Drawer (Till)</option>
+            <option value="Bank">Paid From: Business Bank</option>
+            <option value="OwnerPocket">Paid From: Owner Pocket</option>
+          </select>
+          <input type="text" [(ngModel)]="expForm.notes" placeholder="Notes / Vendor (Optional)" />
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="acct-btn" (click)="showExpenseModal = false">Cancel</button>
+            <button type="button" class="acct-btn primary" (click)="saveExpense()">Save Expense</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- CASH / BANK / CAPITAL MODAL -->
+      <div class="acct-modal-backdrop" *ngIf="showCashBankModal">
+        <div class="acct-modal-card">
+          <h3 style="margin:0;">Cash / Bank / Capital Entry</h3>
+          <select [(ngModel)]="cbForm.transactionType">
+            <option value="CashToBankDeposit">Deposit Cash from Drawer → Bank</option>
+            <option value="OwnerCapital">Owner Capital / Cash Float Injection (+)</option>
+            <option value="CustomerDeposit">Customer Advance Deposit (+)</option>
+            <option value="OpeningFloat">Opening Till Float (+)</option>
+            <option value="Withdrawal">Owner / Cash Withdrawal (−)</option>
+          </select>
+          <select *ngIf="cbForm.transactionType !== 'CashToBankDeposit'" [(ngModel)]="cbForm.account">
+            <option value="CashDrawer">Account: Cash Drawer (Till)</option>
+            <option value="Bank">Account: Business Bank</option>
+          </select>
+          <input type="number" min="0.01" step="0.01" [(ngModel)]="cbForm.amount" placeholder="Amount *" />
+          <input type="text" [(ngModel)]="cbForm.partyName" placeholder="Customer / Contributor Name (Optional)" />
+          <input type="text" [(ngModel)]="cbForm.notes" placeholder="Notes (Optional)" />
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="acct-btn" (click)="showCashBankModal = false">Cancel</button>
+            <button type="button" class="acct-btn primary" (click)="saveCashBank()">Save Entry</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- NEW EXPENSE CATEGORY MODAL -->
+      <div class="acct-modal-backdrop" *ngIf="showCatModal">
+        <div class="acct-modal-card">
+          <h3 style="margin:0;">New Expense Category</h3>
+          <input type="text" [(ngModel)]="newCatName" placeholder="Category name (e.g. Packaging, Cleaning) *" />
+          <input type="text" [(ngModel)]="newCatDesc" placeholder="Description (Optional)" />
+          <div style="display:flex; justify-content:flex-end; gap:8px;">
+            <button type="button" class="acct-btn" (click)="showCatModal = false">Cancel</button>
+            <button type="button" class="acct-btn primary" (click)="saveCategory()">Create</button>
+          </div>
+        </div>
+      </div>
     </div>
   `,
   styles: [`
@@ -369,6 +556,30 @@ interface ShareSlice {
     .btn-card-reset { text-align: left; font-family: inherit; width: 100%; }
     .stat-card.clickable { cursor: pointer; }
     .stat-card.clickable:hover { border-color: #0050e5; transform: translateY(-2px); box-shadow: 0 6px 16px rgba(0,80,229,0.08); }
+    .acct-section { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }
+    .acct-head-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff; border: 1px solid #e2e8f0; border-radius: 13px; padding: 16px; }
+    .period-pills { display: inline-flex; gap: 4px; background: #f1f5f9; padding: 3px; border-radius: 8px; }
+    .p-pill { border: none; background: transparent; padding: 6px 11px; border-radius: 6px; font-size: 12px; font-weight: 700; color: #475569; cursor: pointer; }
+    .p-pill.active { background: #0050e5; color: #fff; }
+    .acct-btn { border: 1px solid #cbd5e1; background: #fff; color: #0f172a; padding: 7px 12px; border-radius: 8px; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+    .acct-btn.primary { background: #0050e5; border-color: #0050e5; color: #fff; }
+    .due-banner { background: #fffbeb; border: 1px solid #fde68a; border-radius: 12px; padding: 12px 16px; color: #92400e; font-size: 13px; }
+    .acct-cards-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 900px) { .acct-cards-2 { grid-template-columns: 1fr; } }
+    .bal-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 13.5px; color: #334155; }
+    .bal-row.minus { color: #dc2626; }
+    .bal-row.sub { border-top: 1px dashed #e2e8f0; padding-top: 8px; margin-top: 4px; font-weight: 700; }
+    .bal-row.total { border-top: 2px solid #e2e8f0; padding-top: 10px; margin-top: 8px; font-size: 16px; color: #059669; }
+    .bal-row.total.neg { color: #dc2626; }
+    .bal-sub-detail { font-size: 11.5px; color: #64748b; }
+    .mini-acct-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .mini-acct-table th { text-align: left; padding: 8px; border-bottom: 1px solid #e2e8f0; color: #64748b; font-size: 11px; text-transform: uppercase; }
+    .mini-acct-table td { padding: 8px; border-bottom: 1px solid #f1f5f9; }
+    .del-x { border: none; background: transparent; color: #94a3b8; cursor: pointer; font-weight: 700; }
+    .del-x:hover { color: #dc2626; }
+    .acct-modal-backdrop { position: fixed; inset: 0; background: rgba(15,23,42,0.5); display: flex; align-items: center; justify-content: center; z-index: 2000; padding: 16px; }
+    .acct-modal-card { background: #fff; border-radius: 14px; padding: 20px; width: 100%; max-width: 440px; display: flex; flex-direction: column; gap: 10px; }
+    .acct-modal-card input, .acct-modal-card select { padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; }
 
     .stat-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .stat-lbl { font-size: 12px; font-weight: 700; color: #64748b; }
@@ -534,11 +745,103 @@ export class StoreStatisticsComponent {
   private maxBasketCount = 1;
   private maxWeekdayOrders = 1;
 
-  constructor(private api: ApiService) {}
+  acctPeriod: 'day' | 'week' | 'month' | 'year' = 'month';
+  accounting: any = null;
+  showExpenseModal = false;
+  showCashBankModal = false;
+  showCatModal = false;
+  expForm: any = { title: '', bcpExpenseCategoryId: null, amount: null, expenseType: 'OneTime', recurrenceInterval: 'Monthly', paidFrom: 'CashDrawer', notes: '' };
+  cbForm: any = { transactionType: 'CashToBankDeposit', account: 'CashDrawer', amount: null, partyName: '', notes: '' };
+  newCatName = '';
+  newCatDesc = '';
+
+  constructor(private api: ApiService, private toast: ToastService) {}
 
   onDateRangeChanged(filter: StoreDateFilter): void {
     this.currentFilter = filter;
     this.loadStatistics(filter.startDate, filter.endDate);
+    this.loadAccounting();
+  }
+
+  setAccountingPeriod(p: 'day' | 'week' | 'month' | 'year'): void {
+    this.acctPeriod = p;
+    this.loadAccounting();
+  }
+
+  loadAccounting(): void {
+    this.api.get<any>(`StoreAnalyticsApi/accounting/summary?period=${this.acctPeriod}`).subscribe({
+      next: (res) => {
+        if (res?.isSuccess) this.accounting = res.data;
+      }
+    });
+  }
+
+  saveExpense(): void {
+    if (!this.expForm.title?.trim() || !this.expForm.amount || this.expForm.amount <= 0) {
+      this.toast.warning('Enter expense title and positive amount.');
+      return;
+    }
+    this.api.post<any>('StoreAnalyticsApi/accounting/expenses', this.expForm).subscribe({
+      next: () => {
+        this.showExpenseModal = false;
+        this.expForm = { title: '', bcpExpenseCategoryId: null, amount: null, expenseType: 'OneTime', recurrenceInterval: 'Monthly', paidFrom: 'CashDrawer', notes: '' };
+        this.toast.success('Expense recorded.');
+        this.loadAccounting();
+      },
+      error: (err) => this.toast.error(err?.error?.message || 'Unable to save expense.')
+    });
+  }
+
+  postRecurring(id: string): void {
+    this.api.post<any>(`StoreAnalyticsApi/accounting/expenses/${id}/post-recurring`, {}).subscribe({
+      next: () => {
+        this.toast.success('Recurring expense posted.');
+        this.loadAccounting();
+      },
+      error: (err) => this.toast.error(err?.error?.message || 'Unable to post recurring expense.')
+    });
+  }
+
+  deleteExpense(id: string): void {
+    this.api.delete<any>(`StoreAnalyticsApi/accounting/expenses/${id}`).subscribe({
+      next: () => {
+        this.toast.success('Expense removed.');
+        this.loadAccounting();
+      }
+    });
+  }
+
+  saveCashBank(): void {
+    if (!this.cbForm.amount || this.cbForm.amount <= 0) {
+      this.toast.warning('Enter a positive amount.');
+      return;
+    }
+    this.api.post<any>('StoreAnalyticsApi/accounting/cash-bank', this.cbForm).subscribe({
+      next: () => {
+        this.showCashBankModal = false;
+        this.cbForm = { transactionType: 'CashToBankDeposit', account: 'CashDrawer', amount: null, partyName: '', notes: '' };
+        this.toast.success('Cash/Bank entry recorded.');
+        this.loadAccounting();
+      },
+      error: (err) => this.toast.error(err?.error?.message || 'Unable to record entry.')
+    });
+  }
+
+  saveCategory(): void {
+    if (!this.newCatName.trim()) {
+      this.toast.warning('Category name is required.');
+      return;
+    }
+    this.api.post<any>('StoreAnalyticsApi/accounting/expense-categories', { name: this.newCatName, description: this.newCatDesc }).subscribe({
+      next: () => {
+        this.showCatModal = false;
+        this.newCatName = '';
+        this.newCatDesc = '';
+        this.toast.success('Expense category created.');
+        this.loadAccounting();
+      },
+      error: (err) => this.toast.error(err?.error?.message || 'Unable to create category.')
+    });
   }
 
   scrollToBasketHistogram(): void {

@@ -1,0 +1,192 @@
+@page "/centralwks/helpdesk/api-keys"
+@model Ozikol.Central.Areas.Centralwks.Pages.Helpdesk.ApiKeysModel
+@{
+    ViewData["Title"] = "Page Help Authoring API Keys";
+    ViewData["BreadcrumbSection"] = "Helpdesk";
+}
+
+<div class="admin-page-header">
+    <div class="admin-title-group">
+        <h1 class="admin-title">Page Help Authoring Security Codes</h1>
+        <p class="admin-subtitle">Generate and manage security codes for remotely updating live Page Help guides via API.</p>
+    </div>
+    <div class="admin-actions">
+        <a href="/centralwks/helpdesk/articles" class="btn-admin btn-admin-secondary">
+            <span class="material-symbols-outlined" style="font-size: 16px;">menu_book</span>
+            Knowledge Base
+        </a>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.StatusMessage))
+{
+    <div style="background: rgba(59, 130, 246, 0.14); border: 1px solid rgba(59, 130, 246, 0.35); color: #1d4ed8; border-radius: 10px; padding: 12px 18px; margin-bottom: 20px; font-weight: 500;">
+        @Model.StatusMessage
+    </div>
+}
+
+@if (!string.IsNullOrWhiteSpace(Model.NewlyGeneratedRawKey))
+{
+    <div class="admin-card" style="padding: 20px; margin-bottom: 24px; border: 1.5px solid #16a34a; background: rgba(22, 163, 74, 0.08);">
+        <div style="display: flex; align-items: center; gap: 8px; font-weight: 700; color: #15803d; margin-bottom: 10px;">
+            <span class="material-symbols-outlined" style="font-size: 20px;">key</span>
+            <span>Copy Your New Security Code Now (shown once)</span>
+        </div>
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <code id="ozNewHelpKey" style="font-size: 14px; font-weight: 700; padding: 10px 14px; background: #ffffff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 8px;">@Model.NewlyGeneratedRawKey</code>
+            <button type="button" class="btn-admin btn-admin-primary" onclick="navigator.clipboard.writeText(document.getElementById('ozNewHelpKey').innerText); this.innerText='Copied!';">
+                <span class="material-symbols-outlined" style="font-size: 16px;">content_copy</span>
+                Copy Code
+            </button>
+        </div>
+        <div style="font-size: 12.5px; color: var(--admin-text-muted); margin-top: 12px;">
+            Endpoint: <code style="padding: 2px 6px; border-radius: 4px; background: rgba(15, 23, 42, 0.08);">POST @($"{Request.Scheme}://{Request.Host}/api/public/help-authoring/upsert")</code>
+            &nbsp;&bull;&nbsp; Header: <code style="padding: 2px 6px; border-radius: 4px; background: rgba(15, 23, 42, 0.08);">X-Help-Sync-Key</code>
+        </div>
+    </div>
+}
+
+<div class="admin-card" style="padding: 20px; margin-bottom: 24px;">
+    <h3 style="margin: 0 0 14px; font-size: 15px; font-weight: 700;">Generate New Security Code</h3>
+    <form method="post" asp-page-handler="Generate" style="display: flex; flex-wrap: wrap; gap: 14px; align-items: flex-end;">
+        <div style="flex: 2; min-width: 220px;">
+            <label style="display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; color: var(--admin-text-muted);">Label</label>
+            <input asp-for="NewLabel" class="form-control" placeholder="e.g. Live Docs Sync" />
+        </div>
+        <div style="flex: 1; min-width: 170px;">
+            <label style="display: block; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; color: var(--admin-text-muted);">Expires in Days (Optional)</label>
+            <input asp-for="ExpiryDays" type="number" min="1" class="form-control" placeholder="Never expires" />
+        </div>
+        <div>
+            <button type="submit" class="btn-admin btn-admin-primary" style="padding: 10px 18px;">
+                <span class="material-symbols-outlined" style="font-size: 16px;">add_circle</span>
+                Generate Security Code
+            </button>
+        </div>
+    </form>
+</div>
+
+<div class="admin-card" style="padding: 0; overflow: hidden;">
+    <div style="padding: 16px 20px; border-bottom: 1px solid var(--admin-card-border); font-weight: 700; font-size: 15px;">
+        Existing Security Codes
+    </div>
+    <div style="overflow-x: auto;">
+        <table class="admin-table" style="width: 100%; border-collapse: collapse;">
+            <thead>
+                <tr style="border-bottom: 1px solid var(--admin-card-border); background: rgba(255, 255, 255, 0.02);">
+                    <th style="padding: 12px 20px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--admin-text-muted);">Label</th>
+                    <th style="padding: 12px 14px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--admin-text-muted);">Prefix</th>
+                    <th style="padding: 12px 14px; text-align: center; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--admin-text-muted);">Status</th>
+                    <th style="padding: 12px 14px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--admin-text-muted);">Last Used</th>
+                    <th style="padding: 12px 14px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--admin-text-muted);">Expires</th>
+                    <th style="padding: 12px 14px; text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--admin-text-muted);">Created</th>
+                    <th style="padding: 12px 20px; text-align: right; font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--admin-text-muted);">Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (Model.Keys.Count == 0)
+                {
+                    <tr>
+                        <td colspan="7" style="padding: 36px; text-align: center; color: var(--admin-text-muted);">
+                            No security codes generated yet.
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    foreach (var k in Model.Keys)
+                    {
+                        var expired = k.ExpiresAtUtc.HasValue && k.ExpiresAtUtc.Value <= DateTime.UtcNow;
+                        <tr style="border-bottom: 1px solid var(--admin-card-border);">
+                            <td style="padding: 14px 20px; font-weight: 600;">@k.Label</td>
+                            <td style="padding: 14px 14px;"><code>@k.KeyPrefix...</code></td>
+                            <td style="padding: 14px 14px; text-align: center;">
+                                @if (!k.IsActive)
+                                {
+                                    <span style="display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(239, 68, 68, 0.14); color: #dc2626;">Revoked</span>
+                                }
+                                else if (expired)
+                                {
+                                    <span style="display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(245, 158, 11, 0.14); color: #d97706;">Expired</span>
+                                }
+                                else
+                                {
+                                    <span style="display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(16, 185, 129, 0.14); color: #059669;">Active</span>
+                                }
+                            </td>
+                            <td style="padding: 14px 14px; font-size: 12.5px; color: var(--admin-text-muted);">@(k.LastUsedAtUtc?.ToString("yyyy-MM-dd HH:mm 'UTC'") ?? "Never")</td>
+                            <td style="padding: 14px 14px; font-size: 12.5px; color: var(--admin-text-muted);">@(k.ExpiresAtUtc?.ToString("yyyy-MM-dd") ?? "Never")</td>
+                            <td style="padding: 14px 14px; font-size: 12.5px; color: var(--admin-text-muted);">@k.CreatedAtUtc.ToString("yyyy-MM-dd HH:mm")</td>
+                            <td style="padding: 14px 20px; text-align: right;">
+                                @if (k.IsActive)
+                                {
+                                    <form method="post" asp-page-handler="Revoke" style="display: inline;">
+                                        <input type="hidden" name="id" value="@k.Id" />
+                                        <button type="submit" class="btn-admin btn-admin-secondary" style="padding: 6px 12px; color: #dc2626; border-color: rgba(220, 38, 38, 0.3);" onclick="return confirm('Revoke this security code?')">Revoke</button>
+                                    </form>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="admin-card" style="padding: 20px; margin-top: 24px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px;">
+        <div>
+            <h3 style="margin: 0; font-size: 15px; font-weight: 700;">API Reference &amp; Payload Sample (For AI / Automation)</h3>
+            <p style="margin: 4px 0 0; font-size: 12.5px; color: var(--admin-text-muted);">
+                Share these endpoints, header, and JSON schema with any AI assistant or script to read or publish live Page Help guides.
+            </p>
+        </div>
+        <button type="button" class="btn-admin btn-admin-secondary" onclick="navigator.clipboard.writeText(document.getElementById('ozHelpPayloadSample').innerText); this.innerText='Copied!';">
+            <span class="material-symbols-outlined" style="font-size: 16px;">content_copy</span>
+            Copy Payload Sample
+        </button>
+    </div>
+
+    <div style="display: grid; gap: 8px; font-size: 12.5px; margin-bottom: 14px; padding: 12px 14px; border-radius: 8px; background: rgba(15, 23, 42, 0.04); border: 1px solid var(--admin-card-border);">
+        <div><strong>Header:</strong> <code>X-Help-Sync-Key: ozhelp_your_key_here</code> <span style="color: var(--admin-text-muted);">(or <code>Authorization: Bearer ozhelp_...</code>)</span></div>
+        <div><strong>Read Existing Guide:</strong> <code>GET @($"{Request.Scheme}://{Request.Host}/api/public/help-authoring/page?route=/store/console/orders")</code></div>
+        <div><strong>Create / Update Guide:</strong> <code>POST @($"{Request.Scheme}://{Request.Host}/api/public/help-authoring/upsert")</code></div>
+    </div>
+
+    <pre id="ozHelpPayloadSample" style="margin: 0; padding: 14px 16px; border-radius: 8px; background: #0f172a; color: #e2e8f0; font-size: 12px; line-height: 1.55; overflow-x: auto;">{
+  "routeKey": "/store/console/orders",
+  "featureSuite": "Store &amp; POS",
+  "pageTitle": "Live Order Queue",
+  "category": "Console",
+  "isPublished": true,
+  "shortSummary": "One-sentence summary shown in the top info callout of the Help Drawer.",
+  "overviewMarkdown": "## Live Order Queue\n\nDetailed markdown overview explaining how the page works.\n\n- Bullet points supported\n- **Bold** and `inline code` supported",
+  "actions": [
+    {
+      "trigger": "Accept",
+      "icon": "check_circle",
+      "description": "Confirm a pending order and move it into Preparing.",
+      "route": null
+    },
+    {
+      "trigger": "Send to Kitchen",
+      "icon": "restaurant",
+      "description": "Push food items to the Kitchen Display for preparation.",
+      "route": "/store/console/kitchen"
+    }
+  ],
+  "relatedRoutes": [
+    {
+      "title": "Counter POS",
+      "route": "/store/console/pos",
+      "icon": "point_of_sale"
+    },
+    {
+      "title": "Store Settings",
+      "route": "/store/console/settings",
+      "icon": "settings"
+    }
+  ]
+}</pre>
+</div>
