@@ -494,6 +494,36 @@ namespace Ozikol.MasterDomain.Models
         public string? AppBuilderDownloadBaseUrl { get; set; }
 
         /// <summary>
+        /// Gets or sets the Central Kudi SMS API token used for System SMS (OTP, phone verification, alerts).
+        /// Stored encrypted transparently at rest via AES-256-GCM.
+        /// </summary>
+        [MaxLength(500)]
+        public string? PlatformKudiSmsToken { get; set; }
+
+        /// <summary>
+        /// Gets or sets the approved Nigerian domestic Kudi SMS Sender ID (max 11 chars).
+        /// </summary>
+        [MaxLength(15)]
+        public string? PlatformKudiDomesticSenderId { get; set; }
+
+        /// <summary>
+        /// Gets or sets the approved International Kudi SMS Sender ID (max 11 chars).
+        /// </summary>
+        [MaxLength(15)]
+        public string? PlatformKudiInternationalSenderId { get; set; }
+
+        /// <summary>
+        /// Gets or sets the last fetched Kudi SMS wallet balance.
+        /// </summary>
+        [MaxLength(64)]
+        public string? PlatformKudiSmsBalance { get; set; }
+
+        /// <summary>
+        /// Gets or sets the UTC timestamp when the Kudi SMS balance was last refreshed.
+        /// </summary>
+        public DateTime? PlatformKudiSmsBalanceUpdatedUtc { get; set; }
+
+        /// <summary>
         /// Gets or sets the UTC timestamp when these settings were last modified.
         /// </summary>
         public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;

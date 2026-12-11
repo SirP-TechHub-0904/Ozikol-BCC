@@ -5245,12 +5245,15 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       const prodId = addCartBtn.getAttribute('data-oz-add-to-cart') || '';
       const prod = (this.storeNavContext?.products || []).find((p: any) => String(p.id) === prodId);
       if (prod) {
+        const wasInCart = this.cartService.getItems().some(i => i.productId === prod.id);
         this.cartService.addItem(prod, 1);
         const qty = this.cartService.getItems().find(i => i.productId === prod.id)?.quantity || 1;
-        addCartBtn.textContent = `✓ Added (${qty})`;
+        addCartBtn.textContent = `✓ Added (${qty}) +1`;
         addCartBtn.classList.remove('oz-btn-add');
         addCartBtn.classList.add('oz-btn-added');
-        this.toastService.success(`Added "${prod.title}" to cart.`);
+        if (!wasInCart) {
+          this.toastService.success(`Added "${prod.title}" to cart.`);
+        }
       }
       return;
     }
@@ -5335,11 +5338,11 @@ export class LandingComponent implements OnInit, OnDestroy, OnChanges {
       }
     }
 
-    // 4. Dynamic Form Submit Button Delegator
+    // 4. Dynamic Form Submit Button Delegator (skip Angular-managed forms such as Store Checkout / Account)
     const submitBtn = target.closest('button[type="submit"], input[type="submit"]') as HTMLElement;
     if (submitBtn) {
       const form = submitBtn.closest('form') as HTMLFormElement;
-      if (form) {
+      if (form && !form.closest('app-store-checkout, app-store-cart, app-store-customer-account, app-store-order-track, app-store-catalog, app-store-product-details')) {
         e.preventDefault();
         if (form.classList.contains('pub-form-body')) {
           this.handleCommitteeFormSubmit(form);

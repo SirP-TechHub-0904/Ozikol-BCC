@@ -27,10 +27,16 @@ namespace Ozikol_BCC.Domain.Models
 
         // Pricing & Inventory
         public decimal Price { get; set; }
+        /// <summary>Buying / wholesale cost price per selling unit used for COGS and net profit calculation.</summary>
+        public decimal CostPrice { get; set; } = 0m;
         public decimal? CompareAtPrice { get; set; } // Strikethrough price
         public string Currency { get; set; } = string.Empty;
+        [StringLength(120)]
         public string? Sku { get; set; }
+        [StringLength(120)]
         public string? Barcode { get; set; }
+        /// <summary>Indexed display sort order (1, 2, 3...) for scalable storefront &amp; admin ordering.</summary>
+        public int SortOrder { get; set; } = 0;
 
         // Media Gallery
         public string? CoverImageUrl { get; set; }
@@ -118,6 +124,16 @@ namespace Ozikol_BCC.Domain.Models
         /// Indicates whether this item appears on the Walk-In Counter POS quick-sale screen.
         /// </summary>
         public bool AvailableForPos { get; set; } = true;
+
+        /// <summary>
+        /// Optional product expiration date (used by perishable/expiry-tracked business categories).
+        /// </summary>
+        public DateTime? ExpiryDate { get; set; }
+
+        /// <summary>
+        /// Tracks when an expiry warning alert was last dispatched for this product.
+        /// </summary>
+        public DateTime? ExpiryAlertSentAtUtc { get; set; }
 
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
         public DateTime? UpdatedAtUtc { get; set; }

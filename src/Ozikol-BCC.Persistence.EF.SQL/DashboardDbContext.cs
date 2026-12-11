@@ -172,6 +172,12 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
     public DbSet<BcpProduct> BcpProducts { get; set; }
     public DbSet<BcpProductOrder> BcpProductOrders { get; set; }
     public DbSet<BcpProductOrderItem> BcpProductOrderItems { get; set; }
+    public DbSet<BcpPosSession> BcpPosSessions { get; set; }
+    public DbSet<BcpInventoryMovement> BcpInventoryMovements { get; set; }
+    public DbSet<BcpInventoryCategory> BcpInventoryCategories { get; set; }
+    public DbSet<BcpExpenseCategory> BcpExpenseCategories { get; set; }
+    public DbSet<BcpExpense> BcpExpenses { get; set; }
+    public DbSet<BcpCashBankTransaction> BcpCashBankTransactions { get; set; }
     public DbSet<BcpTenantPaymentSetting> BcpTenantPaymentSettings { get; set; }
     public DbSet<BcpTenantDeliverySetting> BcpTenantDeliverySettings { get; set; }
     public DbSet<BcpMarketingCampaign> BcpMarketingCampaigns { get; set; }
@@ -227,6 +233,13 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
     // --- BCP: Global Notifications & Message Templates ---
     public DbSet<BcpNotification> BcpNotifications { get; set; }
     public DbSet<BcpMessageTemplate> BcpMessageTemplates { get; set; }
+
+    // --- BCP: Standalone Broadcast & Communications Suite ---
+    public DbSet<BcpBroadcastSettings> BcpBroadcastSettings { get; set; }
+    public DbSet<BcpBroadcastContactList> BcpBroadcastContactLists { get; set; }
+    public DbSet<BcpBroadcastContact> BcpBroadcastContacts { get; set; }
+    public DbSet<BcpBroadcastCampaign> BcpBroadcastCampaigns { get; set; }
+    public DbSet<BcpBroadcastLog> BcpBroadcastLogs { get; set; }
 
     // --- BCP: E-Voting ---
     public DbSet<BcpElection> BcpElections { get; set; }
@@ -1020,6 +1033,39 @@ public class DashboardDbContext : IdentityDbContext<Profile, AppRole, string>
             .WithMany(c => c.Products)
             .HasForeignKey(p => p.BcpProductCategoryId)
             .OnDelete(DeleteBehavior.SetNull);
+
+        modelBuilder.Entity<BcpProduct>(entity =>
+        {
+            entity.Property(p => p.Price).HasColumnType("decimal(18,2)");
+            entity.Property(p => p.CostPrice).HasColumnType("decimal(18,2)");
+            entity.Property(p => p.CompareAtPrice).HasColumnType("decimal(18,2)");
+            entity.Property(p => p.Sku).HasMaxLength(120);
+            entity.Property(p => p.Barcode).HasMaxLength(120);
+            entity.HasIndex(p => new { p.PublishStatus, p.IsFeatured, p.SortOrder, p.CreatedAtUtc })
+                .HasDatabaseName("IX_BcpProducts_CatalogSort");
+            entity.HasIndex(p => p.Barcode).HasDatabaseName("IX_BcpProducts_Barcode");
+            entity.HasIndex(p => p.Sku).HasDatabaseName("IX_BcpProducts_Sku");
+        });
+
+        modelBuilder.Entity<BcpInventoryMovement>(entity =>
+        {
+            entity.Property(m => m.UnitCostPrice).HasColumnType("decimal(18,2)");
+            entity.Property(m => m.TotalCost).HasColumnType("decimal(18,2)");
+            entity.HasIndex(m => new { m.BcpProductId, m.CreatedAtUtc }).HasDatabaseName("IX_BcpInventoryMovements_ProductDate");
+            entity.HasIndex(m => new { m.MovementType, m.CreatedAtUtc }).HasDatabaseName("IX_BcpInventoryMovements_TypeDate");
+        });
+
+        modelBuilder.Entity<BcpExpense>(entity =>
+        {
+            entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+            entity.HasIndex(e => e.ExpenseDateUtc).HasDatabaseName("IX_BcpExpenses_Date");
+        });
+
+        modelBuilder.Entity<BcpCashBankTransaction>(entity =>
+        {
+            entity.Property(t => t.Amount).HasColumnType("decimal(18,2)");
+            entity.HasIndex(t => t.TransactionDateUtc).HasDatabaseName("IX_BcpCashBankTx_Date");
+        });
 
         // --- Finance Ledger ---
         // BcpFinanceCategoryId is optional: commerce/membership transactions may not have a finance category.

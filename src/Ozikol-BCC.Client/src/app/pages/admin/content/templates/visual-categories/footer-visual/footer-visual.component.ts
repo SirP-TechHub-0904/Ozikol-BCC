@@ -1436,6 +1436,24 @@ export class FooterVisualComponent implements OnInit {
 </a>`
     },
     {
+      label: 'Login Button',
+      token: `<a href="{{ LoginUrl }}" class="oz-footer-link oz-footer-login">
+  <i class="fa-solid fa-user"></i> {{ LoginText }}
+</a>`
+    },
+    {
+      label: 'Login Anchor',
+      token: `<a href="{{ LoginUrl }}">{{ LoginText }}</a>`
+    },
+    {
+      label: 'Login URL',
+      token: `{{ LoginUrl }}`
+    },
+    {
+      label: 'Login Text',
+      token: `{{ LoginText }}`
+    },
+    {
       label: 'Category Columns (Loop)',
       token: `{{#each FooterCategories}}
 <div class="oz-footer-col">

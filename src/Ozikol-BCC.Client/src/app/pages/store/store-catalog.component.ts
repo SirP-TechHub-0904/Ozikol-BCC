@@ -151,7 +151,7 @@ import { ContentHydrationService } from '../admin/content/templates/services/con
                 <div class="cart-action-wrap" *ngIf="getCartQty(p.id) > 0; else addBtnTpl">
                   <button type="button" (click)="addToCart(p)" class="btn-added-state" title="Added to cart — tap to add another">
                     <span class="material-symbols-outlined">check_circle</span>
-                    <span>Added ({{ getCartQty(p.id) }})</span>
+                    <span>Added ({{ getCartQty(p.id) }}) +1</span>
                   </button>
                   <a [routerLink]="isLandingMode ? '/checkout' : '/store/checkout'" class="btn-checkout-inline" title="Proceed to Checkout">
                     Checkout
@@ -363,6 +363,8 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
   private routeSub?: Subscription;
   private searchDebounceTimer: any;
   private readonly styleElementId = 'oz-store-catalog-tpl-css';
+  private readonly colsStyleElementId = 'oz-store-catalog-cols-css';
+  storeProductsPerRow = 4;
 
   get showTypeBadge(): boolean {
     return this.enabledProductTypes.length > 1;
@@ -410,6 +412,8 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
     this.scrollObserver?.disconnect();
     const el = document.getElementById(this.styleElementId);
     if (el) el.remove();
+    const colsEl = document.getElementById(this.colsStyleElementId);
+    if (colsEl) colsEl.remove();
   }
 
   private setupScrollObserver(): void {
@@ -467,6 +471,25 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
       document.head.appendChild(styleEl);
     }
     styleEl.textContent = css || '';
+    this.injectStoreColsCss();
+  }
+
+  private injectStoreColsCss(): void {
+    const cols = Math.min(6, Math.max(1, Number(this.storeProductsPerRow) || 4));
+    let styleEl = document.getElementById(this.colsStyleElementId) as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = this.colsStyleElementId;
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = `
+      @media (min-width: 901px) {
+        .oz-scat-grid,
+        .products-grid {
+          grid-template-columns: repeat(${cols}, minmax(0, 1fr)) !important;
+        }
+      }
+    `;
   }
 
   private rebuildHydratedCatalog(): void {
@@ -551,6 +574,7 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
     const addBtn = target.closest('[data-oz-add-to-cart]') as HTMLElement | null;
     if (addBtn) {
       event.preventDefault();
+      event.stopPropagation();
       const pid = addBtn.getAttribute('data-oz-add-to-cart');
       const prod = this.products.find(p => p.id === pid);
       if (prod) {
@@ -563,6 +587,7 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
     const buyBtn = target.closest('[data-oz-buy-now]') as HTMLElement | null;
     if (buyBtn) {
       event.preventDefault();
+      event.stopPropagation();
       const pid = buyBtn.getAttribute('data-oz-buy-now');
       const prod = this.products.find(p => p.id === pid);
       if (prod) {
@@ -634,6 +659,10 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
           this.storeDisplayName = res.data.storeDisplayName || '';
           this.isLandingMode = res.data.storeOperatingMode === 'landing';
           this.activeBannerConfig = res.data.activeBanner || null;
+          if (Number(res.data.storeProductsPerRow) >= 1) {
+            this.storeProductsPerRow = Math.min(6, Math.max(1, Number(res.data.storeProductsPerRow)));
+            this.injectStoreColsCss();
+          }
           if (this.activeCatalogTemplate) {
             this.rebuildHydratedCatalog();
           }
@@ -672,6 +701,10 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
         this.currencyCode = res?.data?.currencyCode || '';
         if (Array.isArray(res?.data?.enabledProductTypes) && res.data.enabledProductTypes.length > 0) {
           this.enabledProductTypes = res.data.enabledProductTypes;
+        }
+        if (Number(res?.data?.storeProductsPerRow) >= 1) {
+          this.storeProductsPerRow = Math.min(6, Math.max(1, Number(res.data.storeProductsPerRow)));
+          this.injectStoreColsCss();
         }
         if (this.activeCatalogTemplate) {
           this.rebuildHydratedCatalog();
@@ -722,8 +755,11 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   addToCart(product: any): void {
+    const wasInCart = this.cartService.getItems().some(i => i.productId === product.id);
     this.cartService.addItem(product, 1);
-    this.toast.success(`"${product.title}" added to cart.`);
+    if (!wasInCart) {
+      this.toast.success(`"${product.title}" added to cart.`);
+    }
   }
 
   getTypeIcon(type: number): string {

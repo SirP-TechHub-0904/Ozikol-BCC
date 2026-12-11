@@ -73,6 +73,17 @@ namespace Ozikol_BCC.Domain.Models
         [StringLength(30)]
         public string OrderChannel { get; set; } = "Online";
 
+        /// <summary>Optional ID of the <see cref="BcpPosSession"/> in which this Counter POS order was processed.</summary>
+        public Guid? PosSessionId { get; set; }
+
+        /// <summary>AspNetUsers ID of the cashier/staff member who processed this Counter POS order.</summary>
+        [StringLength(450)]
+        public string? CashierUserId { get; set; }
+
+        /// <summary>Full display name of the cashier/staff member who processed this Counter POS order.</summary>
+        [StringLength(200)]
+        public string? CashierName { get; set; }
+
         /// <summary>
         /// Selected fulfillment method: "ClickAndCollect", "LocalDelivery", "ThirdPartyCourier", or "StandardShipping".
         /// </summary>

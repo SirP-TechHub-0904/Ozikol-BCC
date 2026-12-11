@@ -21,6 +21,8 @@ namespace Ozikol_BCC.Domain.Models
         public ProductType ProductType { get; set; } = ProductType.Physical;
 
         public decimal UnitPrice { get; set; }
+        /// <summary>Gets or sets the unit buying/cost price snapshotted at sale time for accurate COGS and net profit.</summary>
+        public decimal UnitCostPrice { get; set; } = 0m;
         public int Quantity { get; set; } = 1;
         public decimal TotalPrice { get; set; }
 

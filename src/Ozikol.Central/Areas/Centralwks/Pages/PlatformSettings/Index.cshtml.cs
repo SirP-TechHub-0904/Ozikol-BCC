@@ -243,6 +243,24 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.PlatformSettings
             [MaxLength(500)]
             public string? CloudflareDnsApiToken { get; set; }
 
+            /// <summary>Gets or sets Central Kudi SMS API token for System SMS (OTP, phone verification, alerts).</summary>
+            [MaxLength(500)]
+            public string? PlatformKudiSmsToken { get; set; }
+
+            /// <summary>Gets or sets approved Nigerian domestic Kudi SMS Sender ID (max 11 chars).</summary>
+            [MaxLength(15)]
+            public string? PlatformKudiDomesticSenderId { get; set; }
+
+            /// <summary>Gets or sets approved International Kudi SMS Sender ID (max 11 chars).</summary>
+            [MaxLength(15)]
+            public string? PlatformKudiInternationalSenderId { get; set; }
+
+            /// <summary>Gets or sets the last fetched Kudi SMS wallet balance.</summary>
+            public string? PlatformKudiSmsBalance { get; set; }
+
+            /// <summary>Gets or sets when the Kudi SMS balance was last refreshed (UTC).</summary>
+            public DateTime? PlatformKudiSmsBalanceUpdatedUtc { get; set; }
+
             /// <summary>Gets or sets whether Central Paystack checkout is enabled for workspace capability subscriptions &amp; renewals.</summary>
             public bool EnablePaystack { get; set; } = true;
 
@@ -406,6 +424,11 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.PlatformSettings
                 MailcowSmtpPort = settings.MailcowSmtpPort > 0 ? settings.MailcowSmtpPort : 587,
                 CloudflareZoneId = settings.CloudflareZoneId,
                 CloudflareDnsApiToken = settings.CloudflareDnsApiToken,
+                PlatformKudiSmsToken = settings.PlatformKudiSmsToken,
+                PlatformKudiDomesticSenderId = settings.PlatformKudiDomesticSenderId,
+                PlatformKudiInternationalSenderId = settings.PlatformKudiInternationalSenderId,
+                PlatformKudiSmsBalance = settings.PlatformKudiSmsBalance,
+                PlatformKudiSmsBalanceUpdatedUtc = settings.PlatformKudiSmsBalanceUpdatedUtc,
                 EnablePaystack = settings.EnablePaystack,
                 PaystackPublicKey = settings.PaystackPublicKey,
                 PaystackSecretKey = settings.PaystackSecretKey,
@@ -529,6 +552,13 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.PlatformSettings
                 settings.CloudflareDnsApiToken = Input.CloudflareDnsApiToken.Trim();
             }
 
+            if (!string.IsNullOrWhiteSpace(Input.PlatformKudiSmsToken) && !IsMasked(Input.PlatformKudiSmsToken))
+            {
+                settings.PlatformKudiSmsToken = Input.PlatformKudiSmsToken.Trim();
+            }
+            settings.PlatformKudiDomesticSenderId = Input.PlatformKudiDomesticSenderId?.Trim();
+            settings.PlatformKudiInternationalSenderId = Input.PlatformKudiInternationalSenderId?.Trim();
+
             settings.EnablePaystack = Input.EnablePaystack;
             settings.PaystackPublicKey = Input.PaystackPublicKey?.Trim();
             if (!string.IsNullOrWhiteSpace(Input.PaystackSecretKey))
@@ -640,6 +670,233 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.PlatformSettings
             {
                 return new JsonResult(new { success = false, message = $"Paystack connection error: {ex.Message}" });
             }
+        }
+
+        /// <summary>
+        /// Handles AJAX POST request to confirm Kudi SMS API token connectivity and live balance.
+        /// </summary>
+        public async Task<IActionResult> OnPostTestKudiConnectionAsync([FromForm] string? apiToken)
+        {
+            var settings = await _context.MasterPlatformSettings.FirstOrDefaultAsync();
+            var targetToken = (!string.IsNullOrWhiteSpace(apiToken) && !IsMasked(apiToken))
+                ? apiToken.Trim()
+                : settings?.PlatformKudiSmsToken?.Trim();
+
+            if (string.IsNullOrWhiteSpace(targetToken))
+                return new JsonResult(new { success = false, message = "Enter or save a Kudi SMS API token first." });
+
+            try
+            {
+                using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+                using var content = new System.Net.Http.MultipartFormDataContent();
+                content.Add(new System.Net.Http.StringContent(targetToken), "token");
+
+                var resp = await http.PostAsync("https://my.kudisms.net/api/balance", content);
+                var body = await resp.Content.ReadAsStringAsync();
+
+                // Fallback to JSON body if Kudi endpoint expects JSON
+                if (body.Contains("missing parameters", StringComparison.OrdinalIgnoreCase))
+                {
+                    var jsonPayload = System.Text.Json.JsonSerializer.Serialize(new { token = targetToken });
+                    using var jsonContent = new System.Net.Http.StringContent(jsonPayload, System.Text.Encoding.UTF8, "application/json");
+                    resp = await http.PostAsync("https://my.kudisms.net/api/balance", jsonContent);
+                    body = await resp.Content.ReadAsStringAsync();
+                }
+
+                string? extractedBalance = null;
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(body);
+                    var root = doc.RootElement;
+                    var status = root.TryGetProperty("status", out var s) ? s.GetString() : null;
+                    var msg = root.TryGetProperty("msg", out var m) ? m.ToString()
+                        : root.TryGetProperty("message", out var m2) ? m2.ToString()
+                        : root.TryGetProperty("balance", out var b) ? b.ToString()
+                        : body;
+
+                    if (string.Equals(status, "error", StringComparison.OrdinalIgnoreCase))
+                        return new JsonResult(new { success = false, message = $"Kudi SMS rejected token: {msg}" });
+
+                    if (resp.IsSuccessStatusCode)
+                    {
+                        extractedBalance = root.TryGetProperty("balance", out var balProp) ? balProp.ToString() : msg;
+                    }
+                }
+                catch
+                {
+                    if (resp.IsSuccessStatusCode)
+                        extractedBalance = body;
+                }
+
+                if (resp.IsSuccessStatusCode && extractedBalance != null)
+                {
+                    var nowUtc = DateTime.UtcNow;
+                    if (settings != null)
+                    {
+                        settings.PlatformKudiSmsBalance = extractedBalance.Length > 64 ? extractedBalance[..64] : extractedBalance;
+                        settings.PlatformKudiSmsBalanceUpdatedUtc = nowUtc;
+                        await _context.SaveChangesAsync();
+                    }
+                    return new JsonResult(new
+                    {
+                        success = true,
+                        balance = extractedBalance,
+                        updatedUtc = nowUtc.ToString("MMM dd, HH:mm 'UTC'"),
+                        message = $"Connected to Kudi SMS! Balance: {extractedBalance}"
+                    });
+                }
+
+                return new JsonResult(new { success = false, message = $"Kudi SMS returned HTTP {(int)resp.StatusCode}: {body}" });
+            }
+            catch (Exception ex)
+            {
+                return new JsonResult(new { success = false, message = $"Kudi SMS connection error: {ex.Message}" });
+            }
+        }
+
+        /// <summary>
+        /// Handles AJAX POST request to verify a Domestic (+234) or International Sender ID via Kudi SMS.
+        /// </summary>
+        public async Task<IActionResult> OnPostVerifyKudiSenderIdAsync(
+            [FromForm] string? apiToken,
+            [FromForm] string? senderId,
+            [FromForm] string? scope,
+            [FromForm] string? testPhone)
+        {
+            var settings = await _context.MasterPlatformSettings.AsNoTracking().FirstOrDefaultAsync();
+            var targetToken = (!string.IsNullOrWhiteSpace(apiToken) && !IsMasked(apiToken))
+                ? apiToken.Trim()
+                : settings?.PlatformKudiSmsToken?.Trim();
+
+            if (string.IsNullOrWhiteSpace(targetToken))
+                return new JsonResult(new { success = false, message = "Enter or save a Kudi SMS API token first." });
+
+            var isIntl = string.Equals(scope, "international", StringComparison.OrdinalIgnoreCase);
+            var cleanSender = (senderId ?? (isIntl ? settings?.PlatformKudiInternationalSenderId : settings?.PlatformKudiDomesticSenderId) ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(cleanSender) || cleanSender.Length > 11)
+                return new JsonResult(new { success = false, message = "Enter a valid Sender ID (1 to 11 characters)." });
+
+            var digits = new string((testPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+            if (digits.StartsWith("00", StringComparison.Ordinal)) digits = digits[2..];
+            if (!isIntl && digits.Length == 11 && digits.StartsWith("0", StringComparison.Ordinal))
+                digits = "234" + digits[1..];
+
+            if (string.IsNullOrWhiteSpace(digits) || digits.Length < 7)
+                return new JsonResult(new { success = false, message = "Enter a valid test phone number to verify this Sender ID." });
+
+            if (!isIntl && !digits.StartsWith("234", StringComparison.Ordinal))
+                return new JsonResult(new { success = false, message = "Domestic verification requires a Nigerian number (+234 / 080...)." });
+
+            if (isIntl && digits.StartsWith("234", StringComparison.Ordinal))
+                return new JsonResult(new { success = false, message = "International verification requires a non-Nigerian number (e.g. +44..., +1...)." });
+
+            try
+            {
+                using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+                string url;
+                var form = new Dictionary<string, string>
+                {
+                    ["token"] = targetToken,
+                    ["senderID"] = cleanSender,
+                    ["recipients"] = digits,
+                    ["message"] = $"Ozikol Kudi SMS {(isIntl ? "International" : "Domestic")} Sender ID ({cleanSender}) verification."
+                };
+
+                if (!isIntl)
+                {
+                    url = "https://my.kudisms.net/api/sms";
+                    form["gateway"] = "2";
+                }
+                else
+                {
+                    url = "https://my.kudisms.net/api/intcomposesms";
+                    var cResp = await http.GetAsync($"https://my.kudisms.net/api/getcountry?token={Uri.EscapeDataString(targetToken)}");
+                    var cBody = await cResp.Content.ReadAsStringAsync();
+                    var countryId = ResolveKudiCountryId(cBody, digits);
+                    if (string.IsNullOrWhiteSpace(countryId))
+                        return new JsonResult(new { success = false, message = $"Could not match '{digits}' to a supported Kudi /getcountry destination." });
+                    form["country_id"] = countryId;
+                }
+
+                using var content = new System.Net.Http.MultipartFormDataContent();
+                foreach (var kv in form)
+                {
+                    content.Add(new System.Net.Http.StringContent(kv.Value), kv.Key);
+                }
+                var resp = await http.PostAsync(url, content);
+                var body = await resp.Content.ReadAsStringAsync();
+
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(body);
+                    var root = doc.RootElement;
+                    var status = root.TryGetProperty("status", out var s) ? s.GetString() : null;
+                    var errCode = root.TryGetProperty("error_code", out var ec) ? ec.ToString() : null;
+                    var msg = root.TryGetProperty("msg", out var m) ? m.ToString() : body;
+
+                    if (string.Equals(status, "error", StringComparison.OrdinalIgnoreCase) || (!string.IsNullOrWhiteSpace(errCode) && errCode != "000" && errCode != "0"))
+                    {
+                        var friendly = errCode switch
+                        {
+                            "105" => "Sender ID is blocked on Kudi SMS (105).",
+                            "106" => "Sender ID does not exist on your Kudi SMS account (106).",
+                            "111" => "Only an approved promotional Sender ID is allowed (111).",
+                            "188" => "Sender ID is unapproved on Kudi SMS (188).",
+                            "100" => "Invalid Kudi SMS API token (100).",
+                            _ => $"{msg} (code: {errCode})"
+                        };
+                        return new JsonResult(new { success = false, message = friendly });
+                    }
+
+                    if (string.Equals(status, "success", StringComparison.OrdinalIgnoreCase) || resp.IsSuccessStatusCode)
+                        return new JsonResult(new { success = true, message = $"Sender ID '{cleanSender}' verified & test SMS dispatched to {digits}!" });
+                }
+                catch { }
+
+                return resp.IsSuccessStatusCode
+                    ? new JsonResult(new { success = true, message = $"Sender ID '{cleanSender}' verified ({body})." })
+                    : new JsonResult(new { success = false, message = $"Kudi SMS returned HTTP {(int)resp.StatusCode}: {body}" });
+            }
+            catch (Exception ex)
+            {
+                return new JsonResult(new { success = false, message = $"Verification error: {ex.Message}" });
+            }
+        }
+
+        private static string? ResolveKudiCountryId(string json, string digits)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var arr = doc.RootElement;
+                if (arr.ValueKind == System.Text.Json.JsonValueKind.Object)
+                {
+                    if (arr.TryGetProperty("data", out var d) && d.ValueKind == System.Text.Json.JsonValueKind.Array) arr = d;
+                    else if (arr.TryGetProperty("countries", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.Array) arr = c;
+                }
+                if (arr.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
+
+                string? bestId = null;
+                int bestLen = -1;
+                foreach (var item in arr.EnumerateArray())
+                {
+                    string? id = null;
+                    foreach (var k in new[] { "country_id", "id" })
+                        if (item.TryGetProperty(k, out var v) && v.ValueKind != System.Text.Json.JsonValueKind.Null) { id = v.ToString().Trim(); break; }
+
+                    string? dial = null;
+                    foreach (var k in new[] { "phonecode", "dial_code", "country_code", "code" })
+                        if (item.TryGetProperty(k, out var v) && v.ValueKind != System.Text.Json.JsonValueKind.Null) { dial = new string(v.ToString().Where(char.IsDigit).ToArray()); break; }
+
+                    if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(dial) && digits.StartsWith(dial, StringComparison.Ordinal) && dial.Length > bestLen)
+                    {
+                        bestLen = dial.Length;
+                        bestId = id;
+                    }
+                }
+                return bestId;
+            }
+            catch { return null; }
         }
 
         /// <summary>

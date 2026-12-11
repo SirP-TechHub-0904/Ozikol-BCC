@@ -249,7 +249,9 @@ function getEquivalentScopeKeys(targetScope: string): string[] {
     case 'broadcaststudio':
     case 'systembroadcast':
     case 'systembroadcasts':
-      return ['broadcast', 'broadcastcommunications', 'broadcaststudio', 'systembroadcast', 'systembroadcasts'];
+    case 'bcpmasscommunication':
+    case 'masscommunication':
+      return ['broadcast', 'broadcastcommunications', 'broadcaststudio', 'systembroadcast', 'systembroadcasts', 'bcpmasscommunication', 'masscommunication'];
     case 'workforceshifts':
     case 'workforcerotascheduling':
     case 'bcpstaffrota':
@@ -390,6 +392,7 @@ export function getParentFeatureForSubRole(subRoleKey: string): string | null {
   if (lower.startsWith('store.')) return 'bcp-store-ecommerce';
   if (lower.startsWith('workforce.')) return 'bcp-staff-rota';
   if (lower.startsWith('workspace.')) return 'bcp-workspace';
+  if (lower.startsWith('broadcast.')) return 'bcp-mass-communication';
   return null;
 }
 
@@ -406,15 +409,19 @@ export function hasSubRoleAccess(subRoleKey: string, roles?: string[]): boolean 
     return true;
   }
 
-  // 1. Direct sub-role check (exact key match)
+  // 1. Direct sub-role check (exact key match + legacy Store.OrdersPos compatibility)
   const cleanSub = (subRoleKey || '').trim().toLowerCase().replace(/[\s\-_]/g, '');
+  const validSubMatches = new Set<string>([cleanSub]);
+  if (cleanSub === 'store.orders' || cleanSub === 'store.pos') {
+    validSubMatches.add('store.orderspos');
+  }
   for (const r of userRoles) {
     if (!r || typeof r !== 'string') continue;
     const parts = r.split(':').map(p => p.trim().toLowerCase().replace(/[\s\-_]/g, ''));
-    if (parts.length === 2 && ['featureedit', 'featureeditor', 'readonly', 'globaledit', 'globaleditor'].includes(parts[0]) && parts[1] === cleanSub) {
+    if (parts.length === 2 && ['featureedit', 'featureeditor', 'readonly', 'globaledit', 'globaleditor'].includes(parts[0]) && validSubMatches.has(parts[1])) {
       return true;
     }
-    if (parts.length >= 3 && parts[2] !== 'none' && parts[1] === cleanSub) {
+    if (parts.length >= 3 && parts[2] !== 'none' && validSubMatches.has(parts[1])) {
       return true;
     }
   }
@@ -450,6 +457,9 @@ export function canEditSubRole(subRoleKey: string, roles?: string[]): boolean {
   const parentCode = getParentFeatureForSubRole(subRoleKey);
   const parentAliases = parentCode ? getEquivalentScopeKeys(parentCode) : [];
   const validTargets = new Set<string>([cleanSub, ...parentAliases]);
+  if (cleanSub === 'store.orders' || cleanSub === 'store.pos') {
+    validTargets.add('store.orderspos');
+  }
 
   for (const r of userRoles) {
     if (!r || typeof r !== 'string') continue;
@@ -601,7 +611,8 @@ export function hasUserRole(targetRole: string, roles?: string[]): boolean {
 export function resolveFeatureScopeFromUrl(cleanUrl: string): string | null {
   if (!cleanUrl) return null;
   if (cleanUrl.startsWith('/dashboard/console') || cleanUrl === '/dashboard/console' || cleanUrl === '/admin/dashboard') return 'dashboard';
-  if (cleanUrl.startsWith('/broadcast') || cleanUrl.startsWith('/admin/broadcast')) return 'broadcast';
+  if (cleanUrl.startsWith('/broadcast/logs')) return 'Broadcast.Logs';
+  if (cleanUrl.startsWith('/broadcast') || cleanUrl.startsWith('/admin/broadcast')) return 'Broadcast.Studio';
   if (!cleanUrl.startsWith('/workforce/workspace') &&
       !cleanUrl.startsWith('/workforce/onboarding') &&
       !cleanUrl.startsWith('/workforce/my-shifts') &&
@@ -807,8 +818,8 @@ export function getReturnUrlForRole(roles?: string[]): string {
     return '/identity/console/dashboard';
   }
 
-  if (hasFeatureScope('broadcast', userRoles)) {
-    return '/broadcast/console';
+  if (hasFeatureScope('broadcast', userRoles) || hasFeatureScope('bcp-mass-communication', userRoles)) {
+    return '/broadcast/studio';
   }
 
   if (hasFeatureScope('billingmanager', userRoles) || hasFeatureScope('billing', userRoles)) {

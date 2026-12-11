@@ -194,6 +194,12 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                   <input type="number" step="0.01" [(ngModel)]="model.weightKg" name="weightKg" class="form-control" />
                 </div>
               </div>
+              <div class="form-row-2" *ngIf="enableProductExpiryDate">
+                <div class="form-group">
+                  <label class="form-label">Expiry Date (Optional)</label>
+                  <input type="date" [ngModel]="model.expiryDate ? (model.expiryDate | slice:0:10) : ''" (ngModelChange)="model.expiryDate = $event || null" name="expiryDate" class="form-control" />
+                </div>
+              </div>
               <div class="form-row-2">
                 <div class="form-group checkbox-group">
                   <label class="checkbox-label">
@@ -436,6 +442,24 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                 step="0.01"
                 [(ngModel)]="model.compareAtPrice"
                 name="compareAtPrice"
+                class="form-control"
+              />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label">
+                Buying / Cost Price ({{ currencySymbol }})
+                <small *ngIf="model.price > 0 && model.costPrice > 0" style="color:#059669; font-weight:700; margin-left:6px;">
+                  Profit: {{ currencySymbol }}{{ (model.price - model.costPrice) | number:'1.2-2' }}/unit
+                </small>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [(ngModel)]="model.costPrice"
+                name="costPrice"
+                placeholder="0.00 (wholesale/cost per unit)"
                 class="form-control"
               />
             </div>
@@ -690,6 +714,7 @@ export class ProductEditComponent implements OnInit {
   enabledProductTypes: number[] = [2];
   enableProductWeight = false;
   enableProductSkuAndBarcode = false;
+  enableProductExpiryDate = false;
   isFoodAndBeverage = false;
   storeEnableDelivery = true;
   storeEnablePickup = true;
@@ -826,6 +851,7 @@ export class ProductEditComponent implements OnInit {
         this.currencySymbol = res?.data?.currencySymbol || '';
         this.enableProductWeight = !!res?.data?.enableProductWeight;
         this.enableProductSkuAndBarcode = !!res?.data?.enableProductSkuAndBarcode;
+        this.enableProductExpiryDate = !!res?.data?.enableProductExpiryDate;
         this.isFoodAndBeverage = !!res?.data?.isFoodAndBeverage;
         if (res?.data?.enableDelivery !== undefined) this.storeEnableDelivery = !!res.data.enableDelivery;
         if (res?.data?.enablePickup !== undefined) this.storeEnablePickup = !!res.data.enablePickup;

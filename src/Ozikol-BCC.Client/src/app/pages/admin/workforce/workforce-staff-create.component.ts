@@ -109,7 +109,7 @@ import { PhoneInputComponent } from '../../../shared/components/phone-input/phon
             </div>
 
             <div class="form-group phone-group-wrapper">
-              <label class="form-label">Phone Number <span class="required">*</span></label>
+              <label class="form-label">Phone Number <span style="color: #94a3b8; font-weight: 400;">(Optional)</span></label>
               <app-phone-input [(phoneNumber)]="model.phoneNumber" [defaultCurrency]="currencyCode"></app-phone-input>
             </div>
 
@@ -653,10 +653,6 @@ export class WorkforceStaffCreateComponent implements OnInit {
       this.toast.warning('Email Address is required.');
       return;
     }
-    if (!this.model.phoneNumber.trim()) {
-      this.toast.warning('Phone Number is required.');
-      return;
-    }
 
     // Validate required custom fields
     for (const f of this.filteredFields) {
@@ -681,7 +677,7 @@ export class WorkforceStaffCreateComponent implements OnInit {
       firstName: this.model.firstName.trim(),
       lastName: this.model.lastName.trim(),
       email: this.model.email.trim(),
-      phoneNumber: this.model.phoneNumber.trim(),
+      phoneNumber: this.model.phoneNumber.trim() || null,
       jobTitle: cleanJobTitle,
       staffTypeId: this.model.staffTypeId || null,
       staffTypeName: cleanStaffType,

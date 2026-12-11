@@ -218,13 +218,27 @@ export interface PageHeaderButton {
         display: flex;
         width: 100%;
         flex-wrap: wrap;
+        gap: 8px;
+      }
+      .bcp-page-actions.btn-group-outlined {
+        border: none;
+        background: transparent;
+        box-shadow: none;
+        overflow: visible;
       }
       .btn-custom {
-        flex: 1 1 calc(50% - 1px);
+        flex: 1 1 calc(50% - 4px);
         justify-content: center;
         padding: 8px 10px;
         font-size: 11.5px;
         white-space: nowrap;
+        border: 1px solid var(--md-sys-color-outline);
+        border-radius: 8px;
+        background: var(--md-sys-color-surface);
+        box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+      }
+      .btn-custom:last-child {
+        border-right: 1px solid var(--md-sys-color-outline);
       }
     }
 

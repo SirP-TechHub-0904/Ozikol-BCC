@@ -181,6 +181,9 @@ export class WorkforceService {
   private readonly _openShiftsCount = new BehaviorSubject<number>(0);
   public readonly openShiftsCount$ = this._openShiftsCount.asObservable();
 
+  private readonly _pendingShiftsCount = new BehaviorSubject<number>(0);
+  public readonly pendingShiftsCount$ = this._pendingShiftsCount.asObservable();
+
   private readonly _staffMessagesCount = new BehaviorSubject<number>(0);
   public readonly staffMessagesCount$ = this._staffMessagesCount.asObservable();
 
@@ -194,6 +197,27 @@ export class WorkforceService {
 
   public setOpenShiftsCount(count: number): void {
     this._openShiftsCount.next(Math.max(0, count));
+  }
+
+  public setPendingShiftsCount(count: number): void {
+    this._pendingShiftsCount.next(Math.max(0, count));
+  }
+
+  public refreshPendingShiftsCount(): void {
+    this.apiService.get<any>('workforce/shifts/my').subscribe({
+      next: (res: any) => {
+        if (res?.isSuccess && Array.isArray(res.data)) {
+          const pending = res.data.filter((s: any) =>
+            !s.isConfirmedByGuard &&
+            s.assignmentMode !== 'Mandatory' &&
+            s.status !== 'ClaimPending' &&
+            s.status !== 'PendingClaim'
+          ).length;
+          this._pendingShiftsCount.next(pending);
+        }
+      },
+      error: () => {}
+    });
   }
 
   public setStaffMessagesCount(count: number): void {

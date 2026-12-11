@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -157,12 +159,26 @@ public class DatabaseBackupService : IDatabaseBackupService
         logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] 📋 Target scopes identified: {targets.Count} database(s) to process.");
 
         int successCount = 0;
+        int skippedCount = 0;
         int failedCount = 0;
+        bool isScheduledRun = backupType.StartsWith("Scheduled", StringComparison.OrdinalIgnoreCase);
 
         foreach (var (tKey, dbName) in targets)
         {
             try
             {
+                if (isScheduledRun)
+                {
+                    var (shouldSkip, skipReason) = await ShouldSkipUnchangedScheduledBackupAsync(tKey, dbName, cancellationToken);
+                    if (shouldSkip)
+                    {
+                        skippedCount++;
+                        logs.Add($"   ├── ⏭️ [{dbName}]: {skipReason} — skipped.");
+                        _logger.LogInformation("⏭️ [Backup] Skipped unchanged database [{DatabaseName}] during {BackupType}: {Reason}", dbName, backupType, skipReason);
+                        continue;
+                    }
+                }
+
                 logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] ⏳ Processing snapshot for [{dbName}] (Scope: {tKey})...");
                 var record = await CreateBackupAsync(tKey, dbName, backupType, cancellationToken);
 
@@ -175,6 +191,11 @@ public class DatabaseBackupService : IDatabaseBackupService
                 {
                     successCount++;
                     logs.Add($"   ├── ℹ️ [{dbName}]: Completed on local disk ({FormatBytes(record.CompressedSizeBytes)}). Note: {record.ErrorMessage ?? "Local copy retained."}");
+                }
+                else if (record.Status == "InProgress")
+                {
+                    successCount++;
+                    logs.Add($"   ├── ⏳ [{dbName}]: Queued and running in background.");
                 }
                 else
                 {
@@ -202,7 +223,7 @@ public class DatabaseBackupService : IDatabaseBackupService
             logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] ⚠️ Prune warning: {pruneEx.Message}");
         }
 
-        logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] 🏁 Backup cycle finished: {successCount} succeeded, {failedCount} failed.");
+        logs.Add($"[{DateTime.UtcNow:HH:mm:ss} UTC] 🏁 Backup cycle finished: {successCount} ran, {skippedCount} skipped (unchanged), {failedCount} failed.");
         return (successCount, failedCount, logs);
     }
 
@@ -548,18 +569,21 @@ public class DatabaseBackupService : IDatabaseBackupService
                     record.Status = "SyncedToCloud";
                     record.ErrorMessage = null;
                     _logger.LogInformation("✅ [Backup] Snapshot successfully vaulted to Cloudflare R2: {CloudStorageKey}", record.CloudStorageKey);
+                    await SaveBusinessFingerprintAsync(db, cleanTenantKey, cleanDbName, token);
                 }
                 catch (Exception r2Ex)
                 {
                     _logger.LogError(r2Ex, "⚠️ [Backup] Cloudflare R2 upload failed for {LocalFilePath}: {Message}. Retaining local copy.", actualLocalPath, r2Ex.Message);
                     record.Status = "CompletedLocalOnly";
                     record.ErrorMessage = $"Cloudflare R2 sync error: {r2Ex.Message}";
+                    await SaveBusinessFingerprintAsync(db, cleanTenantKey, cleanDbName, token);
                 }
             }
             else if (File.Exists(actualLocalPath))
             {
                 record.Status = "Completed";
                 record.ErrorMessage = null;
+                await SaveBusinessFingerprintAsync(db, cleanTenantKey, cleanDbName, token);
             }
             else
             {
@@ -1121,5 +1145,180 @@ public class DatabaseBackupService : IDatabaseBackupService
             counter++;
         }
         return $"{number:n1} {suffixes[counter]}";
+    }
+
+    private static readonly SemaphoreSlim FingerprintFileLock = new(1, 1);
+
+    private string GetFingerprintFilePath()
+    {
+        var baseDir = !string.IsNullOrWhiteSpace(_settings.LocalDirectory)
+            ? _settings.LocalDirectory
+            : Path.Combine(AppContext.BaseDirectory, "App_Data");
+        try
+        {
+            Directory.CreateDirectory(baseDir);
+            return Path.Combine(baseDir, "ozikol-backup-fingerprints.json");
+        }
+        catch
+        {
+            return Path.Combine(Path.GetTempPath(), "ozikol-backup-fingerprints.json");
+        }
+    }
+
+    private async Task<Dictionary<string, string>> LoadFingerprintStoreAsync()
+    {
+        var path = GetFingerprintFilePath();
+        if (!File.Exists(path)) return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var json = await File.ReadAllTextAsync(path);
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(json)
+                ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private async Task SaveBusinessFingerprintAsync(MasterCatalogDbContext db, string tenantKey, string dbName, CancellationToken ct)
+    {
+        try
+        {
+            var fp = await ComputeSignificantDataFingerprintAsync(db, tenantKey, dbName, ct);
+            if (string.IsNullOrWhiteSpace(fp)) return;
+
+            await FingerprintFileLock.WaitAsync(ct);
+            try
+            {
+                var store = await LoadFingerprintStoreAsync();
+                store[dbName] = fp;
+                var json = JsonSerializer.Serialize(store, new JsonSerializerOptions { WriteIndented = true });
+                await File.WriteAllTextAsync(GetFingerprintFilePath(), json, ct);
+            }
+            finally
+            {
+                FingerprintFileLock.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not persist backup fingerprint for [{DatabaseName}]", dbName);
+        }
+    }
+
+    private async Task<(bool Skip, string Reason)> ShouldSkipUnchangedScheduledBackupAsync(string tenantKey, string dbName, CancellationToken ct)
+    {
+        try
+        {
+            var anchorCutoff = DateTime.UtcNow.AddDays(-7);
+            var hasRecentAnchor = await _dbContext.MasterBackupRecords
+                .AsNoTracking()
+                .AnyAsync(r => r.DatabaseName == dbName
+                    && (r.Status == "SyncedToCloud" || r.Status == "Completed")
+                    && r.CreatedAtUtc >= anchorCutoff, ct);
+
+            if (!hasRecentAnchor)
+                return (false, "Weekly anchor refresh due");
+
+            string? savedFp;
+            await FingerprintFileLock.WaitAsync(ct);
+            try
+            {
+                var store = await LoadFingerprintStoreAsync();
+                store.TryGetValue(dbName, out savedFp);
+            }
+            finally
+            {
+                FingerprintFileLock.Release();
+            }
+
+            if (string.IsNullOrWhiteSpace(savedFp))
+                return (false, "Establishing baseline business-data fingerprint");
+
+            var currentFp = await ComputeSignificantDataFingerprintAsync(_dbContext, tenantKey, dbName, ct);
+            if (string.IsNullOrWhiteSpace(currentFp))
+                return (false, "Fingerprint check unavailable");
+
+            if (string.Equals(savedFp, currentFp, StringComparison.Ordinal))
+                return (true, "No significant business data changes since last backup");
+
+            return (false, "Significant data changes detected");
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Change detection check failed for [{DatabaseName}]; proceeding with backup.", dbName);
+            return (false, "Proceeding with backup");
+        }
+    }
+
+    private async Task<string?> ComputeSignificantDataFingerprintAsync(MasterCatalogDbContext db, string tenantKey, string dbName, CancellationToken ct)
+    {
+        try
+        {
+            var connStr = await ResolveConnectionStringAsync(db, tenantKey, dbName, ct);
+            await using var conn = new SqlConnection(connStr);
+            await conn.OpenAsync(ct);
+
+            var sb = new StringBuilder();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandTimeout = 15;
+            cmd.CommandText = @"
+                -- 1. Core business table row counts (excluding noisy telemetry/visit/log/backup tables)
+                SELECT t.name, SUM(p.row_count) AS rows_cnt
+                FROM sys.tables t
+                INNER JOIN sys.dm_db_partition_stats p ON t.object_id = p.object_id AND p.index_id IN (0, 1)
+                WHERE t.is_ms_shipped = 0
+                  AND t.name NOT LIKE '%Audit%'
+                  AND t.name NOT LIKE '%Log%'
+                  AND t.name NOT LIKE '%Visit%'
+                  AND t.name NOT LIKE '%Presence%'
+                  AND t.name NOT LIKE '%Heartbeat%'
+                  AND t.name NOT LIKE '%Session%'
+                  AND t.name NOT LIKE '%Token%'
+                  AND t.name NOT LIKE '%Analytics%'
+                  AND t.name NOT LIKE '%Hit%'
+                  AND t.name NOT LIKE '%Tracking%'
+                  AND t.name NOT LIKE '%Notification%'
+                  AND t.name NOT IN ('MasterBackupRecords', '__EFMigrationsHistory')
+                GROUP BY t.name
+                ORDER BY t.name;
+
+                -- 2. In-place update watermarks on core mutable business tables
+                DECLARE @wm NVARCHAR(MAX) = N'';
+                IF OBJECT_ID('dbo.BcpProducts', 'U') IS NOT NULL
+                    SELECT @wm += '|Prod:' + ISNULL(CONVERT(VARCHAR(30), MAX(COALESCE(UpdatedAtUtc, CreatedAtUtc)), 126), '') FROM dbo.BcpProducts;
+                IF OBJECT_ID('dbo.BcpProductCategories', 'U') IS NOT NULL
+                    SELECT @wm += '|Cat:' + ISNULL(CONVERT(VARCHAR(30), MAX(CreatedAtUtc), 126), '') FROM dbo.BcpProductCategories;
+                IF OBJECT_ID('dbo.BcpProductOrders', 'U') IS NOT NULL
+                    SELECT @wm += '|Ord:' + ISNULL(CONVERT(VARCHAR(30), MAX(COALESCE(UpdatedAtUtc, CreatedAtUtc)), 126), '') FROM dbo.BcpProductOrders;
+                IF OBJECT_ID('dbo.TenantInstalledTemplates', 'U') IS NOT NULL
+                    SELECT @wm += '|Tpl:' + ISNULL(CONVERT(VARCHAR(30), MAX(LastUpdatedUtc), 126), '') FROM dbo.TenantInstalledTemplates;
+                IF OBJECT_ID('dbo.BcpTenantDeliverySettings', 'U') IS NOT NULL
+                    SELECT @wm += '|Del:' + ISNULL(CONVERT(VARCHAR(30), MAX(UpdatedAtUtc), 126), '') FROM dbo.BcpTenantDeliverySettings;
+                IF OBJECT_ID('dbo.BcpTenantPaymentSettings', 'U') IS NOT NULL
+                    SELECT @wm += '|Pay:' + ISNULL(CONVERT(VARCHAR(30), MAX(UpdatedAtUtc), 126), '') FROM dbo.BcpTenantPaymentSettings;
+                IF OBJECT_ID('dbo.MasterTenantCatalogs', 'U') IS NOT NULL
+                    SELECT @wm += '|Mtc:' + ISNULL(CONVERT(VARCHAR(30), MAX(CreatedAtUtc), 126), '') FROM dbo.MasterTenantCatalogs;
+                SELECT @wm;";
+
+            await using var reader = await cmd.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                sb.Append(reader.GetString(0)).Append('=').Append(reader.GetInt64(1)).Append(';');
+            }
+            if (await reader.NextResultAsync(ct) && await reader.ReadAsync(ct))
+            {
+                sb.Append(reader.IsDBNull(0) ? string.Empty : reader.GetString(0));
+            }
+
+            var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+            return Convert.ToHexString(bytes).ToLowerInvariant();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not compute business fingerprint for [{DatabaseName}]", dbName);
+            return null;
+        }
     }
 }

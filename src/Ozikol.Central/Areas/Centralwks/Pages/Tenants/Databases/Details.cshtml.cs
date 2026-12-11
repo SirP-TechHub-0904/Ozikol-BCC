@@ -815,14 +815,20 @@ namespace Ozikol.Central.Areas.Centralwks.Pages.Tenants.Databases
             try
             {
                 var systemPrompt = @"You are the Chief Database Administrator and SQL Diagnostics Specialist for Ozikol Business Command Center.
-You specialize in Microsoft SQL Server, Entity Framework Core migrations, table collision handling, and schema recovery.
+You specialize in Microsoft SQL Server, Entity Framework Core migrations, index/column dependency resolution, and non-destructive schema recovery.
 When given an error message, database name, and migration details, you must:
 1. Provide a concise, clear diagnosis explaining exactly WHY the error occurred in plain English.
-2. Provide the exact Microsoft SQL Server repair script (T-SQL) to safely fix the issue so EF Core migrations can complete.
-3. Provide a brief explanation of how this SQL resolves the problem without unintended data loss.
+2. Provide a SAFE, NON-DESTRUCTIVE Microsoft SQL Server repair script (T-SQL) so EF Core migrations can complete with ZERO data loss.
+3. Provide a brief explanation of how this SQL resolves the problem safely.
+
+STRICT SAFETY RULES (NON-NEGOTIABLE — ZERO DATA LOSS):
+- NEVER output DROP TABLE, TRUNCATE TABLE, DELETE FROM, DROP DATABASE, or ALTER TABLE ... DROP COLUMN.
+- NEVER delete, drop, or wipe any existing table or user data under any circumstances.
+- If an ALTER COLUMN fails because an index depends on the column (e.g. 'The index IX_... is dependent on column ...'), ONLY drop the blocking index using: DROP INDEX IF EXISTS [IndexName] ON [dbo].[TableName]; (EF Core will recreate the index safely).
+- If a table or column already exists from an earlier schema initializer, use non-destructive idempotent guards (IF OBJECT_ID(...) IS NULL / IF COL_LENGTH(...) IS NULL) or insert the missing migration record into [dbo].[__EFMigrationsHistory] only when the schema is already present.
 
 CRITICAL T-SQL FORMAT RULES:
-- Output clean, semicolon-terminated T-SQL statements (e.g. DROP TABLE IF EXISTS [dbo].[TableName];).
+- Output clean, semicolon-terminated T-SQL statements.
 - NEVER output 'GO' batch separators (they cause ADO.NET execution syntax errors).
 - NEVER output 'USE [database_name]' statements (the execution connection is already established directly on the target tenant database).
 
@@ -830,8 +836,8 @@ STRICT JSON OUTPUT FORMAT ONLY:
 You must respond with ONLY a valid, parseable JSON object matching this schema with no markdown outside the JSON:
 {
   ""diagnosis"": ""Concise explanation of the error..."",
-  ""recommendedSql"": ""-- T-SQL script to run\nDROP TABLE IF EXISTS ..."",
-  ""explanation"": ""Why this script fixes the issue...""
+  ""recommendedSql"": ""-- Safe non-destructive T-SQL script\nDROP INDEX IF EXISTS ..."",
+  ""explanation"": ""Why this non-destructive script fixes the issue with zero data loss...""
 }";
 
             var existingTablesSnippet = deepDive?.Tables?.Any() == true
@@ -846,31 +852,36 @@ DATABASE CONTEXT:
 - Pending Migrations: {(deepDive?.PendingMigrations?.Any() == true ? string.Join(", ", deepDive.PendingMigrations) : "None")}
 - Latest Applied Migration: {(deepDive?.AppliedMigrations?.Any() == true ? deepDive.AppliedMigrations.LastOrDefault() : "None")}
 - Error Message / Symptom: {errorContext}
-- Tables Introduced in Pending Migration: BcpWorkstationActivityLogs, BcpCommitteeForms, BcpCommitteeSettings, BcpCommittees, BcpCommitteeMembers, BcpCommitteeRoles, BcpCommitteeMeetings, BcpCommitteeAgendas, BcpCommitteeMinutes, BcpCommitteeDocuments
-- Complete List of Existing Database Tables: {existingTablesSnippet}
+- Existing Database Tables: {existingTablesSnippet}
 - Administrator Notes / Query: {request.UserNotes ?? "None"}
 
 CRITICAL DIAGNOSIS TASK:
-1. Inspect the 'Tables Introduced in Pending Migration' against 'Complete List of Existing Database Tables'.
-2. Identify all tables that ALREADY exist in the database (e.g. BcpWorkstationActivityLogs, BcpCommittees, etc.).
-3. Generate the exact 'DROP TABLE IF EXISTS [dbo].[TableName];' statement for EVERY colliding table so EF Core can run the migration cleanly.
+1. Analyze the exact 'Error Message / Symptom' and pending migration name.
+2. Generate ONLY a safe, non-destructive T-SQL fix (for example, DROP INDEX IF EXISTS for a blocking index on an ALTER COLUMN error, or non-destructive schema checks).
+3. NEVER drop or delete any table or row of data.
 4. Output clean T-SQL without 'GO' or 'USE' statements.";
 
             const int maxKeyAttempts = 4;
-            string jsonResponseText = string.Empty;
-            string selectedModel = "gemini-3.5-flash";
+            string textContent = string.Empty;
+            string selectedModel = "gemini-2.5-flash";
             string lastError = string.Empty;
             var client = _httpClientFactory.CreateClient();
             client.Timeout = TimeSpan.FromSeconds(30);
 
+            var fallbackGeminiModels = new[]
+            {
+                "gemini-flash-latest",
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-2.0-flash",
+                "gemini-2.0-flash-lite",
+                "gemini-1.5-flash"
+            };
+
+            // 1. Try Gemini keys with multi-model cascade (falling back to lighter models on 503/404 without cooling down the key)
             for (int attempt = 1; attempt <= maxKeyAttempts; attempt++)
             {
                 var key = await _aiKeyPoolService.GetNextAvailableKeyAsync("Gemini", cancellationToken);
-                if (key == null)
-                {
-                    key = await _aiKeyPoolService.GetNextAvailableKeyAsync("DeepSeek", cancellationToken);
-                }
-
                 if (key == null)
                 {
                     break;
@@ -878,10 +889,17 @@ CRITICAL DIAGNOSIS TASK:
 
                 try
                 {
-                    selectedModel = await _aiKeyPoolService.ResolveSupportedModelAsync(key, cancellationToken);
-                    var geminiUrl = await _aiKeyPoolService.GetGenerateContentEndpointAsync(key, cancellationToken);
+                    var primaryModel = await _aiKeyPoolService.ResolveSupportedModelAsync(key, cancellationToken);
+                    var candidateModels = new List<string> { primaryModel };
+                    foreach (var m in fallbackGeminiModels)
+                    {
+                        if (!candidateModels.Contains(m, StringComparer.OrdinalIgnoreCase))
+                        {
+                            candidateModels.Add(m);
+                        }
+                    }
 
-                    var payload = new
+                    var geminiPayload = new
                     {
                         contents = new[]
                         {
@@ -898,36 +916,134 @@ CRITICAL DIAGNOSIS TASK:
                         }
                     };
 
-                    using var res = await client.PostAsJsonAsync(geminiUrl, payload, cancellationToken);
-                    if (res.IsSuccessStatusCode)
+                    foreach (var modelName in candidateModels)
                     {
-                        activeKey = key;
-                        jsonResponseText = await res.Content.ReadAsStringAsync(cancellationToken);
-                        await _aiKeyPoolService.LogUsageAsync(key.Id, "DatabaseAiDoctor", (int)sw.ElapsedMilliseconds, 200, cancellationToken: cancellationToken);
-                        break;
+                        selectedModel = modelName;
+                        var geminiUrl = $"https://generativelanguage.googleapis.com/v1beta/models/{modelName}:generateContent?key={key.ApiKey}";
+                        using var res = await client.PostAsJsonAsync(geminiUrl, geminiPayload, cancellationToken);
+                        if (res.IsSuccessStatusCode)
+                        {
+                            var rawJson = await res.Content.ReadAsStringAsync(cancellationToken);
+                            using var gDoc = JsonDocument.Parse(rawJson);
+                            var candidates = gDoc.RootElement.GetProperty("candidates");
+                            if (candidates.GetArrayLength() > 0)
+                            {
+                                textContent = candidates[0]
+                                    .GetProperty("content")
+                                    .GetProperty("parts")[0]
+                                    .GetProperty("text")
+                                    .GetString() ?? string.Empty;
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(textContent))
+                            {
+                                activeKey = key;
+                                break;
+                            }
+                        }
+
+                        var errBody = await res.Content.ReadAsStringAsync(cancellationToken);
+                        lastError = errBody;
+                        int status = (int)res.StatusCode;
+
+                        // On 503 (model overloaded) or 404 (model unavailable), try the next lighter model on the same key
+                        if (status == 503 || status == 404)
+                        {
+                            continue;
+                        }
+
+                        // Key-level quota/auth failures: cool down this key and move to the next key
+                        if (status == 429 || status == 402 || status == 401 || status == 403)
+                        {
+                            var cooldown = status == 402 ? 86400 : 300;
+                            await _aiKeyPoolService.MarkRateLimitedAsync(key.Id, cooldown, cancellationToken);
+                            await _aiKeyPoolService.LogUsageAsync(key.Id, "DatabaseAiDoctor", (int)sw.ElapsedMilliseconds, status, errorMessage: errBody, cancellationToken: cancellationToken);
+                            break;
+                        }
                     }
 
-                    var errBody = await res.Content.ReadAsStringAsync(cancellationToken);
-                    lastError = errBody;
-
-                    // Automatically cool down depleted (402), rate-limited (429), or busy (503) keys and rotate to next key
-                    if ((int)res.StatusCode == 429 || (int)res.StatusCode == 402 || (int)res.StatusCode == 401 || (int)res.StatusCode == 403 || (int)res.StatusCode == 503 || (int)res.StatusCode == 404)
+                    if (!string.IsNullOrWhiteSpace(textContent))
                     {
-                        var cooldown = (int)res.StatusCode == 402 ? 86400 : 300;
-                        await _aiKeyPoolService.MarkRateLimitedAsync(key.Id, cooldown, cancellationToken);
-                        await _aiKeyPoolService.LogUsageAsync(key.Id, "DatabaseAiDoctor", (int)sw.ElapsedMilliseconds, (int)res.StatusCode, errorMessage: errBody, cancellationToken: cancellationToken);
+                        break;
                     }
                 }
                 catch (Exception ex)
                 {
                     lastError = ex.Message;
-                    await _aiKeyPoolService.MarkRateLimitedAsync(key.Id, 120, cancellationToken);
+                    await _aiKeyPoolService.MarkRateLimitedAsync(key.Id, 60, cancellationToken);
+                }
+            }
+
+            // 2. If all Gemini keys/models failed, fall back to DeepSeek (OpenAI-compatible Chat Completions)
+            if (string.IsNullOrWhiteSpace(textContent))
+            {
+                for (int attempt = 1; attempt <= maxKeyAttempts; attempt++)
+                {
+                    var dsKey = await _aiKeyPoolService.GetNextAvailableKeyAsync("DeepSeek", cancellationToken);
+                    if (dsKey == null)
+                    {
+                        break;
+                    }
+
+                    try
+                    {
+                        selectedModel = "deepseek-chat";
+                        using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.deepseek.com/v1/chat/completions");
+                        req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", dsKey.ApiKey);
+                        req.Content = JsonContent.Create(new
+                        {
+                            model = selectedModel,
+                            messages = new[]
+                            {
+                                new { role = "system", content = systemPrompt },
+                                new { role = "user", content = userPrompt }
+                            },
+                            temperature = 0.1,
+                            response_format = new { type = "json_object" }
+                        });
+
+                        using var dsRes = await client.SendAsync(req, cancellationToken);
+                        if (dsRes.IsSuccessStatusCode)
+                        {
+                            var rawDs = await dsRes.Content.ReadAsStringAsync(cancellationToken);
+                            using var dsDoc = JsonDocument.Parse(rawDs);
+                            var choices = dsDoc.RootElement.GetProperty("choices");
+                            if (choices.GetArrayLength() > 0)
+                            {
+                                textContent = choices[0]
+                                    .GetProperty("message")
+                                    .GetProperty("content")
+                                    .GetString() ?? string.Empty;
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(textContent))
+                            {
+                                activeKey = dsKey;
+                                break;
+                            }
+                        }
+
+                        var errBody = await dsRes.Content.ReadAsStringAsync(cancellationToken);
+                        lastError = errBody;
+                        int status = (int)dsRes.StatusCode;
+                        if (status == 429 || status == 402 || status == 401 || status == 403 || status == 503)
+                        {
+                            var cooldown = status == 402 ? 86400 : 300;
+                            await _aiKeyPoolService.MarkRateLimitedAsync(dsKey.Id, cooldown, cancellationToken);
+                            await _aiKeyPoolService.LogUsageAsync(dsKey.Id, "DatabaseAiDoctor", (int)sw.ElapsedMilliseconds, status, errorMessage: errBody, cancellationToken: cancellationToken);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        lastError = ex.Message;
+                        await _aiKeyPoolService.MarkRateLimitedAsync(dsKey.Id, 60, cancellationToken);
+                    }
                 }
             }
 
             sw.Stop();
 
-            if (string.IsNullOrWhiteSpace(jsonResponseText))
+            if (string.IsNullOrWhiteSpace(textContent))
             {
                 return new JsonResult(new
                 {
@@ -935,20 +1051,6 @@ CRITICAL DIAGNOSIS TASK:
                     message = $"AI Database Doctor could not generate diagnosis: {lastError}"
                 });
             }
-
-                // Parse candidate text from Gemini
-                var doc = JsonDocument.Parse(jsonResponseText);
-                var candidates = doc.RootElement.GetProperty("candidates");
-                if (candidates.GetArrayLength() == 0)
-                {
-                    throw new InvalidOperationException("Gemini returned no candidates.");
-                }
-
-                var textContent = candidates[0]
-                    .GetProperty("content")
-                    .GetProperty("parts")[0]
-                    .GetProperty("text")
-                    .GetString() ?? "{}";
 
                 var cleanJson = CleanJsonFences(textContent);
                 var diagnosisResult = JsonSerializer.Deserialize<DatabaseAiDiagnosisResult>(cleanJson, new JsonSerializerOptions
@@ -959,6 +1061,17 @@ CRITICAL DIAGNOSIS TASK:
                 if (diagnosisResult == null)
                 {
                     throw new InvalidOperationException("Failed to deserialize AI doctor prescription.");
+                }
+
+                // Hard server-side safety guard: NEVER allow destructive table/row deletion in AI-recommended SQL
+                if (!string.IsNullOrWhiteSpace(diagnosisResult.RecommendedSql) &&
+                    System.Text.RegularExpressions.Regex.IsMatch(
+                        diagnosisResult.RecommendedSql,
+                        @"\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM|DROP\s+DATABASE|DROP\s+COLUMN)\b",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                {
+                    diagnosisResult.RecommendedSql = "-- BLOCKED BY SAFETY POLICY: Destructive SQL (DROP TABLE / DELETE / TRUNCATE / DROP COLUMN) is strictly prohibited.\n-- Please inspect the exact error and use non-destructive fixes only (e.g. DROP INDEX IF EXISTS [IX_...] ON [dbo].[TableName];).";
+                    diagnosisResult.Explanation = (diagnosisResult.Explanation ?? string.Empty) + " [Safety Guard: Destructive table/data statements were automatically blocked.]";
                 }
 
                 if (activeKey != null)

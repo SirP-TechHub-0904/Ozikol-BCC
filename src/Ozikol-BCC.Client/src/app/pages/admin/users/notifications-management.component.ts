@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterModule, Router } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
 import { TermPipe } from '../../../core/pipes/term.pipe';
+import { canEditSubRole, hasSubRoleAccess } from '../../../core/utils/user-role.utils';
 
 @Component({
   selector: 'app-notifications-management',
@@ -32,18 +33,18 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
 
       <!-- Main Navigation Tabs -->
       <div class="tabs-bar">
-        <button class="tab-item" [class.active]="activeTab === 'dispatch'" (click)="activeTab = 'dispatch'">
+        <button *ngIf="canViewStudio" class="tab-item" [class.active]="activeTab === 'dispatch'" (click)="activeTab = 'dispatch'">
           <span class="material-symbols-outlined">send</span>
           <span>Dispatch New Notification</span>
         </button>
-        <button class="tab-item" [class.active]="activeTab === 'history'" (click)="activeTab = 'history'; loadHistory();">
+        <button *ngIf="canViewLogs" class="tab-item" [class.active]="activeTab === 'history'" (click)="activeTab = 'history'; loadHistory();">
           <span class="material-symbols-outlined">history</span>
           <span>Notification Logs & Broadcasts</span>
         </button>
       </div>
 
       <!-- TAB 1: Dispatch Studio -->
-      <div class="studio-card" *ngIf="activeTab === 'dispatch'">
+      <div class="studio-card" *ngIf="activeTab === 'dispatch' && canViewStudio">
         <form (ngSubmit)="sendNotification()">
           <!-- Quick Presets -->
           <div class="presets-section">
@@ -340,7 +341,7 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
           </div>
 
           <div class="form-actions">
-            <button type="submit" [disabled]="submitting" class="btn-dispatch">
+            <button type="submit" [disabled]="submitting || !canEditStudio" class="btn-dispatch" [title]="!canEditStudio ? 'Read-only access: Editor role required to dispatch' : ''">
               <span class="material-symbols-outlined">{{ submitting ? 'hourglass_top' : 'send' }}</span>
               <span>{{ submitting ? 'Dispatching...' : 'Dispatch Notification' }}</span>
             </button>
@@ -385,7 +386,7 @@ import { TermPipe } from '../../../core/pipes/term.pipe';
                 <td><span class="cat-pill">{{ item.category }}</span></td>
                 <td class="date-cell">{{ item.createdAt | date:'short' }}</td>
                 <td>
-                  <button (click)="deleteHistoryItem(item)" class="btn-icon-del" title="Delete log">
+                  <button *ngIf="canEditLogs" (click)="deleteHistoryItem(item)" class="btn-icon-del" title="Delete log">
                     <span class="material-symbols-outlined">delete</span>
                   </button>
                 </td>
@@ -855,10 +856,19 @@ export class NotificationsManagementComponent implements OnInit {
   errorMsg = '';
 
   companyName = localStorage.getItem('tenant_company_name') || 'Organization';
+  readonly canViewStudio = hasSubRoleAccess('Broadcast.Studio');
+  readonly canEditStudio = canEditSubRole('Broadcast.Studio');
+  readonly canViewLogs = hasSubRoleAccess('Broadcast.Logs');
+  readonly canEditLogs = canEditSubRole('Broadcast.Logs');
 
   constructor(private api: ApiService, private router: Router) {}
 
   ngOnInit(): void {
+    if (!this.canViewStudio && this.canViewLogs) {
+      this.activeTab = 'history';
+      this.loadHistory();
+      return;
+    }
     if (this.router.url.includes('/broadcast/logs') || this.router.url.includes('tab=history')) {
       this.activeTab = 'history';
       this.loadHistory();

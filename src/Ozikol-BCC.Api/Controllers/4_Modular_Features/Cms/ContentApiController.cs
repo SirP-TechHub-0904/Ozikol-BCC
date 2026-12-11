@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Ozikol_BCC.Api.Filters;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Application.Constants;
 using Ozikol_BCC.Application.Services.Cloudinary;
@@ -29,6 +30,7 @@ namespace Ozikol_BCC.Api.Controllers
     [ApiController]
     [Route("api/[controller]")]
     [Authorize(Policy = AuthPolicies.CmsStudio)]
+    [InvalidateTenantCache("website", "settings")]
     [Tags("Content CMS Suite - Studio Management")]
     public class ContentApiController : ControllerBase
     {
@@ -3631,6 +3633,7 @@ Reply ONLY with the valid JSON object.";
             try
             {
                 var list = await _context.TenantInstalledTemplates
+                    .Where(t => t.CategoryKey != "store_display_config")
                     .OrderByDescending(t => t.InstalledUtc)
                     .ToListAsync();
 

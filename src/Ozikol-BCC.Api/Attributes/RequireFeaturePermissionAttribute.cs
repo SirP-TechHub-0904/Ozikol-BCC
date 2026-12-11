@@ -95,6 +95,11 @@ namespace Ozikol_BCC.Api.Attributes
             {
                 NormalizeKey(permissionKey)
             };
+            if (string.Equals(permissionKey, "Store.Orders", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(permissionKey, "Store.Pos", StringComparison.OrdinalIgnoreCase))
+            {
+                acceptableKeys.Add(NormalizeKey("Store.OrdersPos"));
+            }
 
             var parentCode = FeatureSubRoleCatalog.GetParentFeatureCodeForSubRole(permissionKey)
                 ?? FeatureSubRoleCatalog.NormalizeParentFeatureCode(permissionKey);
@@ -120,6 +125,14 @@ namespace Ozikol_BCC.Api.Attributes
                 {
                     acceptableKeys.Add("workspace");
                     acceptableKeys.Add("workstations");
+                }
+                else if (string.Equals(parentCode, FeatureSubRoleCatalog.BroadcastFeatureCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    acceptableKeys.Add("broadcast");
+                    acceptableKeys.Add("broadcastcommunications");
+                    acceptableKeys.Add("masscommunication");
+                    acceptableKeys.Add("marketing");
+                    acceptableKeys.Add("communications");
                 }
             }
 
@@ -150,6 +163,11 @@ namespace Ozikol_BCC.Api.Attributes
                 else if (string.Equals(parentCode, FeatureSubRoleCatalog.WorkspaceFeatureCode, StringComparison.OrdinalIgnoreCase))
                 {
                     if (norm is "workspacemanager" or "workstationsmanager" or "workstationmanager")
+                        return true;
+                }
+                else if (string.Equals(parentCode, FeatureSubRoleCatalog.BroadcastFeatureCode, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (norm is "broadcastmanager" or "communicationsmanager" or "marketingmanager")
                         return true;
                 }
             }

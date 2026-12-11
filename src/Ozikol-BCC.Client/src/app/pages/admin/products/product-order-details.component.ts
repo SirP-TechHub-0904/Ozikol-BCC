@@ -203,7 +203,7 @@ interface AdminNote {
                 <option [ngValue]="1">Processing / Dispatched</option>
                 <option [ngValue]="2">Completed / Delivered</option>
                 <option [ngValue]="3">Cancelled</option>
-                <option [ngValue]="4">Refunded</option>
+                <option [ngValue]="4" *ngIf="refundsEnabled || order.orderStatus === 4">Refunded</option>
               </select>
             </div>
 
@@ -241,7 +241,7 @@ interface AdminNote {
           </div>
 
           <!-- Refund Actions Card -->
-          <div class="m3-card card-padding refund-card" *ngIf="order.orderStatus !== 4">
+          <div class="m3-card card-padding refund-card" *ngIf="refundsEnabled && order.orderStatus !== 4">
             <h3 class="card-title">
               <span class="material-symbols-outlined icon-red">monetization_on</span>
               <span>Financial Refund Action</span>
@@ -372,6 +372,7 @@ export class ProductOrderDetailsComponent implements OnInit {
   isSaving = false;
   currencySymbol = '';
   currencyCode = '';
+  refundsEnabled = false;
   headerButtons: PageHeaderButton[] = [];
 
   adminNotesList: AdminNote[] = [];
@@ -396,6 +397,12 @@ export class ProductOrderDetailsComponent implements OnInit {
     ];
 
     if (this.orderId) {
+      this.api.get<any>('StorePublicApi/bootstrap').subscribe({
+        next: (res) => {
+          this.refundsEnabled = (res?.data?.refunds?.refundWindowDays ?? 14) > 0;
+        },
+        error: () => { this.refundsEnabled = false; }
+      });
       this.fetchOrderDetails();
     } else {
       this.toast.error('Invalid order identifier.');

@@ -107,6 +107,22 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
         </div>
 
         <div class="form-field" style="margin-bottom: 16px;">
+          <label>Business Category</label>
+          <select [(ngModel)]="mode.storeBusinessCategory" (ngModelChange)="onBusinessCategoryChange($event)">
+            <option value="GeneralRetail">General Retail</option>
+            <option value="SupermarketGrocery">Supermarket &amp; Grocery (Supports Expiry Date)</option>
+            <option value="PharmacyHealthcare">Pharmacy &amp; Healthcare (Supports Expiry Date)</option>
+            <option value="FoodRestaurant">Food, Café &amp; Restaurant (Supports Expiry Date)</option>
+            <option value="CosmeticsBeauty">Cosmetics &amp; Beauty (Supports Expiry Date)</option>
+            <option value="FashionApparel">Fashion &amp; Apparel</option>
+            <option value="Electronics">Electronics &amp; Hardware</option>
+            <option value="DigitalSoftware">Digital &amp; Software</option>
+            <option value="Services">Services &amp; Bookings</option>
+          </select>
+          <span class="field-hint">Perishable/regulated business categories automatically enable optional product Expiry Dates.</span>
+        </div>
+
+        <div class="form-field" style="margin-bottom: 16px;">
           <label>What This Store Sells (Supported Product Types)</label>
           <select [(ngModel)]="mode.supportedProductTypes">
             <option [ngValue]="1">Physical Products Only</option>
@@ -132,7 +148,42 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
           <label class="toggle-row"><input type="checkbox" [(ngModel)]="mode.showInFooter" /> <span><strong>Show Store Link in Website Footer</strong></span></label>
           <label class="toggle-row"><input type="checkbox" [(ngModel)]="mode.enableProductWeight" /> <span><strong>Enable Product Weight (Kg)</strong> — Show Weight (Kg) field on Add/Edit Product (for parcel-shipping retail)</span></label>
           <label class="toggle-row"><input type="checkbox" [(ngModel)]="mode.enableProductSkuAndBarcode" /> <span><strong>Enable SKU &amp; Barcode Fields</strong> — Show SKU and Barcode inputs on Add/Edit Product (for warehouse/barcode retail)</span></label>
+          <label class="toggle-row"><input type="checkbox" [(ngModel)]="mode.enableProductExpiryDate" /> <span><strong>Enable Product Expiry Date</strong> — Show optional Expiry Date field on Add/Edit Product and alert before expiry</span></label>
+          <div *ngIf="mode.enableProductExpiryDate" style="margin: 4px 0 8px 26px; padding: 14px; border: 1px solid #bfdbfe; background: #eff6ff; border-radius: 10px; display: flex; flex-direction: column; gap: 10px;">
+            <div class="form-grid-2">
+              <div class="form-field">
+                <label>Alert Before Expiry (Months)</label>
+                <input type="number" min="0" max="24" [(ngModel)]="mode.expiryAlertMonthsBefore" placeholder="e.g. 1" />
+                <span class="field-hint">Receive alerts this many months before a product expires (0 = disabled).</span>
+              </div>
+              <div class="form-field">
+                <label>Notification Channels</label>
+                <div style="display: flex; gap: 14px; flex-wrap: wrap; padding-top: 8px; font-size: 13px; font-weight: 600;">
+                  <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" [(ngModel)]="mode.expiryAlertEmail" /> Email</label>
+                  <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" [(ngModel)]="mode.expiryAlertPush" /> Push Notification</label>
+                  <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" [(ngModel)]="mode.expiryAlertInApp" /> In-App Notification</label>
+                </div>
+              </div>
+            </div>
+          </div>
+          <label class="toggle-row" *ngIf="canToggleInventoryLock"><input type="checkbox" [(ngModel)]="lockInventoryEdits" (change)="saveInventoryLockSetting()" /> <span><strong>Lock Inventory Edits (Prevent Edit Without Consent)</strong> — Prevent editing any recorded inventory purchase until unlocked here</span></label>
+          <label class="toggle-row" *ngIf="canToggleInventoryLock"><input type="checkbox" [(ngModel)]="allowExpenseDelete" (change)="saveExpenseDeleteSetting()" /> <span><strong>Allow Expense Deletion</strong> — Show Delete button on Expense History (disabled by default for audit safety)</span></label>
+          <label class="toggle-row" *ngIf="canToggleInventoryLock"><input type="checkbox" [(ngModel)]="enableRestaurantMode" (change)="saveGovernanceFlag('enableRestaurantMode', enableRestaurantMode)" /> <span><strong>Enable Restaurant / Café Mode</strong> — Show Kitchen Display in sidebar and Table/Dine-In tools in Counter POS</span></label>
+          <label class="toggle-row" *ngIf="canToggleInventoryLock"><input type="checkbox" [(ngModel)]="allowPosPercentDiscount" (change)="saveGovernanceFlag('allowPosPercentDiscount', allowPosPercentDiscount)" /> <span><strong>Allow POS Percentage (%) Discount</strong> — Enable % discount button on Counter POS numpad</span></label>
+          <label class="toggle-row" *ngIf="canToggleInventoryLock"><input type="checkbox" [(ngModel)]="allowPosCashDiscount" (change)="saveGovernanceFlag('allowPosCashDiscount', allowPosCashDiscount)" /> <span><strong>Allow POS Cash Discount</strong> — Enable fixed cash discount input on Counter POS</span></label>
+          <label class="toggle-row" *ngIf="canToggleInventoryLock"><input type="checkbox" [(ngModel)]="allowPosPriceOverride" (change)="saveGovernanceFlag('allowPosPriceOverride', allowPosPriceOverride)" /> <span><strong>Allow POS Price Override</strong> — Enable Price editing on Counter POS touch numpad</span></label>
           <label class="toggle-row"><input type="checkbox" [(ngModel)]="mode.temporarilyPaused" /> <span><strong>Temporarily Pause Incoming Orders</strong> — Display a busy notice at checkout</span></label>
+        </div>
+
+        <div class="form-grid-2" *ngIf="canToggleInventoryLock" style="margin-top: 14px;">
+          <div class="form-field">
+            <label>Counter POS Initial Products to Load (Max 200)</label>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <input type="number" min="10" max="200" step="10" [(ngModel)]="posInitialLoadLimit" style="max-width:140px;" />
+              <button type="button" class="btn-outline" (click)="savePosInitialLoadLimit()">Save Limit</button>
+            </div>
+            <span class="field-hint">Loads this many items first in Counter POS (max 200), then automatically loads 20 more as you scroll down.</span>
+          </div>
         </div>
 
         <div class="form-field" *ngIf="mode.temporarilyPaused" style="margin-top: 12px;">
@@ -148,47 +199,123 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
 
         <div class="gateway-grid">
           <!-- Stripe -->
-          <div class="gateway-card">
+          <div class="gateway-card" [class.gw-active]="payments.stripeEnabled" [class.gw-inactive]="!payments.stripeEnabled">
             <div class="gw-head">
               <strong>Stripe (Cards, Apple Pay, Google Pay)</strong>
-              <label class="switch-inline"><input type="checkbox" [(ngModel)]="payments.stripeEnabled" /> Enabled</label>
+              <label class="switch-inline switch-lg" [class.is-on]="payments.stripeEnabled">
+                <input type="checkbox" [(ngModel)]="payments.stripeEnabled" />
+                <span>{{ payments.stripeEnabled ? 'Enabled' : 'Disabled' }}</span>
+              </label>
             </div>
             <div class="form-field"><label>Mode</label><select [(ngModel)]="payments.stripeMode"><option value="test">Test / Sandbox</option><option value="live">Live Production</option></select></div>
             <div class="form-field"><label>Publishable Key</label><input type="text" [(ngModel)]="payments.stripePublishableKey" placeholder="pk_live_..." /></div>
-            <div class="form-field"><label>Secret Key</label><input type="password" [(ngModel)]="payments.stripeSecretKey" placeholder="sk_live_..." /></div>
-            <div class="form-field"><label>Webhook Signing Secret</label><input type="password" [(ngModel)]="payments.stripeWebhookSecret" placeholder="whsec_..." /></div>
+            <div class="form-field"><label>Secret Key</label>
+              <div class="secret-input-wrap"><input [type]="showSecrets['stripeSecret'] ? 'text' : 'password'" [(ngModel)]="payments.stripeSecretKey" placeholder="sk_live_..." /><button type="button" class="eye-btn" (click)="toggleSecret('stripeSecret', 'stripeSecretKey', payments)" [title]="showSecrets['stripeSecret'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['stripeSecret'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+            </div>
+            <div class="form-field"><label>Webhook Signing Secret</label>
+              <div class="secret-input-wrap"><input [type]="showSecrets['stripeWebhook'] ? 'text' : 'password'" [(ngModel)]="payments.stripeWebhookSecret" placeholder="whsec_..." /><button type="button" class="eye-btn" (click)="toggleSecret('stripeWebhook', 'stripeWebhookSecret', payments)" [title]="showSecrets['stripeWebhook'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['stripeWebhook'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+            </div>
+            <div class="gw-test-row">
+              <button type="button" class="btn-outline btn-xs" [disabled]="testingProvider === 'Stripe'" (click)="testProviderConnection('Stripe')">
+                {{ testingProvider === 'Stripe' ? 'Testing...' : 'Test Connection' }}
+              </button>
+              <span *ngIf="testResults['Stripe']" class="gw-test-msg" [class.ok]="testResults['Stripe'].ok" [class.err]="!testResults['Stripe'].ok">{{ testResults['Stripe'].msg }}</span>
+            </div>
+            <div class="gw-guide-box">
+              <div class="gw-links">
+                <a href="https://dashboard.stripe.com/test/apikeys" target="_blank" rel="noopener">Sandbox / Test Keys ↗</a>
+                <span>&bull;</span>
+                <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noopener">Live Keys ↗</a>
+              </div>
+              <p>Open <strong>Developers → API keys</strong>, toggle <strong>Test mode</strong> (or Sandbox) for <code>pk_test_</code> / <code>sk_test_</code>, or Live for <code>pk_live_</code> / <code>sk_live_</code>.</p>
+            </div>
           </div>
 
           <!-- PayPal -->
-          <div class="gateway-card">
+          <div class="gateway-card" [class.gw-active]="payments.payPalEnabled" [class.gw-inactive]="!payments.payPalEnabled">
             <div class="gw-head">
               <strong>PayPal Checkout</strong>
-              <label class="switch-inline"><input type="checkbox" [(ngModel)]="payments.payPalEnabled" /> Enabled</label>
+              <label class="switch-inline switch-lg" [class.is-on]="payments.payPalEnabled">
+                <input type="checkbox" [(ngModel)]="payments.payPalEnabled" />
+                <span>{{ payments.payPalEnabled ? 'Enabled' : 'Disabled' }}</span>
+              </label>
             </div>
             <div class="form-field"><label>Environment</label><select [(ngModel)]="payments.payPalEnvironment"><option value="sandbox">Sandbox</option><option value="live">Live Production</option></select></div>
             <div class="form-field"><label>Client ID</label><input type="text" [(ngModel)]="payments.payPalClientId" placeholder="PayPal Client ID" /></div>
-            <div class="form-field"><label>Client Secret</label><input type="password" [(ngModel)]="payments.payPalClientSecret" placeholder="PayPal Client Secret" /></div>
+            <div class="form-field"><label>Client Secret</label>
+              <div class="secret-input-wrap"><input [type]="showSecrets['paypalSecret'] ? 'text' : 'password'" [(ngModel)]="payments.payPalClientSecret" placeholder="PayPal Client Secret" /><button type="button" class="eye-btn" (click)="toggleSecret('paypalSecret', 'payPalClientSecret', payments)" [title]="showSecrets['paypalSecret'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['paypalSecret'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+            </div>
+            <div class="gw-test-row">
+              <button type="button" class="btn-outline btn-xs" [disabled]="testingProvider === 'PayPal'" (click)="testProviderConnection('PayPal')">
+                {{ testingProvider === 'PayPal' ? 'Testing...' : 'Test Connection' }}
+              </button>
+              <span *ngIf="testResults['PayPal']" class="gw-test-msg" [class.ok]="testResults['PayPal'].ok" [class.err]="!testResults['PayPal'].ok">{{ testResults['PayPal'].msg }}</span>
+            </div>
+            <div class="gw-guide-box">
+              <div class="gw-links">
+                <a href="https://developer.paypal.com/dashboard/applications/sandbox" target="_blank" rel="noopener">Sandbox Apps ↗</a>
+                <span>&bull;</span>
+                <a href="https://developer.paypal.com/dashboard/applications/live" target="_blank" rel="noopener">Live Apps ↗</a>
+              </div>
+              <p>Log in, go to <strong>Apps &amp; Credentials</strong>, switch between <strong>Sandbox</strong> and <strong>Live</strong>, open your app, and copy <strong>Client ID</strong> &amp; <strong>Secret</strong>.</p>
+            </div>
           </div>
 
           <!-- Paystack -->
-          <div class="gateway-card">
+          <div class="gateway-card" [class.gw-active]="payments.paystackEnabled" [class.gw-inactive]="!payments.paystackEnabled">
             <div class="gw-head">
               <strong>Paystack</strong>
-              <label class="switch-inline"><input type="checkbox" [(ngModel)]="payments.paystackEnabled" /> Enabled</label>
+              <label class="switch-inline switch-lg" [class.is-on]="payments.paystackEnabled">
+                <input type="checkbox" [(ngModel)]="payments.paystackEnabled" />
+                <span>{{ payments.paystackEnabled ? 'Enabled' : 'Disabled' }}</span>
+              </label>
             </div>
             <div class="form-field"><label>Public Key</label><input type="text" [(ngModel)]="payments.paystackPublicKey" placeholder="pk_live_..." /></div>
-            <div class="form-field"><label>Secret Key</label><input type="password" [(ngModel)]="payments.paystackSecretKey" placeholder="sk_live_..." /></div>
+            <div class="form-field"><label>Secret Key</label>
+              <div class="secret-input-wrap"><input [type]="showSecrets['paystackSecret'] ? 'text' : 'password'" [(ngModel)]="payments.paystackSecretKey" placeholder="sk_live_..." /><button type="button" class="eye-btn" (click)="toggleSecret('paystackSecret', 'paystackSecretKey', payments)" [title]="showSecrets['paystackSecret'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['paystackSecret'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+            </div>
+            <div class="gw-test-row">
+              <button type="button" class="btn-outline btn-xs" [disabled]="testingProvider === 'Paystack'" (click)="testProviderConnection('Paystack')">
+                {{ testingProvider === 'Paystack' ? 'Testing...' : 'Test Connection' }}
+              </button>
+              <span *ngIf="testResults['Paystack']" class="gw-test-msg" [class.ok]="testResults['Paystack'].ok" [class.err]="!testResults['Paystack'].ok">{{ testResults['Paystack'].msg }}</span>
+            </div>
+            <div class="gw-guide-box">
+              <div class="gw-links">
+                <a href="https://dashboard.paystack.com/#/settings/developer" target="_blank" rel="noopener">Paystack API Keys &amp; Webhooks ↗</a>
+              </div>
+              <p>Open <strong>Settings → API Keys &amp; Webhooks</strong> for both <strong>Test Mode</strong> (<code>pk_test_</code> / <code>sk_test_</code>) and <strong>Live Mode</strong> (<code>pk_live_</code> / <code>sk_live_</code>).</p>
+            </div>
           </div>
 
           <!-- Flutterwave -->
-          <div class="gateway-card">
+          <div class="gateway-card" [class.gw-active]="payments.flutterwaveEnabled" [class.gw-inactive]="!payments.flutterwaveEnabled">
             <div class="gw-head">
               <strong>Flutterwave</strong>
-              <label class="switch-inline"><input type="checkbox" [(ngModel)]="payments.flutterwaveEnabled" /> Enabled</label>
+              <label class="switch-inline switch-lg" [class.is-on]="payments.flutterwaveEnabled">
+                <input type="checkbox" [(ngModel)]="payments.flutterwaveEnabled" />
+                <span>{{ payments.flutterwaveEnabled ? 'Enabled' : 'Disabled' }}</span>
+              </label>
             </div>
             <div class="form-field"><label>Public Key</label><input type="text" [(ngModel)]="payments.flutterwavePublicKey" placeholder="FLWPUBK-..." /></div>
-            <div class="form-field"><label>Secret Key</label><input type="password" [(ngModel)]="payments.flutterwaveSecretKey" placeholder="FLWSECK-..." /></div>
-            <div class="form-field"><label>Encryption Key</label><input type="password" [(ngModel)]="payments.flutterwaveEncryptionKey" placeholder="FLWSECK_TEST..." /></div>
+            <div class="form-field"><label>Secret Key</label>
+              <div class="secret-input-wrap"><input [type]="showSecrets['flwSecret'] ? 'text' : 'password'" [(ngModel)]="payments.flutterwaveSecretKey" placeholder="FLWSECK-..." /><button type="button" class="eye-btn" (click)="toggleSecret('flwSecret', 'flutterwaveSecretKey', payments)" [title]="showSecrets['flwSecret'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['flwSecret'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+            </div>
+            <div class="form-field"><label>Encryption Key</label>
+              <div class="secret-input-wrap"><input [type]="showSecrets['flwEnc'] ? 'text' : 'password'" [(ngModel)]="payments.flutterwaveEncryptionKey" placeholder="FLWSECK_TEST..." /><button type="button" class="eye-btn" (click)="toggleSecret('flwEnc', 'flutterwaveEncryptionKey', payments)" [title]="showSecrets['flwEnc'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['flwEnc'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+            </div>
+            <div class="gw-test-row">
+              <button type="button" class="btn-outline btn-xs" [disabled]="testingProvider === 'Flutterwave'" (click)="testProviderConnection('Flutterwave')">
+                {{ testingProvider === 'Flutterwave' ? 'Testing...' : 'Test Connection' }}
+              </button>
+              <span *ngIf="testResults['Flutterwave']" class="gw-test-msg" [class.ok]="testResults['Flutterwave'].ok" [class.err]="!testResults['Flutterwave'].ok">{{ testResults['Flutterwave'].msg }}</span>
+            </div>
+            <div class="gw-guide-box">
+              <div class="gw-links">
+                <a href="https://app.flutterwave.com/dashboard/settings/apis/live" target="_blank" rel="noopener">Flutterwave API Keys ↗</a>
+              </div>
+              <p>Go to <strong>Settings → API Keys</strong>, toggle <strong>Test Mode</strong> (<code>FLWPUBK_TEST-</code> / <code>FLWSECK_TEST-</code>) or <strong>Live Mode</strong> (<code>FLWPUBK-</code> / <code>FLWSECK-</code>).</p>
+            </div>
           </div>
         </div>
 
@@ -318,11 +445,12 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
           <div *ngIf="delivery.enableThirdPartyDelivery">
             <div class="form-grid-2">
               <div class="form-field">
-                <label>Active Courier Provider</label>
+                <label>Active Courier Providers</label>
                 <select [(ngModel)]="delivery.activeCourierProvider">
                   <option value="None">None</option>
-                  <option value="Stuart">Stuart</option>
-                  <option value="Gophr">Gophr</option>
+                  <option value="Stuart">Stuart Only</option>
+                  <option value="Gophr">Gophr Only</option>
+                  <option value="Both">Both Stuart &amp; Gophr (Customer chooses at checkout)</option>
                 </select>
               </div>
               <div class="form-field">
@@ -341,16 +469,72 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
             </div>
 
             <div class="gateway-grid" style="margin-top: 12px;">
-              <div class="gateway-card">
-                <div class="gw-head"><strong>Stuart API Credentials</strong></div>
+              <div class="gateway-card" [class.gw-active]="isCourierActive('Stuart')" [class.gw-inactive]="!isCourierActive('Stuart')">
+                <div class="gw-head" style="display:flex; justify-content:space-between; align-items:center;">
+                  <strong>Stuart API Credentials</strong>
+                  <label class="switch-inline switch-lg" [class.is-on]="isCourierActive('Stuart')">
+                    <input type="checkbox" [checked]="isCourierActive('Stuart')" (change)="toggleCourierProvider('Stuart', $any($event.target).checked)" />
+                    <span>{{ isCourierActive('Stuart') ? 'Active' : 'Inactive' }}</span>
+                  </label>
+                </div>
                 <div class="form-field"><label>Environment</label><select [(ngModel)]="delivery.stuartEnvironment"><option value="sandbox">Sandbox</option><option value="production">Production</option></select></div>
-                <div class="form-field"><label>Client ID</label><input type="password" [(ngModel)]="delivery.stuartClientId" placeholder="Stuart Client ID" /></div>
-                <div class="form-field"><label>Client Secret</label><input type="password" [(ngModel)]="delivery.stuartClientSecret" placeholder="Stuart Client Secret" /></div>
+                <div class="form-field"><label>Client ID</label>
+                  <div class="secret-input-wrap"><input [type]="showSecrets['stuartId'] ? 'text' : 'password'" [(ngModel)]="delivery.stuartClientId" placeholder="Stuart Client ID" /><button type="button" class="eye-btn" (click)="toggleSecret('stuartId', 'stuartClientId', delivery)" [title]="showSecrets['stuartId'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['stuartId'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+                </div>
+                <div class="form-field"><label>Client Secret</label>
+                  <div class="secret-input-wrap"><input [type]="showSecrets['stuartSecret'] ? 'text' : 'password'" [(ngModel)]="delivery.stuartClientSecret" placeholder="Stuart Client Secret" /><button type="button" class="eye-btn" (click)="toggleSecret('stuartSecret', 'stuartClientSecret', delivery)" [title]="showSecrets['stuartSecret'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['stuartSecret'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+                </div>
+                <div class="gw-test-row">
+                  <button type="button" class="btn-outline btn-xs" [disabled]="testingProvider === 'Stuart'" (click)="testProviderConnection('Stuart')">
+                    {{ testingProvider === 'Stuart' ? 'Testing...' : 'Test Connection' }}
+                  </button>
+                  <span *ngIf="testResults['Stuart']" class="gw-test-msg" [class.ok]="testResults['Stuart'].ok" [class.err]="!testResults['Stuart'].ok">{{ testResults['Stuart'].msg }}</span>
+                </div>
+                <div class="gw-guide-box">
+                  <div class="gw-links">
+                    <a href="https://dashboard.sandbox.stuart.com/settings/api" target="_blank" rel="noopener">Sandbox Portal ↗</a>
+                    <span>&bull;</span>
+                    <a href="https://dashboard.stuart.com/settings/api" target="_blank" rel="noopener">Live Portal ↗</a>
+                  </div>
+                  <p>Sandbox and Live use <strong>separate accounts</strong>. Open <strong>Settings → API / Integration</strong> in the matching portal to copy <strong>Client ID</strong> &amp; <strong>Client Secret</strong>.</p>
+                  <div class="webhook-copy-row">
+                    <span>Webhook URL:</span>
+                    <code>{{ getWebhookUrl('stuart') }}</code>
+                    <button type="button" class="btn-outline btn-xs" (click)="copyWebhookUrl('stuart')">Copy</button>
+                  </div>
+                </div>
               </div>
-              <div class="gateway-card">
-                <div class="gw-head"><strong>Gophr API Credentials</strong></div>
+              <div class="gateway-card" [class.gw-active]="isCourierActive('Gophr')" [class.gw-inactive]="!isCourierActive('Gophr')">
+                <div class="gw-head" style="display:flex; justify-content:space-between; align-items:center;">
+                  <strong>Gophr API Credentials</strong>
+                  <label class="switch-inline switch-lg" [class.is-on]="isCourierActive('Gophr')">
+                    <input type="checkbox" [checked]="isCourierActive('Gophr')" (change)="toggleCourierProvider('Gophr', $any($event.target).checked)" />
+                    <span>{{ isCourierActive('Gophr') ? 'Active' : 'Inactive' }}</span>
+                  </label>
+                </div>
                 <div class="form-field"><label>Environment</label><select [(ngModel)]="delivery.gophrEnvironment"><option value="sandbox">Sandbox</option><option value="production">Production</option></select></div>
-                <div class="form-field"><label>API Key</label><input type="password" [(ngModel)]="delivery.gophrApiKey" placeholder="Gophr API Key" /></div>
+                <div class="form-field"><label>API Key</label>
+                  <div class="secret-input-wrap"><input [type]="showSecrets['gophrKey'] ? 'text' : 'password'" [(ngModel)]="delivery.gophrApiKey" placeholder="Gophr API Key" /><button type="button" class="eye-btn" (click)="toggleSecret('gophrKey', 'gophrApiKey', delivery)" [title]="showSecrets['gophrKey'] ? 'Hide' : 'Show'"><span class="material-symbols-outlined">{{ showSecrets['gophrKey'] ? 'visibility_off' : 'visibility' }}</span></button></div>
+                </div>
+                <div class="gw-test-row">
+                  <button type="button" class="btn-outline btn-xs" [disabled]="testingProvider === 'Gophr'" (click)="testProviderConnection('Gophr')">
+                    {{ testingProvider === 'Gophr' ? 'Testing...' : 'Test Connection' }}
+                  </button>
+                  <span *ngIf="testResults['Gophr']" class="gw-test-msg" [class.ok]="testResults['Gophr'].ok" [class.err]="!testResults['Gophr'].ok">{{ testResults['Gophr'].msg }}</span>
+                </div>
+                <div class="gw-guide-box">
+                  <div class="gw-links">
+                    <a href="https://developers.gophr.com/docs/environments" target="_blank" rel="noopener">Sandbox &amp; Live Docs ↗</a>
+                    <span>&bull;</span>
+                    <a href="https://uk.gophr.com" target="_blank" rel="noopener">Gophr Live Portal ↗</a>
+                  </div>
+                  <p>Open <strong>Profile → Developers Hub → API Integration → Create API Key</strong>. Sandbox keys start with <code>sand-</code>; Production keys have no prefix.</p>
+                  <div class="webhook-copy-row">
+                    <span>Webhook URL:</span>
+                    <code>{{ getWebhookUrl('gophr') }}</code>
+                    <button type="button" class="btn-outline btn-xs" (click)="copyWebhookUrl('gophr')">Copy</button>
+                  </div>
+                </div>
               </div>
             </div>
             <label class="toggle-row" style="margin-top: 10px;"><input type="checkbox" [(ngModel)]="delivery.autoDispatchCourier" /> <span><strong>Auto-Dispatch Courier on Order Acceptance</strong> (uses preparation time buffer)</span></label>
@@ -589,17 +773,40 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
     .mode-tag { background: #0050e5; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
     .mode-box strong { display: block; font-size: 14px; margin-bottom: 4px; color: #0f172a; }
     .mode-box p { margin: 0; font-size: 12.5px; color: #64748b; }
-    .form-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .form-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; margin-bottom: 14px; }
     .form-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
     .form-field label { font-size: 12.5px; font-weight: 600; color: #334155; }
     .form-field input, .form-field select, .form-field textarea { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13px; color: #0f172a; }
+    .secret-input-wrap { position: relative; display: flex; align-items: center; }
+    .secret-input-wrap input { width: 100%; padding-right: 38px; box-sizing: border-box; }
+    .eye-btn { position: absolute; right: 6px; background: transparent; border: none; color: #64748b; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 4px; border-radius: 6px; }
+    .eye-btn:hover { color: #0f172a; background: #f1f5f9; }
+    .eye-btn .material-symbols-outlined { font-size: 18px; }
     .field-hint { font-size: 12px; color: #64748b; }
     .toggle-list { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
     .toggle-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #1e293b; cursor: pointer; }
-    .gateway-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 18px; }
-    .gateway-card { border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; background: #f8fafc; }
-    .gw-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 13.5px; color: #0f172a; }
+    .gateway-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; margin-bottom: 18px; }
+    .gateway-card { border: 2px solid #e2e8f0; border-radius: 12px; padding: 16px; background: #f8fafc; transition: border-color 0.2s, background-color 0.2s; }
+    .gateway-card.gw-active { border-color: #16a34a; background: #f0fdf4; }
+    .gateway-card.gw-inactive { border-color: #ef4444; background: #fef2f2; }
+    .gw-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; font-size: 13.5px; color: #0f172a; gap: 8px; flex-wrap: wrap; }
+    .gw-test-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding-top: 10px; border-top: 1px dashed #e2e8f0; }
+    .btn-xs { padding: 5px 10px !important; font-size: 12px !important; }
+    .gw-test-msg { font-size: 11.5px; font-weight: 600; }
+    .gw-test-msg.ok { color: #16a34a; }
+    .gw-test-msg.err { color: #dc2626; }
+    .gw-guide-box { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 255, 255, 0.85); border: 1px solid #e2e8f0; font-size: 11.5px; color: #475569; line-height: 1.45; }
+    .gw-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; font-weight: 700; }
+    .gw-links a { color: #0050e5; text-decoration: none; }
+    .gw-links a:hover { text-decoration: underline; }
+    .gw-guide-box p { margin: 0; }
+    .gw-guide-box code { font-size: 11px; background: #f1f5f9; padding: 1px 4px; border-radius: 4px; color: #0f172a; }
+    .webhook-copy-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; padding-top: 6px; border-top: 1px dashed #cbd5e1; font-size: 11px; color: #334155; }
+    .webhook-copy-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .switch-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #0050e5; cursor: pointer; }
+    .switch-inline.switch-lg { padding: 6px 12px; border-radius: 999px; font-size: 13.5px; font-weight: 700; border: 1.5px solid #fca5a5; background: #fee2e2; color: #b91c1c; user-select: none; }
+    .switch-inline.switch-lg.is-on { border-color: #86efac; background: #dcfce7; color: #15803d; }
+    .switch-inline.switch-lg input[type="checkbox"] { width: 18px; height: 18px; accent-color: #16a34a; cursor: pointer; margin: 0; }
     .counter-box { border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; background: #fff; }
     .counter-box h4 { margin: 0 0 10px; font-size: 14px; color: #0f172a; }
     .divider { border: none; border-top: 1px solid #e2e8f0; margin: 22px 0; }
@@ -642,10 +849,19 @@ export class StoreSettingsComponent implements OnInit {
 
   mode: any = {
     storefrontEnabled: true, storeOperatingMode: 'page', supportedProductTypes: 1,
-    enableProductWeight: false, enableProductSkuAndBarcode: false, storeDisplayName: 'Store',
+    storeBusinessCategory: 'GeneralRetail',
+    enableProductWeight: false, enableProductSkuAndBarcode: false,
+    enableProductExpiryDate: false, expiryAlertMonthsBefore: 1,
+    expiryAlertEmail: true, expiryAlertPush: true, expiryAlertInApp: true,
+    storeDisplayName: 'Store',
     showInNavbar: true, showInFooter: true, averagePrepTimeMinutes: 15,
     temporarilyPaused: false, pauseNoticeMessage: ''
   };
+
+  onBusinessCategoryChange(cat: string): void {
+    const perishable = ['SupermarketGrocery', 'PharmacyHealthcare', 'FoodRestaurant', 'CosmeticsBeauty'];
+    this.mode.enableProductExpiryDate = perishable.includes(cat);
+  }
 
   payments: any = {
     stripeEnabled: false, stripeMode: 'test', stripePublishableKey: '', stripeSecretKey: '', stripeWebhookSecret: '',
@@ -677,15 +893,170 @@ export class StoreSettingsComponent implements OnInit {
     this.tax.refundWindowDays = enabled ? (this.tax.refundWindowDays > 0 ? this.tax.refundWindowDays : 14) : 0;
   }
 
+  isCourierActive(provider: 'Stuart' | 'Gophr'): boolean {
+    const val = (this.delivery?.activeCourierProvider || '').toLowerCase();
+    return val === 'both' || val === provider.toLowerCase();
+  }
+
+  getWebhookUrl(provider: 'stuart' | 'gophr'): string {
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    return `${origin}/api/StorePublicApi/webhooks/${provider}`;
+  }
+
+  copyWebhookUrl(provider: 'stuart' | 'gophr'): void {
+    const url = this.getWebhookUrl(provider);
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(url).then(() => {
+        this.toast.success(`${provider === 'stuart' ? 'Stuart' : 'Gophr'} webhook URL copied.`);
+      }).catch(() => {});
+    }
+  }
+
+  toggleCourierProvider(provider: 'Stuart' | 'Gophr', checked: boolean): void {
+    let stuart = this.isCourierActive('Stuart');
+    let gophr = this.isCourierActive('Gophr');
+    if (provider === 'Stuart') stuart = checked;
+    if (provider === 'Gophr') gophr = checked;
+    if (stuart && gophr) this.delivery.activeCourierProvider = 'Both';
+    else if (stuart) this.delivery.activeCourierProvider = 'Stuart';
+    else if (gophr) this.delivery.activeCourierProvider = 'Gophr';
+    else this.delivery.activeCourierProvider = 'None';
+  }
+
   constructor(
     private api: ApiService,
     private toast: ToastService,
     private alertAudio: PlatformAlertAudioService
   ) {}
 
+  lockInventoryEdits = true;
+  allowExpenseDelete = false;
+  enableRestaurantMode = false;
+  allowPosPercentDiscount = false;
+  allowPosCashDiscount = false;
+  allowPosPriceOverride = false;
+  canToggleInventoryLock = false;
+
   ngOnInit(): void {
     this.loadSettings();
     this.loadAlertToneSettings();
+    this.loadInventoryLockSetting();
+  }
+
+  loadInventoryLockSetting(): void {
+    this.api.get<any>('ProductsApi/inventory-settings').subscribe({
+      next: (res) => {
+        const d = res?.data ?? res;
+        if (typeof d?.lockInventoryEdits === 'boolean') this.lockInventoryEdits = d.lockInventoryEdits;
+        if (typeof d?.allowExpenseDelete === 'boolean') this.allowExpenseDelete = d.allowExpenseDelete;
+        if (typeof d?.enableRestaurantMode === 'boolean') this.enableRestaurantMode = d.enableRestaurantMode;
+        if (typeof d?.allowPosPercentDiscount === 'boolean') this.allowPosPercentDiscount = d.allowPosPercentDiscount;
+        if (typeof d?.allowPosCashDiscount === 'boolean') this.allowPosCashDiscount = d.allowPosCashDiscount;
+        if (typeof d?.allowPosPriceOverride === 'boolean') this.allowPosPriceOverride = d.allowPosPriceOverride;
+        if (typeof d?.posInitialLoadLimit === 'number') this.posInitialLoadLimit = d.posInitialLoadLimit;
+        if (typeof d?.canToggleInventoryLock === 'boolean') this.canToggleInventoryLock = d.canToggleInventoryLock;
+      },
+      error: () => {}
+    });
+  }
+
+  saveGovernanceFlag(key: string, value: boolean): void {
+    this.api.put<any>('ProductsApi/inventory-settings', { [key]: value }).subscribe({
+      next: () => this.toast.success('POS setting updated.'),
+      error: (err) => this.toast.error(err?.error?.message || 'Unable to update setting.')
+    });
+  }
+
+  posInitialLoadLimit = 40;
+  testingProvider: string | null = null;
+  testResults: Record<string, { ok: boolean; msg: string }> = {};
+  showSecrets: Record<string, boolean> = {};
+
+  toggleSecret(uiKey: string, apiField: string, targetObj: any): void {
+    const next = !this.showSecrets[uiKey];
+    this.showSecrets[uiKey] = next;
+    if (next && targetObj && targetObj[apiField] === '••••••••') {
+      this.api.post<any>('StoreSettingsApi/reveal-secret', { field: apiField }).subscribe({
+        next: (res) => {
+          const val = res?.data?.value;
+          if (typeof val === 'string' && val.length > 0) {
+            targetObj[apiField] = val;
+          }
+        },
+        error: () => this.toast.error('Unable to reveal saved secret.')
+      });
+    }
+  }
+
+  testProviderConnection(provider: 'Stripe' | 'PayPal' | 'Paystack' | 'Flutterwave' | 'Stuart' | 'Gophr'): void {
+    this.testingProvider = provider;
+    const payload: any = { provider };
+    if (provider === 'Stripe') {
+      payload.environment = this.payments.stripeMode;
+      payload.publicKey = this.payments.stripePublishableKey;
+      payload.secretKey = this.payments.stripeSecretKey;
+    } else if (provider === 'PayPal') {
+      payload.environment = this.payments.payPalEnvironment;
+      payload.publicKey = this.payments.payPalClientId;
+      payload.secretKey = this.payments.payPalClientSecret;
+    } else if (provider === 'Paystack') {
+      payload.publicKey = this.payments.paystackPublicKey;
+      payload.secretKey = this.payments.paystackSecretKey;
+    } else if (provider === 'Flutterwave') {
+      payload.publicKey = this.payments.flutterwavePublicKey;
+      payload.secretKey = this.payments.flutterwaveSecretKey;
+    } else if (provider === 'Stuart') {
+      payload.environment = this.delivery.stuartEnvironment;
+      payload.publicKey = this.delivery.stuartClientId;
+      payload.secretKey = this.delivery.stuartClientSecret;
+    } else if (provider === 'Gophr') {
+      payload.environment = this.delivery.gophrEnvironment;
+      payload.secretKey = this.delivery.gophrApiKey;
+    }
+
+    this.api.post<any>('StoreSettingsApi/test-connection', payload).subscribe({
+      next: (res) => {
+        this.testingProvider = null;
+        const msg = res?.message || `${provider} connected!`;
+        this.testResults[provider] = { ok: true, msg };
+        this.toast.success(msg);
+      },
+      error: (err) => {
+        this.testingProvider = null;
+        const msg = err?.error?.message || `${provider} connection failed.`;
+        this.testResults[provider] = { ok: false, msg };
+        this.toast.error(msg);
+      }
+    });
+  }
+
+  savePosInitialLoadLimit(): void {
+    const clamped = Math.min(200, Math.max(10, Number(this.posInitialLoadLimit) || 40));
+    this.posInitialLoadLimit = clamped;
+    this.api.put<any>('ProductsApi/inventory-settings', { posInitialLoadLimit: clamped }).subscribe({
+      next: () => this.toast.success(`Counter POS initial load limit set to ${clamped} items.`),
+      error: (err) => this.toast.error(err?.error?.message || 'Unable to update POS load limit.')
+    });
+  }
+
+  saveInventoryLockSetting(): void {
+    this.api.put<any>('ProductsApi/inventory-settings', { lockInventoryEdits: this.lockInventoryEdits }).subscribe({
+      next: (res) => this.toast.success(this.lockInventoryEdits ? 'Inventory edits locked.' : 'Inventory edits unlocked.'),
+      error: (err) => {
+        this.lockInventoryEdits = !this.lockInventoryEdits;
+        this.toast.error(err?.error?.message || 'Unable to update inventory lock setting.');
+      }
+    });
+  }
+
+  saveExpenseDeleteSetting(): void {
+    this.api.put<any>('ProductsApi/inventory-settings', { allowExpenseDelete: this.allowExpenseDelete }).subscribe({
+      next: () => this.toast.success(this.allowExpenseDelete ? 'Expense deletion enabled.' : 'Expense deletion disabled.'),
+      error: (err) => {
+        this.allowExpenseDelete = !this.allowExpenseDelete;
+        this.toast.error(err?.error?.message || 'Unable to update expense deletion setting.');
+      }
+    });
   }
 
   loadAlertToneSettings(): void {
@@ -828,6 +1199,12 @@ export class StoreSettingsComponent implements OnInit {
       req$ = this.api.put<any>('StoreSettingsApi/delivery', {
         ...this.delivery,
         ...this.tax,
+        inHouseFlatFee: Number(this.delivery.inHouseFlatFee) || 0,
+        inHousePerDistanceUnitFee: Number(this.delivery.inHousePerDistanceUnitFee) || 0,
+        inHouseMinOrderAmount: Number(this.delivery.inHouseMinOrderAmount) || 0,
+        courierCustomerFeeAdjustment: Number(this.delivery.courierCustomerFeeAdjustment) || 0,
+        defaultTaxRatePercent: Number(this.tax.defaultTaxRatePercent) || 0,
+        refundWindowDays: Number(this.tax.refundWindowDays) || 0,
         enableCounterSales: !!this.payments.enablePayAtCounter
       });
     }

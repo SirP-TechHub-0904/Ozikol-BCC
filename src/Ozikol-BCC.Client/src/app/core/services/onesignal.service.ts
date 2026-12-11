@@ -239,10 +239,13 @@ export class OneSignalService {
     const tenantKey = explicitTenantKey || localStorage.getItem('tenant_key') || undefined;
     const tenantName = localStorage.getItem('tenant_name') || undefined;
     const permission = this.getPermissionStatus();
-    if (!force && !sendWelcomePush && this.lastSyncedUserId === `${userId}:${permission}`) {
+    const syncKey = `${userId}:${permission}`;
+    const sessionKey = `oz_push_synced_${syncKey}`;
+    if (!force && !sendWelcomePush && (this.lastSyncedUserId === syncKey || sessionStorage.getItem(sessionKey) === '1')) {
       return;
     }
-    this.lastSyncedUserId = `${userId}:${permission}`;
+    this.lastSyncedUserId = syncKey;
+    try { sessionStorage.setItem(sessionKey, '1'); } catch {}
 
     let endpoint: string | undefined;
     let p256dh: string | undefined;

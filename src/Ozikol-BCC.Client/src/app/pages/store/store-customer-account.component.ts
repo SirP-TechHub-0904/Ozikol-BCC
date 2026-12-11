@@ -407,6 +407,7 @@ type CustomerTab = 'profile' | 'addresses' | 'orders' | 'coupons' | 'transaction
               </div>
             </div>
           </section>
+
         </ng-container>
       </div>
     </div>

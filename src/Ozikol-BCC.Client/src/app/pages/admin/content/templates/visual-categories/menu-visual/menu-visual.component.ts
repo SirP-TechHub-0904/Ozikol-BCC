@@ -1598,6 +1598,24 @@ export class MenuVisualComponent implements OnInit {
 </a>`
     },
     {
+      label: 'Login Button',
+      token: `<a href="{{ LoginUrl }}" class="oz-btn-ghost oz-btn-login">
+  <i class="fa-solid fa-user"></i> {{ LoginText }}
+</a>`
+    },
+    {
+      label: 'Login Anchor',
+      token: `<a href="{{ LoginUrl }}">{{ LoginText }}</a>`
+    },
+    {
+      label: 'Login URL',
+      token: `{{ LoginUrl }}`
+    },
+    {
+      label: 'Login Text',
+      token: `{{ LoginText }}`
+    },
+    {
       label: 'Top Utility Bar',
       token: `{{#if HasTopBar}}
 <div class="oz-top-bar">

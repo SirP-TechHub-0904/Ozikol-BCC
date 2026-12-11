@@ -110,9 +110,12 @@ interface YearMonthGrid {
           <div class="next-shift-banner" *ngFor="let nextShift of bannerShifts; let idx = index; trackBy: trackByShiftId" (click)="onBannerShiftClick(nextShift)" style="cursor: pointer;" [title]="isShiftActive(nextShift) ? 'Click to clock out or extend your active shift' : 'Click to view shift start countdown and duty options'">
             <div class="nsb-left">
               <div class="nsb-tag-row">
-                <span class="nsb-tag" [style.background]="isShiftActive(nextShift) ? '#dcfce7' : ''" [style.color]="isShiftActive(nextShift) ? '#15803d' : ''">
-                  <span class="material-symbols-outlined">{{ isShiftActive(nextShift) ? 'play_circle' : 'schedule' }}</span>
+                <span class="nsb-tag" [style.background]="isShiftActive(nextShift) ? '#dcfce7' : (isShiftPendingAcceptance(nextShift) ? '#fef3c7' : '')" [style.color]="isShiftActive(nextShift) ? '#15803d' : (isShiftPendingAcceptance(nextShift) ? '#b45309' : '')">
+                  <span class="material-symbols-outlined">{{ isShiftActive(nextShift) ? 'play_circle' : (isShiftPendingAcceptance(nextShift) ? 'pending_actions' : 'schedule') }}</span>
                   <span>{{ getBannerShiftLabel(nextShift, idx, bannerShifts) }}</span>
+                </span>
+                <span class="nsb-pill" *ngIf="isShiftPendingAcceptance(nextShift)" style="background: #fef3c7; color: #b45309; border: 1px solid #fcd34d; font-weight: 700;">
+                  Action Required
                 </span>
                 <span class="nsb-pill pill-active" *ngIf="isShiftActive(nextShift)">
                   <span class="live-dot pulse"></span> Active on Duty
@@ -167,11 +170,32 @@ interface YearMonthGrid {
                 <span class="material-symbols-outlined">visibility</span>
                 <span>Shift Details</span>
               </a>
+              <ng-container *ngIf="isShiftPendingAcceptance(nextShift)">
+                <button
+                  type="button"
+                  (click)="confirmShift(nextShift); $event.stopPropagation();"
+                  class="btn btn-success btn-sm"
+                  [disabled]="isActionLoading || isShiftExpired(nextShift)"
+                >
+                  <span class="material-symbols-outlined">check_circle</span>
+                  <span>Accept Shift</span>
+                </button>
+                <button
+                  type="button"
+                  (click)="declineShiftOffer(nextShift); $event.stopPropagation();"
+                  class="btn btn-outline btn-sm"
+                  style="color: #dc2626; border-color: #fecaca;"
+                  [disabled]="isActionLoading"
+                >
+                  <span class="material-symbols-outlined">close</span>
+                  <span>Decline</span>
+                </button>
+              </ng-container>
               <button
                 type="button"
                 (click)="openShiftStartCountdownModal(nextShift); $event.stopPropagation();"
                 class="btn btn-primary btn-sm"
-                *ngIf="!isShiftActive(nextShift) && !isShiftCompleted(nextShift)"
+                *ngIf="!isShiftPendingAcceptance(nextShift) && !isShiftActive(nextShift) && !isShiftCompleted(nextShift)"
               >
                 <span class="material-symbols-outlined">fingerprint</span>
                 <span>Duty Clock-In</span>
@@ -2804,6 +2828,48 @@ interface YearMonthGrid {
                 <span>Dismiss / Later</span>
               </button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 9b. New Shift Assignment Awaiting Acceptance Popup Modal -->
+      <div class="modal-backdrop-custom shift-countdown-backdrop" *ngIf="showPendingAcceptanceModal && pendingAcceptanceShifts.length > 0" (click)="showPendingAcceptanceModal = false">
+        <div class="modal-card-custom shift-countdown-modal" style="max-width: 580px;" (click)="$event.stopPropagation()">
+          <div class="modal-header-custom" style="background: #fffbeb; border-bottom: 1px solid #fde68a;">
+            <div class="header-title-box">
+              <div class="pulse-beacon" style="background: #fef3c7; color: #d97706;">
+                <span class="material-symbols-outlined">assignment_turned_in</span>
+              </div>
+              <div>
+                <h3 class="modal-title" style="color: #92400e;">New Shift Assignment{{ pendingAcceptanceShifts.length > 1 ? 's' : '' }}</h3>
+                <p class="modal-subtitle" style="color: #b45309;">You have {{ pendingAcceptanceShifts.length }} shift{{ pendingAcceptanceShifts.length > 1 ? 's' : '' }} waiting for your acceptance.</p>
+              </div>
+            </div>
+            <button type="button" class="btn-close-custom" (click)="showPendingAcceptanceModal = false">&times;</button>
+          </div>
+          <div class="modal-body-custom" style="max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;">
+            <div *ngFor="let ps of pendingAcceptanceShifts" style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; background: #f8fafc; display: flex; flex-direction: column; gap: 8px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <strong style="font-size: 14.5px; color: #0f172a;">{{ ps.facilityName || ps.siteName || 'Assigned Site' }}</strong>
+                <span style="font-size: 11.5px; font-weight: 700; color: #b45309; background: #fef3c7; padding: 2px 8px; border-radius: 999px;">{{ ps.shiftCode }}</span>
+              </div>
+              <div style="font-size: 13px; color: #475569; display: flex; flex-wrap: wrap; gap: 12px;">
+                <span><strong>Date:</strong> {{ ps.startsAtUtc | date:'EEE, d MMM y' }}</span>
+                <span><strong>Time:</strong> {{ ps.startsAtUtc | date:'HH:mm' }} &ndash; {{ ps.endsAtUtc | date:'HH:mm' }}</span>
+                <span *ngIf="ps.postName"><strong>Role:</strong> {{ ps.postName }}</span>
+              </div>
+              <div style="display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px;">
+                <button type="button" class="btn btn-sm btn-outline" style="color: #dc2626; border-color: #fecaca;" (click)="declineShiftOffer(ps)" [disabled]="isActionLoading">
+                  Decline
+                </button>
+                <button type="button" class="btn btn-sm btn-success" (click)="confirmShift(ps)" [disabled]="isActionLoading || isShiftExpired(ps)">
+                  Accept Shift
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer-custom">
+            <button type="button" class="btn btn-outline btn-sm" (click)="showPendingAcceptanceModal = false">Review Later</button>
           </div>
         </div>
       </div>
@@ -8055,6 +8121,8 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
   private shiftCountdownTimer: any = null;
 
   // End-of-Shift Automatic Clock-Out & Extend Shift Popup State
+  showPendingAcceptanceModal = false;
+  private hasAutoShownPendingAcceptance = false;
   showClockOutPopupModal = false;
   activeClockOutShift: Shift | null = null;
   clockOutPopupMode: 'clockout' | 'extend' = 'clockout';
@@ -8925,13 +8993,24 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
     return new Date(new Date(s.endsAtUtc).getTime() + extraMins * 60 * 1000);
   }
 
+  isShiftPendingAcceptance(s: Shift | null | undefined): boolean {
+    return !!s && !s.isConfirmedByGuard && s.assignmentMode !== 'Mandatory' && s.status !== 'ClaimPending' && s.status !== 'PendingClaim';
+  }
+
+  get pendingAcceptanceShifts(): Shift[] {
+    return (this.shifts || []).filter(s => this.isShiftPendingAcceptance(s));
+  }
+
   /**
    * Computes the banner badge label: actively clocked-in shifts always show 'Active Shift',
-   * while subsequent non-active shifts show 'Next Assigned Shift' or 'Upcoming Shift #N'.
+   * pending-acceptance offers show 'Pending Acceptance', and confirmed upcoming shifts show 'Next Assigned Shift'.
    */
   getBannerShiftLabel(shift: Shift, idx: number, list: Shift[]): string {
     if (this.isShiftActive(shift)) {
       return 'Active Shift';
+    }
+    if (this.isShiftPendingAcceptance(shift)) {
+      return 'Pending Acceptance';
     }
     const upcomingOnly = (list || []).filter(s => !this.isShiftActive(s));
     const upIdx = upcomingOnly.findIndex(s => s.id === shift.id);
@@ -8941,7 +9020,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
 
   /**
    * Handles clicking a shift card in the top banner: active shifts open the Clock-Out / Extend popup,
-   * while upcoming shifts open the Shift Start Countdown modal.
+   * pending offers open the Accept/Decline modal, while confirmed upcoming shifts open the Shift Start Countdown modal.
    */
   onBannerShiftClick(shift: Shift): void {
     if (this.isShiftActive(shift)) {
@@ -8950,6 +9029,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
       this.showClockOutPopupModal = true;
       this.warmUpGpsLocation();
       this.tickActiveShiftClockOutPopup();
+      return;
+    }
+    if (this.isShiftPendingAcceptance(shift)) {
+      this.showPendingAcceptanceModal = true;
       return;
     }
     this.openShiftStartCountdownModal(shift);
@@ -10832,6 +10915,12 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
           this.generateCalendar();
           this.tickUpcomingShiftCountdown();
           this.tryOpenDeepLinkedClockOutModal();
+          const pendingCount = this.pendingAcceptanceShifts.length;
+          this.workforceService.setPendingShiftsCount(pendingCount);
+          if (pendingCount > 0 && !this.hasAutoShownPendingAcceptance) {
+            this.hasAutoShownPendingAcceptance = true;
+            this.showPendingAcceptanceModal = true;
+          }
         }
       },
       error: () => {
@@ -10888,6 +10977,10 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         if (res.isSuccess) {
           shift.isConfirmedByGuard = true;
           shift.status = 'Confirmed';
+          this.workforceService.setPendingShiftsCount(this.pendingAcceptanceShifts.length);
+          if (this.pendingAcceptanceShifts.length === 0) {
+            this.showPendingAcceptanceModal = false;
+          }
           this.toast.success('Shift confirmed.');
         } else {
           this.toast.error(res.message || 'Confirmation failed.');
@@ -10919,6 +11012,7 @@ export class WorkforceMyShiftsComponent implements OnInit, OnDestroy, AfterViewI
         this.isActionLoading = false;
         this.toast.success(res?.message || 'Shift declined.');
         this.loadActiveTabData();
+        this.workforceService.refreshPendingShiftsCount();
       },
       error: (err) => {
         this.isActionLoading = false;

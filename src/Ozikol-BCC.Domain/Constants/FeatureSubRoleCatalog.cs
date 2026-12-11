@@ -59,6 +59,11 @@ namespace Ozikol_BCC.Domain.Constants
         public const string WorkspaceFeatureCode = "bcp-workspace";
 
         /// <summary>
+        /// Canonical paid feature code for the Broadcast &amp; Mass Communication suite.
+        /// </summary>
+        public const string BroadcastFeatureCode = "bcp-mass-communication";
+
+        /// <summary>
         /// Complete ordered list of all granular sub-roles across the 3 developed paid features.
         /// </summary>
         public static readonly IReadOnlyList<FeatureSubRoleDefinition> AllSubRoles = new List<FeatureSubRoleDefinition>
@@ -74,11 +79,27 @@ namespace Ozikol_BCC.Domain.Constants
             },
             new()
             {
-                Key = "Store.OrdersPos",
+                Key = "Store.Orders",
                 ParentFeatureCode = StoreFeatureCode,
-                Name = "Live Orders & Counter POS",
-                Description = "Read Only: view queue & order details. Editor: prepare/complete orders & ring up Walk-In POS sales (excludes refunds).",
+                Name = "Live Orders Queue",
+                Description = "Read Only: view online order queue & order details. Editor: accept, prepare, complete & cancel online orders (excludes POS & refunds).",
+                Icon = "receipt_long"
+            },
+            new()
+            {
+                Key = "Store.Pos",
+                ParentFeatureCode = StoreFeatureCode,
+                Name = "Walk-In Counter POS",
+                Description = "Read Only: view Counter POS & products. Editor: ring up walk-in Counter POS sales, apply discounts & print receipts.",
                 Icon = "point_of_sale"
+            },
+            new()
+            {
+                Key = "Store.Kitchen",
+                ParentFeatureCode = StoreFeatureCode,
+                Name = "Kitchen Display Board",
+                Description = "Read Only: view Kitchen Display (To Cook, Ready, Completed). Editor: mark orders Ready, Completed, or Recall (shown when Restaurant Mode is ON).",
+                Icon = "skillet"
             },
             new()
             {
@@ -95,6 +116,30 @@ namespace Ozikol_BCC.Domain.Constants
                 Name = "Products, Categories & Stock",
                 Description = "Read Only: browse catalog & stock. Editor: create/edit/delete products, categories, prices, stock, and media.",
                 Icon = "inventory_2"
+            },
+            new()
+            {
+                Key = "Store.Inventory",
+                ParentFeatureCode = StoreFeatureCode,
+                Name = "Inventory & Stock Movements",
+                Description = "Read Only: view stock levels & movement ledger. Editor: record restock purchases (Cash/Bank/External), in-house usage, spoilage & stock adjustments.",
+                Icon = "warehouse"
+            },
+            new()
+            {
+                Key = "Store.AccountBalance",
+                ParentFeatureCode = StoreFeatureCode,
+                Name = "Account Balance (Cash & Bank)",
+                Description = "Read Only: view Cash Drawer vs. Business Bank balances & ledger. Editor: record bank deposits, owner withdrawals & manual adjustments.",
+                Icon = "account_balance"
+            },
+            new()
+            {
+                Key = "Store.Expenses",
+                ParentFeatureCode = StoreFeatureCode,
+                Name = "Expenses & Recurring Bills",
+                Description = "Read Only: view expense categories, bills & history. Editor: manage expense categories, record one-time/recurring bills & post due bills.",
+                Icon = "payments"
             },
             new()
             {
@@ -219,6 +264,24 @@ namespace Ozikol_BCC.Domain.Constants
                 Name = "Violations & Activity Logs",
                 Description = "Read Only: inspect interception violations & activity screenshots. Editor: review & export tamper-proof audit logs.",
                 Icon = "shield_with_heart"
+            },
+
+            // --- 4. Broadcast & Communications (bcp-mass-communication) ---
+            new()
+            {
+                Key = "Broadcast.Studio",
+                ParentFeatureCode = BroadcastFeatureCode,
+                Name = "Broadcast Studio",
+                Description = "Read Only: preview broadcast composer & templates. Editor: dispatch multi-channel In-App, Push, Email, SMS & WhatsApp broadcasts.",
+                Icon = "campaign"
+            },
+            new()
+            {
+                Key = "Broadcast.Logs",
+                ParentFeatureCode = BroadcastFeatureCode,
+                Name = "Broadcast Logs & Delivery",
+                Description = "Read Only: view broadcast delivery receipts & audit logs. Editor: manage & clean up dispatched broadcast history.",
+                Icon = "mark_email_read"
             }
         };
 
@@ -251,6 +314,7 @@ namespace Ozikol_BCC.Domain.Constants
             if (clean.StartsWith("Store.", StringComparison.OrdinalIgnoreCase)) return StoreFeatureCode;
             if (clean.StartsWith("Workforce.", StringComparison.OrdinalIgnoreCase)) return WorkforceFeatureCode;
             if (clean.StartsWith("Workspace.", StringComparison.OrdinalIgnoreCase)) return WorkspaceFeatureCode;
+            if (clean.StartsWith("Broadcast.", StringComparison.OrdinalIgnoreCase)) return BroadcastFeatureCode;
             return null;
         }
 
@@ -269,6 +333,8 @@ namespace Ozikol_BCC.Domain.Constants
                 return WorkforceFeatureCode;
             if (lower is "bcp-workspace" or "workspace" or "workstations")
                 return WorkspaceFeatureCode;
+            if (lower is "bcp-mass-communication" or "broadcast" or "broadcastcommunications" or "masscommunication")
+                return BroadcastFeatureCode;
             return clean;
         }
 

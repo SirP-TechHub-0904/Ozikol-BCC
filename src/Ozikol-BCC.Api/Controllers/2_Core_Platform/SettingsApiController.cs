@@ -14,6 +14,8 @@ using Ozikol_BCC.Application.Services.Cloudinary;
 using Ozikol_BCC.Domain.Models;
 using Ozikol_BCC.Persistence.EF.SQL;
 using Microsoft.AspNetCore.SignalR;
+using Ozikol_BCC.Api.Filters;
+using Ozikol_BCC.Infrastructure.Caching;
 using Ozikol_BCC.Infrastructure.TenantSupport;
 using Ozikol.MasterDomain.Security;
 using Ozikol.MasterPersistence.EF.MasterSQL;
@@ -26,6 +28,7 @@ namespace Ozikol_BCC.Api.Controllers
     /// </summary>
     [ApiController]
     [Route("api/[controller]")]
+    [InvalidateTenantCache("settings", "website", "store")]
     [Tags("6. System & Branding Settings")]
     public class SettingsApiController : ControllerBase
     {
@@ -42,6 +45,7 @@ namespace Ozikol_BCC.Api.Controllers
         private readonly Ozikol_BCC.Infrastructure.Services.Email.IMailcowProvisioningService? _mailcowProvisioning;
         private readonly Ozikol_BCC.Infrastructure.Services.Email.ICloudflareDnsService? _cloudflareDns;
         private readonly Ozikol_BCC.Infrastructure.Services.Email.ISmtpEmailDispatcher? _smtpEmailDispatcher;
+        private readonly ITenantContentCacheService? _contentCache;
 
         public SettingsApiController(
             IMediator mediator,
@@ -56,7 +60,8 @@ namespace Ozikol_BCC.Api.Controllers
             Ozikol_BCC.Infrastructure.Services.Email.ISmtpEmailDispatcher? smtpEmailDispatcher = null,
             Ozikol_BCC.Infrastructure.Services.Email.ICloudflareDnsService? cloudflareDns = null,
             MasterCatalogDbContext? master = null,
-            ICloudflareR2StorageService? r2Storage = null)
+            ICloudflareR2StorageService? r2Storage = null,
+            ITenantContentCacheService? contentCache = null)
         {
             _mediator = mediator;
             _db = db;
@@ -71,6 +76,7 @@ namespace Ozikol_BCC.Api.Controllers
             _mailcowProvisioning = mailcowProvisioning;
             _smtpEmailDispatcher = smtpEmailDispatcher;
             _cloudflareDns = cloudflareDns;
+            _contentCache = contentCache;
         }
 
         private string? ResolveCurrentTenantKey()
@@ -430,15 +436,22 @@ namespace Ozikol_BCC.Api.Controllers
         [ProducesResponseType(typeof(ApiResponse<TerminologyAliasesDto>), 200)]
         public async Task<IActionResult> GetTerminologyAliases()
         {
-            var config = await _db.MisConfigurationSettings.FirstOrDefaultAsync();
-
-            var data = new TerminologyAliasesDto
+            var tenantKey = ResolveCurrentTenantKey();
+            async Task<TerminologyAliasesDto> LoadAliasesAsync()
             {
-                GroupAlias = !string.IsNullOrWhiteSpace(config?.GroupAlias) ? config.GroupAlias : "Group",
-                CategoryAlias = !string.IsNullOrWhiteSpace(config?.CategoryAlias) ? config.CategoryAlias : "Category",
-                SubCategoryAlias = !string.IsNullOrWhiteSpace(config?.SubCategoryAlias) ? config.SubCategoryAlias : "Sub-Category",
-                AlumniAlias = !string.IsNullOrWhiteSpace(config?.AlumniAlias) ? config.AlumniAlias : "Alumni"
-            };
+                var config = await _db.MisConfigurationSettings.AsNoTracking().FirstOrDefaultAsync();
+                return new TerminologyAliasesDto
+                {
+                    GroupAlias = !string.IsNullOrWhiteSpace(config?.GroupAlias) ? config.GroupAlias : "Group",
+                    CategoryAlias = !string.IsNullOrWhiteSpace(config?.CategoryAlias) ? config.CategoryAlias : "Category",
+                    SubCategoryAlias = !string.IsNullOrWhiteSpace(config?.SubCategoryAlias) ? config.SubCategoryAlias : "Sub-Category",
+                    AlumniAlias = !string.IsNullOrWhiteSpace(config?.AlumniAlias) ? config.AlumniAlias : "Alumni"
+                };
+            }
+
+            var data = _contentCache != null
+                ? await _contentCache.GetOrCreateAsync(tenantKey, "settings", "aliases", TimeSpan.FromMinutes(5), LoadAliasesAsync)
+                : await LoadAliasesAsync();
 
             return Ok(ApiResponse<TerminologyAliasesDto>.SuccessResponse(data, "Terminology aliases retrieved."));
         }
@@ -486,61 +499,69 @@ namespace Ozikol_BCC.Api.Controllers
         [ProducesResponseType(typeof(ApiResponse<BrandSettingsResponseDto>), 200)]
         public async Task<IActionResult> GetBrandSettings()
         {
-            var site = await _db.MisWebsiteSettings.FirstOrDefaultAsync();
-            var companyName = !string.IsNullOrWhiteSpace(site?.BrandName) ? site.BrandName : (!string.IsNullOrWhiteSpace(site?.CompanyName) ? site.CompanyName : "Workspace");
-            var abbreviation = !string.IsNullOrWhiteSpace(site?.CompanyNameAbbreviation)
-                ? site.CompanyNameAbbreviation
-                : ComputeAbbreviation(companyName);
-
-            var data = new BrandSettingsResponseDto
+            var tenantKey = ResolveCurrentTenantKey();
+            async Task<BrandSettingsResponseDto> LoadBrandAsync()
             {
-                TenantKey = _tenantProvider?.CurrentTenant,
-                CompanyName = companyName,
-                CompanyNameAbbreviation = abbreviation,
-                CompanyDescription = site?.CompanyDescription ?? site?.Tagline ?? "",
-                FooterDescription = site?.FooterDescription ?? site?.FooterNote ?? "",
-                CompanyWebsiteLink = site?.CompanyWebsiteLink ?? "",
-                WebsiteTitle = site?.WebsiteTitle ?? site?.SiteTitle ?? "",
-                DashboardTitle = site?.DashboardTitle ?? "",
-                CompanyLogoUrl = site?.CompanyLogoUrl ?? site?.LogoUrl ?? "",
-                CompanyLogoKey = site?.CompanyLogoKey ?? site?.LogoKey ?? "",
-                CompanyWhiteLogoUrl = site?.CompanyWhiteLogoUrl ?? site?.WhiteLogoUrl ?? "",
-                CompanyWhiteLogoKey = site?.CompanyWhiteLogoKey ?? site?.WhiteLogoKey ?? "",
-                CompanyIconUrl = site?.CompanyIconUrl ?? site?.FaviconUrl ?? "",
-                CompanyIconKey = site?.CompanyIconKey ?? site?.FaviconKey ?? "",
-                ReloaderIconUrl = site?.ReloaderIconUrl ?? "",
-                ReloaderIconKey = site?.ReloaderIconKey ?? "",
-                PrimaryColor = "#0050e5",
-                SecondaryColor = "#1f6bff",
-                LoginBackgroundImageUrl = site?.LoginBackgroundImageUrl ?? "",
-                LoginBackgroundImageKey = site?.LoginBackgroundImageKey ?? "",
-                LoginLayout = !string.IsNullOrWhiteSpace(site?.LoginLayout) ? site.LoginLayout : "centered",
-                AllowPublicRegistration = _db.MisConfigurationSettings.Select(c => (bool?)c.AllowPublicRegistration).FirstOrDefault() ?? true,
-                UseNormalLogoInLogin = site?.UseNormalLogoInLogin ?? true,
-                UseWhiteLogoInLogin = site?.UseWhiteLogoInLogin ?? false,
-                LoginTitle = site?.LoginTitle ?? "",
-                LoginNoteTitle = site?.LoginNoteTitle ?? "",
-                LoginNote = site?.LoginNote ?? "",
-                LoginNoteFooter = site?.LoginNoteFooter ?? "",
-                ActivateLogin = site?.ActivateLogin ?? true,
-                ActivateLoginInMenu = site?.ActivateLoginInMenu ?? true,
-                ActivateLoginInFooter = site?.ActivateLoginInFooter ?? true,
-                LoginButtonText = !string.IsNullOrWhiteSpace(site?.LoginButtonText) ? site.LoginButtonText : "Sign In",
-                EnableBreakingNewsRibon = site?.EnableBreakingNewsRibon ?? false,
-                BreakingNewsRibonTitle = !string.IsNullOrWhiteSpace(site?.BreakingNewsRibonTitle) ? site.BreakingNewsRibonTitle : "BREAKING NEWS",
-                BreakingNewsRibonPosition = !string.IsNullOrWhiteSpace(site?.BreakingNewsRibonPosition) ? site.BreakingNewsRibonPosition : "after_menu",
-                EnableCookieConsent = site?.EnableCookieConsent ?? true,
-                CookieConsentTitle = !string.IsNullOrWhiteSpace(site?.CookieConsentTitle) ? site.CookieConsentTitle : "Cookie Preferences & Privacy",
-                CookieConsentMessage = !string.IsNullOrWhiteSpace(site?.CookieConsentMessage) ? site.CookieConsentMessage : "We use cookies to optimize site performance, analyze traffic, and ensure you get the best browsing experience on our website.",
-                CookieConsentAcceptText = !string.IsNullOrWhiteSpace(site?.CookieConsentAcceptText) ? site.CookieConsentAcceptText : "Accept All",
-                CookieConsentDeclineText = !string.IsNullOrWhiteSpace(site?.CookieConsentDeclineText) ? site.CookieConsentDeclineText : "Decline",
-                CookieConsentPolicyUrl = !string.IsNullOrWhiteSpace(site?.CookieConsentPolicyUrl) ? site.CookieConsentPolicyUrl : "/privacy-policy",
-                EnableWhatsAppChat = site?.EnableWhatsAppChat ?? false,
-                WhatsAppNumber = site?.WhatsAppNumber ?? "",
-                WhatsAppPromptMessage = !string.IsNullOrWhiteSpace(site?.WhatsAppPromptMessage) ? site.WhatsAppPromptMessage : "Hello! I have an inquiry regarding your services.",
-                WhatsAppWidgetTitle = !string.IsNullOrWhiteSpace(site?.WhatsAppWidgetTitle) ? site.WhatsAppWidgetTitle : "Chat with Us",
-                WhatsAppWidgetSubtitle = !string.IsNullOrWhiteSpace(site?.WhatsAppWidgetSubtitle) ? site.WhatsAppWidgetSubtitle : "Typically replies within minutes"
-            };
+                var site = await _db.MisWebsiteSettings.AsNoTracking().FirstOrDefaultAsync();
+                var companyName = !string.IsNullOrWhiteSpace(site?.BrandName) ? site.BrandName : (!string.IsNullOrWhiteSpace(site?.CompanyName) ? site.CompanyName : "Workspace");
+                var abbreviation = !string.IsNullOrWhiteSpace(site?.CompanyNameAbbreviation)
+                    ? site.CompanyNameAbbreviation
+                    : ComputeAbbreviation(companyName);
+
+                return new BrandSettingsResponseDto
+                {
+                    TenantKey = _tenantProvider?.CurrentTenant,
+                    CompanyName = companyName,
+                    CompanyNameAbbreviation = abbreviation,
+                    CompanyDescription = site?.CompanyDescription ?? site?.Tagline ?? "",
+                    FooterDescription = site?.FooterDescription ?? site?.FooterNote ?? "",
+                    CompanyWebsiteLink = site?.CompanyWebsiteLink ?? "",
+                    WebsiteTitle = site?.WebsiteTitle ?? site?.SiteTitle ?? "",
+                    DashboardTitle = site?.DashboardTitle ?? "",
+                    CompanyLogoUrl = site?.CompanyLogoUrl ?? site?.LogoUrl ?? "",
+                    CompanyLogoKey = site?.CompanyLogoKey ?? site?.LogoKey ?? "",
+                    CompanyWhiteLogoUrl = site?.CompanyWhiteLogoUrl ?? site?.WhiteLogoUrl ?? "",
+                    CompanyWhiteLogoKey = site?.CompanyWhiteLogoKey ?? site?.WhiteLogoKey ?? "",
+                    CompanyIconUrl = site?.CompanyIconUrl ?? site?.FaviconUrl ?? "",
+                    CompanyIconKey = site?.CompanyIconKey ?? site?.FaviconKey ?? "",
+                    ReloaderIconUrl = site?.ReloaderIconUrl ?? "",
+                    ReloaderIconKey = site?.ReloaderIconKey ?? "",
+                    PrimaryColor = "#0050e5",
+                    SecondaryColor = "#1f6bff",
+                    LoginBackgroundImageUrl = site?.LoginBackgroundImageUrl ?? "",
+                    LoginBackgroundImageKey = site?.LoginBackgroundImageKey ?? "",
+                    LoginLayout = !string.IsNullOrWhiteSpace(site?.LoginLayout) ? site.LoginLayout : "centered",
+                    AllowPublicRegistration = _db.MisConfigurationSettings.AsNoTracking().Select(c => (bool?)c.AllowPublicRegistration).FirstOrDefault() ?? true,
+                    UseNormalLogoInLogin = site?.UseNormalLogoInLogin ?? true,
+                    UseWhiteLogoInLogin = site?.UseWhiteLogoInLogin ?? false,
+                    LoginTitle = site?.LoginTitle ?? "",
+                    LoginNoteTitle = site?.LoginNoteTitle ?? "",
+                    LoginNote = site?.LoginNote ?? "",
+                    LoginNoteFooter = site?.LoginNoteFooter ?? "",
+                    ActivateLogin = site?.ActivateLogin ?? true,
+                    ActivateLoginInMenu = site?.ActivateLoginInMenu ?? true,
+                    ActivateLoginInFooter = site?.ActivateLoginInFooter ?? true,
+                    LoginButtonText = !string.IsNullOrWhiteSpace(site?.LoginButtonText) ? site.LoginButtonText : "Sign In",
+                    EnableBreakingNewsRibon = site?.EnableBreakingNewsRibon ?? false,
+                    BreakingNewsRibonTitle = !string.IsNullOrWhiteSpace(site?.BreakingNewsRibonTitle) ? site.BreakingNewsRibonTitle : "BREAKING NEWS",
+                    BreakingNewsRibonPosition = !string.IsNullOrWhiteSpace(site?.BreakingNewsRibonPosition) ? site.BreakingNewsRibonPosition : "after_menu",
+                    EnableCookieConsent = site?.EnableCookieConsent ?? true,
+                    CookieConsentTitle = !string.IsNullOrWhiteSpace(site?.CookieConsentTitle) ? site.CookieConsentTitle : "Cookie Preferences & Privacy",
+                    CookieConsentMessage = !string.IsNullOrWhiteSpace(site?.CookieConsentMessage) ? site.CookieConsentMessage : "We use cookies to optimize site performance, analyze traffic, and ensure you get the best browsing experience on our website.",
+                    CookieConsentAcceptText = !string.IsNullOrWhiteSpace(site?.CookieConsentAcceptText) ? site.CookieConsentAcceptText : "Accept All",
+                    CookieConsentDeclineText = !string.IsNullOrWhiteSpace(site?.CookieConsentDeclineText) ? site.CookieConsentDeclineText : "Decline",
+                    CookieConsentPolicyUrl = !string.IsNullOrWhiteSpace(site?.CookieConsentPolicyUrl) ? site.CookieConsentPolicyUrl : "/privacy-policy",
+                    EnableWhatsAppChat = site?.EnableWhatsAppChat ?? false,
+                    WhatsAppNumber = site?.WhatsAppNumber ?? "",
+                    WhatsAppPromptMessage = !string.IsNullOrWhiteSpace(site?.WhatsAppPromptMessage) ? site.WhatsAppPromptMessage : "Hello! I have an inquiry regarding your services.",
+                    WhatsAppWidgetTitle = !string.IsNullOrWhiteSpace(site?.WhatsAppWidgetTitle) ? site.WhatsAppWidgetTitle : "Chat with Us",
+                    WhatsAppWidgetSubtitle = !string.IsNullOrWhiteSpace(site?.WhatsAppWidgetSubtitle) ? site.WhatsAppWidgetSubtitle : "Typically replies within minutes"
+                };
+            }
+
+            var data = _contentCache != null
+                ? await _contentCache.GetOrCreateAsync(tenantKey, "settings", "brand", TimeSpan.FromMinutes(5), LoadBrandAsync)
+                : await LoadBrandAsync();
 
             return Ok(ApiResponse<BrandSettingsResponseDto>.SuccessResponse(data, "Brand identity settings retrieved."));
         }
@@ -1086,57 +1107,64 @@ namespace Ozikol_BCC.Api.Controllers
         [ProducesResponseType(typeof(ApiResponse<WorkspaceCurrencySettingsDto>), 200)]
         public async Task<IActionResult> GetWorkspaceCurrencySettings(CancellationToken cancellationToken = default)
         {
-            var config = await _db.MisConfigurationSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
-            string tenantCode = !string.IsNullOrWhiteSpace(config?.CurrencyCode) ? config.CurrencyCode.Trim().ToUpperInvariant() : "USD";
-            string tenantSymbol = !string.IsNullOrWhiteSpace(config?.CurrencySymbol) ? config.CurrencySymbol.Trim() : (tenantCode == "NGN" ? "₦" : "$");
-
-            string billingCode = "USD";
-            string billingSymbol = "$";
-
-            if (_master != null)
+            var tenantKey = ResolveCurrentTenantKey();
+            async Task<WorkspaceCurrencySettingsDto> LoadCurrencyAsync()
             {
-                try
-                {
-                    var tenantKey = ResolveCurrentTenantKey();
-                    if (!string.IsNullOrWhiteSpace(tenantKey))
-                    {
-                        var tenant = await _master.MasterTenantCatalogs.AsNoTracking()
-                            .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tenantKey.ToLower(), cancellationToken);
+                var config = await _db.MisConfigurationSettings.AsNoTracking().FirstOrDefaultAsync(cancellationToken);
+                string tenantCode = !string.IsNullOrWhiteSpace(config?.CurrencyCode) ? config.CurrencyCode.Trim().ToUpperInvariant() : "USD";
+                string tenantSymbol = !string.IsNullOrWhiteSpace(config?.CurrencySymbol) ? config.CurrencySymbol.Trim() : (tenantCode == "NGN" ? "₦" : "$");
 
-                        if (tenant != null && !string.IsNullOrWhiteSpace(tenant.DefaultCurrencyCode))
+                string billingCode = "USD";
+                string billingSymbol = "$";
+
+                if (_master != null)
+                {
+                    try
+                    {
+                        if (!string.IsNullOrWhiteSpace(tenantKey))
                         {
-                            billingCode = tenant.DefaultCurrencyCode.Trim().ToUpperInvariant();
-                            var rate = await _master.MasterCurrencyRates.AsNoTracking()
-                                .FirstOrDefaultAsync(r => r.IsActive && r.CurrencyCode.ToUpper() == billingCode, cancellationToken);
-                            if (rate != null && !string.IsNullOrWhiteSpace(rate.CurrencySymbol))
+                            var tenant = await _master.MasterTenantCatalogs.AsNoTracking()
+                                .FirstOrDefaultAsync(t => t.TenantKey.ToLower() == tenantKey.ToLower(), cancellationToken);
+
+                            if (tenant != null && !string.IsNullOrWhiteSpace(tenant.DefaultCurrencyCode))
                             {
-                                billingSymbol = rate.CurrencySymbol.Trim();
-                            }
-                            else if (billingCode == "NGN")
-                            {
-                                billingSymbol = "₦";
+                                billingCode = tenant.DefaultCurrencyCode.Trim().ToUpperInvariant();
+                                var rate = await _master.MasterCurrencyRates.AsNoTracking()
+                                    .FirstOrDefaultAsync(r => r.IsActive && r.CurrencyCode.ToUpper() == billingCode, cancellationToken);
+                                if (rate != null && !string.IsNullOrWhiteSpace(rate.CurrencySymbol))
+                                {
+                                    billingSymbol = rate.CurrencySymbol.Trim();
+                                }
+                                else if (billingCode == "NGN")
+                                {
+                                    billingSymbol = "₦";
+                                }
                             }
                         }
                     }
+                    catch
+                    {
+                        // Fall back to USD / $ if master resolution encounters a transient error
+                    }
                 }
-                catch
+
+                string operatingCountry = !string.IsNullOrWhiteSpace(config?.OperatingCountry) && (config.OperatingCountry != "GB" || tenantCode == "GBP")
+                    ? config.OperatingCountry.Trim().ToUpperInvariant()
+                    : (tenantCode == "NGN" ? "NG" : (tenantCode == "USD" ? "US" : (tenantCode == "CAD" ? "CA" : (tenantCode == "GHS" ? "GH" : (tenantCode == "KES" ? "KE" : (tenantCode == "ZAR" ? "ZA" : (!string.IsNullOrWhiteSpace(config?.OperatingCountry) ? config.OperatingCountry.Trim().ToUpperInvariant() : "NG")))))));
+
+                return new WorkspaceCurrencySettingsDto
                 {
-                    // Fall back to USD / $ if master resolution encounters a transient error
-                }
+                    CurrencyCode = tenantCode,
+                    CurrencySymbol = tenantSymbol,
+                    OperatingCountry = operatingCountry,
+                    PlatformBillingCurrencyCode = billingCode,
+                    PlatformBillingCurrencySymbol = billingSymbol
+                };
             }
 
-            string operatingCountry = !string.IsNullOrWhiteSpace(config?.OperatingCountry) && (config.OperatingCountry != "GB" || tenantCode == "GBP")
-                ? config.OperatingCountry.Trim().ToUpperInvariant()
-                : (tenantCode == "NGN" ? "NG" : (tenantCode == "USD" ? "US" : (tenantCode == "CAD" ? "CA" : (tenantCode == "GHS" ? "GH" : (tenantCode == "KES" ? "KE" : (tenantCode == "ZAR" ? "ZA" : (!string.IsNullOrWhiteSpace(config?.OperatingCountry) ? config.OperatingCountry.Trim().ToUpperInvariant() : "NG")))))));
-
-            var dto = new WorkspaceCurrencySettingsDto
-            {
-                CurrencyCode = tenantCode,
-                CurrencySymbol = tenantSymbol,
-                OperatingCountry = operatingCountry,
-                PlatformBillingCurrencyCode = billingCode,
-                PlatformBillingCurrencySymbol = billingSymbol
-            };
+            var dto = _contentCache != null
+                ? await _contentCache.GetOrCreateAsync(tenantKey, "settings", "currency", TimeSpan.FromMinutes(5), LoadCurrencyAsync)
+                : await LoadCurrencyAsync();
 
             return Ok(ApiResponse<WorkspaceCurrencySettingsDto>.SuccessResponse(dto, "Workspace running currency resolved successfully."));
         }

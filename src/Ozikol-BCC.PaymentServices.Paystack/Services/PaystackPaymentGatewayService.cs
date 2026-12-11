@@ -5,10 +5,12 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Ozikol.MasterPersistence.EF.MasterSQL;
 using Ozikol_BCC.Application.Interfaces.Services;
+using Ozikol_BCC.PaymentServices;
 using Ozikol_BCC.Persistence.EF.SQL;
 
 namespace Ozikol_BCC.PaymentServices.Paystack.Services
@@ -25,6 +27,7 @@ namespace Ozikol_BCC.PaymentServices.Paystack.Services
         private readonly DashboardDbContext? _tenantDbContext;
         private readonly MasterCatalogDbContext? _masterDbContext;
         private readonly IConfiguration _configuration;
+        private readonly IDataProtectionProvider? _dataProtectionProvider;
 
         /// <summary>
         /// Initializes a new instance of <see cref="PaystackPaymentGatewayService"/>.
@@ -33,16 +36,19 @@ namespace Ozikol_BCC.PaymentServices.Paystack.Services
         /// <param name="configuration">Application configuration for environment fallbacks.</param>
         /// <param name="tenantDbContext">Optional scoped tenant database context for <see cref="PaystackPaymentScope.TenantWorkspace"/>.</param>
         /// <param name="masterDbContext">Optional master catalog database context for <see cref="PaystackPaymentScope.CentralPlatform"/>.</param>
+        /// <param name="dataProtectionProvider">Optional Data Protection provider to unprotect Store credentials.</param>
         public PaystackPaymentGatewayService(
             HttpClient httpClient,
             IConfiguration configuration,
             DashboardDbContext? tenantDbContext = null,
-            MasterCatalogDbContext? masterDbContext = null)
+            MasterCatalogDbContext? masterDbContext = null,
+            IDataProtectionProvider? dataProtectionProvider = null)
         {
             _httpClient = httpClient;
             _configuration = configuration;
             _tenantDbContext = tenantDbContext;
             _masterDbContext = masterDbContext;
+            _dataProtectionProvider = dataProtectionProvider;
         }
 
         /// <summary>
@@ -115,15 +121,28 @@ namespace Ozikol_BCC.PaymentServices.Paystack.Services
                 {
                     try
                     {
-                        var paymentSetting = await _tenantDbContext.MisConfigurationSettings
+                        var storePay = await _tenantDbContext.BcpTenantPaymentSettings
                             .AsNoTracking()
                             .FirstOrDefaultAsync(cancellationToken);
 
-                        if (paymentSetting != null)
+                        if (storePay != null && storePay.PaystackEnabled && !string.IsNullOrWhiteSpace(storePay.PaystackSecretKey))
                         {
-                            enabled = paymentSetting.EnablePaystack;
-                            tenantPublic = paymentSetting.PaystackPublicKey?.Trim();
-                            tenantSecret = paymentSetting.PaystackSecretKey?.Trim();
+                            enabled = true;
+                            tenantPublic = storePay.PaystackPublicKey?.Trim();
+                            tenantSecret = StoreCredentialUnprotector.Unprotect(_dataProtectionProvider, storePay.PaystackSecretKey);
+                        }
+                        else
+                        {
+                            var paymentSetting = await _tenantDbContext.MisConfigurationSettings
+                                .AsNoTracking()
+                                .FirstOrDefaultAsync(cancellationToken);
+
+                            if (paymentSetting != null)
+                            {
+                                enabled = paymentSetting.EnablePaystack;
+                                tenantPublic = paymentSetting.PaystackPublicKey?.Trim();
+                                tenantSecret = StoreCredentialUnprotector.Unprotect(_dataProtectionProvider, paymentSetting.PaystackSecretKey);
+                            }
                         }
                     }
                     catch

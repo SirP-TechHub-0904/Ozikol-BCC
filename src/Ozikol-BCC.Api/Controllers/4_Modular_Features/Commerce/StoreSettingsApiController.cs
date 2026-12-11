@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
@@ -9,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Ozikol_BCC.Api.Authorization;
 using Ozikol_BCC.Api.Attributes;
+using Ozikol_BCC.Api.Filters;
 using Ozikol_BCC.Api.Models;
 using Ozikol_BCC.Api.Services;
 using Ozikol_BCC.Domain.Constants;
@@ -27,6 +31,7 @@ namespace Ozikol_BCC.Api.Controllers
     [Route("api/[controller]")]
     [RequireFeature("bcp-store-ecommerce")]
     [Authorize(Policy = AuthPolicies.CommerceStudio)]
+    [InvalidateTenantCache("store", "website")]
     [Tags("Store Studio - Settings, Payment Gateways & Delivery")]
     public class StoreSettingsApiController : ControllerBase
     {
@@ -34,6 +39,7 @@ namespace Ozikol_BCC.Api.Controllers
         private readonly DashboardDbContext _db;
         private readonly IDataProtector _protector;
         private readonly FreeDistanceDeliveryService? _distanceService;
+        private readonly IHttpClientFactory? _httpClientFactory;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="StoreSettingsApiController"/> class.
@@ -41,14 +47,17 @@ namespace Ozikol_BCC.Api.Controllers
         /// <param name="db">Tenant database context.</param>
         /// <param name="dataProtectionProvider">ASP.NET Core Data Protection provider for encrypting gateway secrets at rest.</param>
         /// <param name="distanceService">Optional free geocoding &amp; distance service for resolving store dispatch coordinates.</param>
+        /// <param name="httpClientFactory">Optional HTTP client factory for testing gateway &amp; courier connections.</param>
         public StoreSettingsApiController(
             DashboardDbContext db,
             IDataProtectionProvider dataProtectionProvider,
-            FreeDistanceDeliveryService? distanceService = null)
+            FreeDistanceDeliveryService? distanceService = null,
+            IHttpClientFactory? httpClientFactory = null)
         {
             _db = db;
             _protector = dataProtectionProvider.CreateProtector("Ozikol.Store.Credentials.v1");
             _distanceService = distanceService;
+            _httpClientFactory = httpClientFactory;
         }
 
         private string? ProtectSecret(string? rawValue, string? existingEncrypted)
@@ -56,6 +65,15 @@ namespace Ozikol_BCC.Api.Controllers
             if (string.IsNullOrWhiteSpace(rawValue)) return existingEncrypted;
             if (rawValue.Trim() == MaskedPlaceholder) return existingEncrypted;
             return _protector.Protect(rawValue.Trim());
+        }
+
+        private string ResolveSecretForTest(string? rawValue, string? existingEncrypted)
+        {
+            if (!string.IsNullOrWhiteSpace(rawValue) && rawValue.Trim() != MaskedPlaceholder)
+                return rawValue.Trim();
+            if (string.IsNullOrWhiteSpace(existingEncrypted)) return string.Empty;
+            try { return _protector.Unprotect(existingEncrypted.Trim()); }
+            catch { return existingEncrypted.Trim(); }
         }
 
         private static string MaskIfSet(string? value) =>
@@ -131,6 +149,12 @@ namespace Ozikol_BCC.Api.Controllers
                     isFoodAndBeverage = IsFoodAndBeverageMode(delivery.SupportedProductTypes),
                     delivery.EnableProductWeight,
                     delivery.EnableProductSkuAndBarcode,
+                    delivery.StoreBusinessCategory,
+                    delivery.EnableProductExpiryDate,
+                    delivery.ExpiryAlertMonthsBefore,
+                    delivery.ExpiryAlertEmail,
+                    delivery.ExpiryAlertPush,
+                    delivery.ExpiryAlertInApp,
                     delivery.HasCompletedModeSetup,
                     delivery.StoreDisplayName,
                     delivery.ShowInNavbar,
@@ -244,6 +268,13 @@ namespace Ozikol_BCC.Api.Controllers
                 }
                 setting.EnableProductWeight = dto.EnableProductWeight;
                 setting.EnableProductSkuAndBarcode = dto.EnableProductSkuAndBarcode;
+                if (!string.IsNullOrWhiteSpace(dto.StoreBusinessCategory))
+                    setting.StoreBusinessCategory = dto.StoreBusinessCategory.Trim();
+                setting.EnableProductExpiryDate = dto.EnableProductExpiryDate;
+                setting.ExpiryAlertMonthsBefore = Math.Clamp(dto.ExpiryAlertMonthsBefore, 0, 24);
+                setting.ExpiryAlertEmail = dto.ExpiryAlertEmail;
+                setting.ExpiryAlertPush = dto.ExpiryAlertPush;
+                setting.ExpiryAlertInApp = dto.ExpiryAlertInApp;
                 setting.HasCompletedModeSetup = true;
                 setting.StoreDisplayName = string.IsNullOrWhiteSpace(dto.StoreDisplayName) ? "Store" : dto.StoreDisplayName.Trim();
                 setting.ShowInNavbar = dto.ShowInNavbar;
@@ -388,33 +419,33 @@ namespace Ozikol_BCC.Api.Controllers
 
                 setting.EnableInHouseDelivery = dto.EnableInHouseDelivery;
                 setting.InHouseAllowedPostalCodes = dto.InHouseAllowedPostalCodes?.Trim();
-                setting.InHouseFlatFee = Math.Max(0m, dto.InHouseFlatFee);
-                setting.InHousePerDistanceUnitFee = Math.Max(0m, dto.InHousePerDistanceUnitFee);
+                setting.InHouseFlatFee = Math.Max(0m, dto.InHouseFlatFee ?? 0m);
+                setting.InHousePerDistanceUnitFee = Math.Max(0m, dto.InHousePerDistanceUnitFee ?? 0m);
                 setting.InHouseMaxDeliveryDistance = dto.InHouseMaxDeliveryDistance.HasValue && dto.InHouseMaxDeliveryDistance.Value > 0
                     ? dto.InHouseMaxDeliveryDistance.Value
                     : null;
-                setting.InHouseMinOrderAmount = Math.Max(0m, dto.InHouseMinOrderAmount);
+                setting.InHouseMinOrderAmount = Math.Max(0m, dto.InHouseMinOrderAmount ?? 0m);
                 setting.FreeDeliveryThreshold = dto.FreeDeliveryThreshold.HasValue && dto.FreeDeliveryThreshold.Value > 0
                     ? dto.FreeDeliveryThreshold.Value
                     : null;
 
                 setting.EnableThirdPartyDelivery = dto.EnableThirdPartyDelivery;
-                setting.ActiveCourierProvider = dto.ActiveCourierProvider is "Stuart" or "Gophr" ? dto.ActiveCourierProvider : "None";
+                setting.ActiveCourierProvider = dto.ActiveCourierProvider is "Stuart" or "Gophr" or "Both" ? dto.ActiveCourierProvider : "None";
                 setting.StuartClientId = ProtectSecret(dto.StuartClientId, setting.StuartClientId);
                 setting.StuartClientSecret = ProtectSecret(dto.StuartClientSecret, setting.StuartClientSecret);
                 setting.StuartEnvironment = dto.StuartEnvironment == "production" ? "production" : "sandbox";
                 setting.GophrApiKey = ProtectSecret(dto.GophrApiKey, setting.GophrApiKey);
                 setting.GophrEnvironment = dto.GophrEnvironment == "production" ? "production" : "sandbox";
                 setting.CourierFeeRule = dto.CourierFeeRule is "PassThrough" or "Subsidized" or "FlatRate" or "Markup" ? dto.CourierFeeRule : "PassThrough";
-                setting.CourierCustomerFeeAdjustment = Math.Max(0m, dto.CourierCustomerFeeAdjustment);
+                setting.CourierCustomerFeeAdjustment = Math.Max(0m, dto.CourierCustomerFeeAdjustment ?? 0m);
                 setting.AutoDispatchCourier = dto.AutoDispatchCourier;
 
                 setting.TaxEnabled = dto.TaxEnabled;
                 setting.TaxLabel = string.IsNullOrWhiteSpace(dto.TaxLabel) ? "Tax" : dto.TaxLabel.Trim();
                 setting.TaxRegistrationNumber = dto.TaxRegistrationNumber?.Trim();
-                setting.DefaultTaxRatePercent = Math.Clamp(dto.DefaultTaxRatePercent, 0m, 100m);
+                setting.DefaultTaxRatePercent = Math.Clamp(dto.DefaultTaxRatePercent ?? 0m, 0m, 100m);
                 setting.PricesIncludeTax = dto.PricesIncludeTax;
-                setting.RefundWindowDays = Math.Clamp(dto.RefundWindowDays, 0, 365);
+                setting.RefundWindowDays = Math.Clamp(dto.RefundWindowDays ?? 14, 0, 365);
                 setting.RefundPolicyText = dto.RefundPolicyText?.Trim();
                 setting.UpdatedAtUtc = DateTime.UtcNow;
 
@@ -504,6 +535,189 @@ namespace Ozikol_BCC.Api.Controllers
                 return StatusCode(500, ApiResponse<object>.FailureResponse($"Unable to save store banner: {ex.Message}"));
             }
         }
+
+        /// <summary>
+        /// Tests live API connectivity for Stripe, PayPal, Paystack, Flutterwave, Stuart, or Gophr
+        /// using either the submitted form keys or the encrypted keys stored in the tenant database.
+        /// </summary>
+        [HttpPost("test-connection")]
+        [Authorize(Roles = SystemRoles.StoreMutateRoles)]
+        [RequireFeaturePermission("Store.Settings", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> TestProviderConnection([FromBody] TestProviderConnectionDto dto)
+        {
+            if (dto == null || string.IsNullOrWhiteSpace(dto.Provider))
+                return BadRequest(ApiResponse<object>.FailureResponse("Provider name is required."));
+
+            if (_httpClientFactory == null)
+                return StatusCode(500, ApiResponse<object>.FailureResponse("HTTP client factory is not available."));
+
+            var provider = dto.Provider.Trim();
+            var pay = await _db.BcpTenantPaymentSettings.AsNoTracking().FirstOrDefaultAsync();
+            var del = await _db.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync();
+            var client = _httpClientFactory.CreateClient();
+
+            try
+            {
+                if (provider.Equals("Stripe", StringComparison.OrdinalIgnoreCase))
+                {
+                    var secret = ResolveSecretForTest(dto.SecretKey, pay?.StripeSecretKey);
+                    if (string.IsNullOrWhiteSpace(secret))
+                        return BadRequest(ApiResponse<object>.FailureResponse("Enter a Stripe Secret Key first."));
+
+                    using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.stripe.com/v1/balance");
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+                    using var res = await client.SendAsync(req);
+                    if (res.StatusCode == System.Net.HttpStatusCode.Forbidden && secret.StartsWith("rk_", StringComparison.OrdinalIgnoreCase))
+                    {
+                        using var rkReq = new HttpRequestMessage(HttpMethod.Get, "https://api.stripe.com/v1/checkout/sessions?limit=1");
+                        rkReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+                        using var rkRes = await client.SendAsync(rkReq);
+                        if (!rkRes.IsSuccessStatusCode)
+                            return BadRequest(ApiResponse<object>.FailureResponse($"Stripe rejected restricted key ({(int)rkRes.StatusCode})."));
+                    }
+                    else if (!res.IsSuccessStatusCode)
+                    {
+                        return BadRequest(ApiResponse<object>.FailureResponse($"Stripe rejected credentials ({(int)res.StatusCode})."));
+                    }
+
+                    var modeLabel = secret.StartsWith("sk_live_", StringComparison.OrdinalIgnoreCase) || secret.StartsWith("rk_live_", StringComparison.OrdinalIgnoreCase)
+                        ? "Live"
+                        : "Test/Sandbox";
+                    return Ok(ApiResponse<object>.SuccessResponse(new { connected = true, provider = "Stripe", mode = modeLabel }, $"Stripe connected ({modeLabel}) ✓"));
+                }
+
+                if (provider.Equals("PayPal", StringComparison.OrdinalIgnoreCase))
+                {
+                    var clientId = !string.IsNullOrWhiteSpace(dto.PublicKey) ? dto.PublicKey.Trim() : (pay?.PayPalClientId ?? string.Empty);
+                    var secret = ResolveSecretForTest(dto.SecretKey, pay?.PayPalClientSecret);
+                    if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(secret))
+                        return BadRequest(ApiResponse<object>.FailureResponse("Enter PayPal Client ID and Client Secret first."));
+
+                    var env = (dto.Environment ?? pay?.PayPalEnvironment ?? "sandbox").ToLowerInvariant();
+                    var baseUrl = env == "live" ? "https://api-m.paypal.com" : "https://api-m.sandbox.paypal.com";
+                    using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/v1/oauth2/token");
+                    var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{clientId}:{secret}"));
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Basic", basic);
+                    req.Content = new FormUrlEncodedContent(new[] { new KeyValuePair<string, string>("grant_type", "client_credentials") });
+                    using var res = await client.SendAsync(req);
+                    if (!res.IsSuccessStatusCode)
+                        return BadRequest(ApiResponse<object>.FailureResponse($"PayPal rejected credentials ({(int)res.StatusCode})."));
+
+                    return Ok(ApiResponse<object>.SuccessResponse(new { connected = true, provider = "PayPal" }, $"PayPal connected ({env}) ✓"));
+                }
+
+                if (provider.Equals("Paystack", StringComparison.OrdinalIgnoreCase))
+                {
+                    var secret = ResolveSecretForTest(dto.SecretKey, pay?.PaystackSecretKey);
+                    if (string.IsNullOrWhiteSpace(secret))
+                        return BadRequest(ApiResponse<object>.FailureResponse("Enter a Paystack Secret Key first."));
+
+                    using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.paystack.co/bank?perPage=1");
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+                    using var res = await client.SendAsync(req);
+                    if (!res.IsSuccessStatusCode)
+                        return BadRequest(ApiResponse<object>.FailureResponse($"Paystack rejected credentials ({(int)res.StatusCode})."));
+
+                    var modeLabel = secret.StartsWith("sk_live_", StringComparison.OrdinalIgnoreCase) ? "Live" : "Test";
+                    return Ok(ApiResponse<object>.SuccessResponse(new { connected = true, provider = "Paystack", mode = modeLabel }, $"Paystack connected ({modeLabel}) ✓"));
+                }
+
+                if (provider.Equals("Flutterwave", StringComparison.OrdinalIgnoreCase))
+                {
+                    var secret = ResolveSecretForTest(dto.SecretKey, pay?.FlutterwaveSecretKey);
+                    if (string.IsNullOrWhiteSpace(secret))
+                        return BadRequest(ApiResponse<object>.FailureResponse("Enter a Flutterwave Secret Key first."));
+
+                    using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.flutterwave.com/v3/balances");
+                    req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", secret);
+                    using var res = await client.SendAsync(req);
+                    if (!res.IsSuccessStatusCode)
+                        return BadRequest(ApiResponse<object>.FailureResponse($"Flutterwave rejected credentials ({(int)res.StatusCode})."));
+
+                    return Ok(ApiResponse<object>.SuccessResponse(new { connected = true, provider = "Flutterwave" }, "Flutterwave connected ✓"));
+                }
+
+                if (provider.Equals("Stuart", StringComparison.OrdinalIgnoreCase))
+                {
+                    var clientId = ResolveSecretForTest(dto.PublicKey, del?.StuartClientId);
+                    var secret = ResolveSecretForTest(dto.SecretKey, del?.StuartClientSecret);
+                    if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(secret))
+                        return BadRequest(ApiResponse<object>.FailureResponse("Enter Stuart Client ID and Client Secret first."));
+
+                    var env = (dto.Environment ?? del?.StuartEnvironment ?? "sandbox").ToLowerInvariant();
+                    var baseUrl = env == "production" ? "https://api.stuart.com" : "https://api.sandbox.stuart.com";
+                    using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/oauth/token");
+                    req.Content = new FormUrlEncodedContent(new[]
+                    {
+                        new KeyValuePair<string, string>("grant_type", "client_credentials"),
+                        new KeyValuePair<string, string>("client_id", clientId),
+                        new KeyValuePair<string, string>("client_secret", secret)
+                    });
+                    using var res = await client.SendAsync(req);
+                    if (!res.IsSuccessStatusCode)
+                        return BadRequest(ApiResponse<object>.FailureResponse($"Stuart rejected credentials ({(int)res.StatusCode})."));
+
+                    return Ok(ApiResponse<object>.SuccessResponse(new { connected = true, provider = "Stuart" }, $"Stuart connected ({env}) ✓"));
+                }
+
+                if (provider.Equals("Gophr", StringComparison.OrdinalIgnoreCase))
+                {
+                    var apiKey = ResolveSecretForTest(dto.SecretKey, del?.GophrApiKey);
+                    if (string.IsNullOrWhiteSpace(apiKey))
+                        return BadRequest(ApiResponse<object>.FailureResponse("Enter a Gophr API Key first."));
+
+                    var env = (dto.Environment ?? del?.GophrEnvironment ?? "sandbox").ToLowerInvariant();
+                    var baseUrl = env == "production" ? "https://api.gophr.com/v3-commercial-api" : "https://api-sandbox.gophr.com/v3-commercial-api";
+                    using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/jobs?limit=1");
+                    req.Headers.Add("API-KEY", apiKey);
+                    using var res = await client.SendAsync(req);
+                    if (res.StatusCode == System.Net.HttpStatusCode.Unauthorized || res.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                        return BadRequest(ApiResponse<object>.FailureResponse($"Gophr rejected API key ({(int)res.StatusCode})."));
+
+                    return Ok(ApiResponse<object>.SuccessResponse(new { connected = true, provider = "Gophr" }, $"Gophr connected ({env}) ✓"));
+                }
+
+                return BadRequest(ApiResponse<object>.FailureResponse($"Unknown provider '{provider}'."));
+            }
+            catch (Exception ex)
+            {
+                return BadRequest(ApiResponse<object>.FailureResponse($"Connection error: {ex.Message}"));
+            }
+        }
+
+        /// <summary>
+        /// Decrypts and returns a single saved Store gateway or courier secret on demand
+        /// exclusively for authorized Store Settings editors.
+        /// </summary>
+        [HttpPost("reveal-secret")]
+        [Authorize(Roles = SystemRoles.StoreMutateRoles)]
+        [RequireFeaturePermission("Store.Settings", BcpActionRole.FeatureEditor)]
+        public async Task<IActionResult> RevealSecret([FromBody] RevealStoreSecretDto dto)
+        {
+            var field = (dto?.Field ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(field))
+                return BadRequest(ApiResponse<object>.FailureResponse("Secret field name is required."));
+
+            var pay = await _db.BcpTenantPaymentSettings.AsNoTracking().FirstOrDefaultAsync();
+            var del = await _db.BcpTenantDeliverySettings.AsNoTracking().FirstOrDefaultAsync();
+
+            string? encrypted = field switch
+            {
+                "stripeSecretKey" => pay?.StripeSecretKey,
+                "stripeWebhookSecret" => pay?.StripeWebhookSecret,
+                "payPalClientSecret" => pay?.PayPalClientSecret,
+                "paystackSecretKey" => pay?.PaystackSecretKey,
+                "flutterwaveSecretKey" => pay?.FlutterwaveSecretKey,
+                "flutterwaveEncryptionKey" => pay?.FlutterwaveEncryptionKey,
+                "stuartClientId" => del?.StuartClientId,
+                "stuartClientSecret" => del?.StuartClientSecret,
+                "gophrApiKey" => del?.GophrApiKey,
+                _ => null
+            };
+
+            var plain = ResolveSecretForTest(null, encrypted);
+            return Ok(ApiResponse<object>.SuccessResponse(new { field, value = plain }));
+        }
     }
 
     /// <summary>DTO representing the Store Promotional Banner configuration and placeholders.</summary>
@@ -537,6 +751,12 @@ namespace Ozikol_BCC.Api.Controllers
         public int SupportedProductTypes { get; set; } = (int)StoreSupportedProductTypes.Physical;
         public bool EnableProductWeight { get; set; } = false;
         public bool EnableProductSkuAndBarcode { get; set; } = false;
+        public string StoreBusinessCategory { get; set; } = "GeneralRetail";
+        public bool EnableProductExpiryDate { get; set; } = false;
+        public int ExpiryAlertMonthsBefore { get; set; } = 1;
+        public bool ExpiryAlertEmail { get; set; } = true;
+        public bool ExpiryAlertPush { get; set; } = true;
+        public bool ExpiryAlertInApp { get; set; } = true;
         public string StoreDisplayName { get; set; } = "Store";
         public bool ShowInNavbar { get; set; } = true;
         public bool ShowInFooter { get; set; } = true;
@@ -588,10 +808,10 @@ namespace Ozikol_BCC.Api.Controllers
         public string DistanceUnit { get; set; } = "km";
         public bool EnableInHouseDelivery { get; set; } = true;
         public string? InHouseAllowedPostalCodes { get; set; }
-        public decimal InHouseFlatFee { get; set; }
-        public decimal InHousePerDistanceUnitFee { get; set; }
+        public decimal? InHouseFlatFee { get; set; }
+        public decimal? InHousePerDistanceUnitFee { get; set; }
         public decimal? InHouseMaxDeliveryDistance { get; set; }
-        public decimal InHouseMinOrderAmount { get; set; }
+        public decimal? InHouseMinOrderAmount { get; set; }
         public decimal? FreeDeliveryThreshold { get; set; }
         public bool EnableThirdPartyDelivery { get; set; }
         public string ActiveCourierProvider { get; set; } = "None";
@@ -601,14 +821,27 @@ namespace Ozikol_BCC.Api.Controllers
         public string? GophrApiKey { get; set; }
         public string GophrEnvironment { get; set; } = "sandbox";
         public string CourierFeeRule { get; set; } = "PassThrough";
-        public decimal CourierCustomerFeeAdjustment { get; set; }
+        public decimal? CourierCustomerFeeAdjustment { get; set; }
         public bool AutoDispatchCourier { get; set; }
         public bool TaxEnabled { get; set; }
         public string TaxLabel { get; set; } = "Tax";
         public string? TaxRegistrationNumber { get; set; }
-        public decimal DefaultTaxRatePercent { get; set; }
+        public decimal? DefaultTaxRatePercent { get; set; }
         public bool PricesIncludeTax { get; set; } = true;
-        public int RefundWindowDays { get; set; } = 14;
+        public int? RefundWindowDays { get; set; } = 14;
         public string? RefundPolicyText { get; set; }
+    }
+
+    public class TestProviderConnectionDto
+    {
+        public string Provider { get; set; } = string.Empty;
+        public string? Environment { get; set; }
+        public string? PublicKey { get; set; }
+        public string? SecretKey { get; set; }
+    }
+
+    public class RevealStoreSecretDto
+    {
+        public string Field { get; set; } = string.Empty;
     }
 }

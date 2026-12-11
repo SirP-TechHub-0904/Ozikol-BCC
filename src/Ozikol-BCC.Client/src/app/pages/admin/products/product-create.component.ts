@@ -181,6 +181,12 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                   <input type="number" step="0.01" [(ngModel)]="model.weightKg" name="weightKg" placeholder="0.5" class="form-control" />
                 </div>
               </div>
+              <div class="form-row-2" *ngIf="enableProductExpiryDate">
+                <div class="form-group">
+                  <label class="form-label">Expiry Date (Optional)</label>
+                  <input type="date" [(ngModel)]="model.expiryDate" name="expiryDate" class="form-control" />
+                </div>
+              </div>
               <div class="form-row-2">
                 <div class="form-group checkbox-group">
                   <label class="checkbox-label">
@@ -430,6 +436,24 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               />
             </div>
 
+            <div class="form-group">
+              <label class="form-label">
+                Buying / Cost Price ({{ currencySymbol }})
+                <small *ngIf="model.price > 0 && model.costPrice > 0" style="color:#059669; font-weight:700; margin-left:6px;">
+                  Profit: {{ currencySymbol }}{{ (model.price - model.costPrice) | number:'1.2-2' }}/unit
+                </small>
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                [(ngModel)]="model.costPrice"
+                name="costPrice"
+                placeholder="0.00 (wholesale/cost per unit)"
+                class="form-control"
+              />
+            </div>
+
             <div class="form-group" *ngIf="enableProductSkuAndBarcode">
               <label class="form-label">SKU (Stock Keeping Unit)</label>
               <input type="text" [(ngModel)]="model.sku" name="sku" placeholder="Optional SKU code" class="form-control font-mono" />
@@ -669,6 +693,7 @@ export class ProductCreateComponent implements OnInit {
     type: 2, // Physical by default
     publishStatus: 1, // Published
     price: 0,
+    costPrice: 0,
     compareAtPrice: null,
     sku: '',
     barcode: '',
@@ -747,6 +772,7 @@ export class ProductCreateComponent implements OnInit {
   enabledProductTypes: number[] = [2];
   enableProductWeight = false;
   enableProductSkuAndBarcode = false;
+  enableProductExpiryDate = false;
   isFoodAndBeverage = false;
   storeEnableDelivery = true;
   storeEnablePickup = true;
@@ -817,6 +843,7 @@ export class ProductCreateComponent implements OnInit {
         this.currencySymbol = res?.data?.currencySymbol || '';
         this.enableProductWeight = !!res?.data?.mode?.enableProductWeight;
         this.enableProductSkuAndBarcode = !!res?.data?.mode?.enableProductSkuAndBarcode;
+        this.enableProductExpiryDate = !!res?.data?.mode?.enableProductExpiryDate;
         this.isFoodAndBeverage = !!res?.data?.mode?.isFoodAndBeverage;
         if (this.isFoodAndBeverage) {
           this.model.trackInventory = false;

@@ -49,6 +49,83 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
         </button>
       </div>
 
+      <!-- Storefront Sort Order & Grid Layout Bar -->
+      <div class="sort-layout-bar">
+        <div class="sort-layout-left">
+          <button type="button" class="btn-sort-cats" [class.active]="showCategorySortPanel" (click)="toggleCategorySortPanel()">
+            <span class="material-symbols-outlined">swap_vert</span>
+            <span>Reorder Categories</span>
+          </button>
+          <span class="sort-hint-text">
+            <span class="material-symbols-outlined" style="font-size:15px; vertical-align:-3px;">drag_indicator</span>
+            Drag rows or use ↑/↓ arrows — live Store &amp; Menu match this exact order (no duplicates).
+          </span>
+        </div>
+
+        <div class="sort-layout-right">
+          <label class="cols-picker">
+            <span>Store / Row:</span>
+            <select [(ngModel)]="storeProductsPerRow" (change)="saveDisplaySettings()" class="cols-select">
+              <option [ngValue]="1">1</option>
+              <option [ngValue]="2">2</option>
+              <option [ngValue]="3">3</option>
+              <option [ngValue]="4">4</option>
+              <option [ngValue]="5">5</option>
+              <option [ngValue]="6">6</option>
+            </select>
+          </label>
+          <label class="cols-picker">
+            <span>Menu / Row:</span>
+            <select [(ngModel)]="menuProductsPerRow" (change)="saveDisplaySettings()" class="cols-select">
+              <option [ngValue]="1">1</option>
+              <option [ngValue]="2">2</option>
+              <option [ngValue]="3">3</option>
+              <option [ngValue]="4">4</option>
+              <option [ngValue]="5">5</option>
+              <option [ngValue]="6">6</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- Inline Category Sort Order Panel -->
+      <div class="cat-sort-panel" *ngIf="showCategorySortPanel">
+        <div class="cat-sort-head">
+          <div>
+            <strong>Category Display Order (1, 2, 3...)</strong>
+            <span class="muted" style="margin-left: 8px; font-size: 12px;">Drag or use arrows to reorder how categories appear on Store, Menu &amp; Navigation.</span>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" (click)="showCategorySortPanel = false">Done</button>
+        </div>
+        <div class="cat-sort-list">
+          <div
+            class="cat-sort-row"
+            *ngFor="let cat of categories; let ci = index"
+            draggable="true"
+            (dragstart)="onCategoryDragStart(ci)"
+            (dragover)="onDragOver($event)"
+            (drop)="onCategoryDrop(ci)"
+            [class.dragging]="draggedCategoryIndex === ci"
+          >
+            <div class="cat-sort-left">
+              <span class="material-symbols-outlined drag-grip">drag_indicator</span>
+              <span class="sort-num-badge">{{ ci + 1 }}</span>
+              <span class="material-symbols-outlined tab-icon" style="color:#0050e5;">{{ cat.icon || 'category' }}</span>
+              <strong>{{ cat.title }}</strong>
+              <span class="count-pill">{{ cat.productCount ?? 0 }}</span>
+            </div>
+            <div class="sort-arrows">
+              <button type="button" class="btn-arrow" [disabled]="ci === 0 || isSavingSort" (click)="moveCategory(ci, -1)" title="Move up">
+                <span class="material-symbols-outlined">arrow_upward</span>
+              </button>
+              <button type="button" class="btn-arrow" [disabled]="ci === categories.length - 1 || isSavingSort" (click)="moveCategory(ci, 1)" title="Move down">
+                <span class="material-symbols-outlined">arrow_downward</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Search & Filters Toolbar -->
       <div class="toolbar-card">
         <div class="search-box">
@@ -91,6 +168,11 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
             <span class="material-symbols-outlined">restart_alt</span>
             <span>Reset</span>
           </button>
+
+          <button type="button" class="btn btn-outline btn-sm" (click)="openLedgerModal()" title="View Inventory Movement Ledger (Orders, Restocks, In-House Usage)">
+            <span class="material-symbols-outlined">receipt_long</span>
+            <span>Stock Ledger</span>
+          </button>
         </div>
       </div>
 
@@ -105,7 +187,7 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
         <table class="data-table">
           <thead>
             <tr>
-              <th style="width: 56px; text-align: center;">S/N</th>
+              <th style="width: 112px; text-align: center;">Order</th>
               <th style="width: 70px;">Media</th>
               <th>Product Details</th>
               <th *ngIf="showTypeFilter">Type</th>
@@ -117,9 +199,30 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let p of products; let i = index" [class.archived-row]="p.publishStatus === 3">
-              <!-- Serial Number -->
-              <td class="sn-cell">{{ (page - 1) * pageSize + i + 1 }}</td>
+            <tr
+              *ngFor="let p of products; let i = index"
+              [class.archived-row]="p.publishStatus === 3"
+              [class.dragging-row]="draggedProductIndex === i"
+              [attr.draggable]="canReorderProducts"
+              (dragstart)="onProductDragStart(i)"
+              (dragover)="onDragOver($event)"
+              (drop)="onProductDrop(i)"
+            >
+              <!-- Sort Order + Drag Handle + Up/Down Arrows -->
+              <td class="sn-cell">
+                <div class="order-cell-wrap">
+                  <span class="material-symbols-outlined drag-grip" *ngIf="canReorderProducts" title="Drag to reorder">drag_indicator</span>
+                  <span class="sort-num-badge" title="Unique Sort Order">{{ p.sortOrder || ((page - 1) * pageSize + i + 1) }}</span>
+                  <div class="sort-arrows" *ngIf="canReorderProducts">
+                    <button type="button" class="btn-arrow" [disabled]="i === 0 || isSavingSort" (click)="moveProduct(i, -1)" title="Move Up">
+                      <span class="material-symbols-outlined">arrow_upward</span>
+                    </button>
+                    <button type="button" class="btn-arrow" [disabled]="i === products.length - 1 || isSavingSort" (click)="moveProduct(i, 1)" title="Move Down">
+                      <span class="material-symbols-outlined">arrow_downward</span>
+                    </button>
+                  </div>
+                </div>
+              </td>
 
               <!-- Thumbnail -->
               <td>
@@ -129,13 +232,22 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
                 </div>
               </td>
 
-              <!-- Title & SKU -->
+              <!-- Title, Quick Featured Button & SKU -->
               <td>
                 <div class="product-title-row">
                   <a [routerLink]="['/products/console/details', p.id]" class="product-title-link">
                     {{ p.title }}
                   </a>
-                  <span *ngIf="p.isFeatured" class="badge-featured" title="Featured on Storefront">Featured</span>
+                  <button
+                    type="button"
+                    class="btn-feature-toggle"
+                    [class.is-featured]="p.isFeatured"
+                    (click)="toggleFeatured(p)"
+                    [title]="p.isFeatured ? 'Remove from Featured' : 'Add as Featured Product'"
+                  >
+                    <span class="material-symbols-outlined">{{ p.isFeatured ? 'star' : 'star_border' }}</span>
+                    <span>{{ p.isFeatured ? 'Featured' : 'Feature' }}</span>
+                  </button>
                 </div>
                 <div class="product-subtext">
                   <span *ngIf="p.sku" class="sku-tag">SKU: {{ p.sku }}</span>
@@ -190,6 +302,9 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
               <!-- Actions -->
               <td style="text-align: right;">
                 <div class="actions-group">
+                  <button type="button" class="btn-action btn-edit" (click)="openStockModal(p)" title="Restock / In-House Usage / Adjust Stock">
+                    <span class="material-symbols-outlined">inventory</span>
+                  </button>
                   <a [routerLink]="['/products/console/details', p.id]" class="btn-action btn-view" title="View Product Details">
                     <span class="material-symbols-outlined">visibility</span>
                   </a>
@@ -414,6 +529,142 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
           </div>
         </div>
       </div>
+
+      <!-- RESTOCK / IN-HOUSE USAGE / STOCK ADJUST MODAL -->
+      <div class="import-backdrop" *ngIf="stockModalProduct">
+        <div class="import-modal" style="max-width: 520px;">
+          <div class="import-header">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span class="material-symbols-outlined" style="color:#0050e5;">inventory</span>
+              <div>
+                <h2 style="margin:0; font-size:17px;">Stock &amp; In-House Usage</h2>
+                <p style="margin:2px 0 0; font-size:12.5px; color:#64748b;">{{ stockModalProduct.title }} (Current: {{ stockModalProduct.stockQuantity }})</p>
+              </div>
+            </div>
+            <button type="button" class="btn-close-modal" (click)="stockModalProduct = null">✕</button>
+          </div>
+          <div class="import-body" style="display:flex; flex-direction:column; gap:12px;">
+            <div>
+              <label class="step-label">Movement Type *</label>
+              <select [(ngModel)]="stockForm.movementType" class="import-select">
+                <option value="RestockPurchase">Restock Purchase (+ Add Stock)</option>
+                <option value="InHouseUsage">In-House / Staff Usage (- Deduct Stock)</option>
+                <option value="Spoilage">Spoilage / Damaged (- Deduct Stock)</option>
+                <option value="Adjustment">Manual Stock Adjustment</option>
+              </select>
+            </div>
+            <div>
+              <label class="step-label">Quantity (Units) *</label>
+              <input type="number" min="1" [(ngModel)]="stockForm.quantity" class="import-select" />
+            </div>
+            <ng-container *ngIf="stockForm.movementType === 'RestockPurchase'">
+              <div>
+                <label class="step-label">
+                  Total Pack / Carton Buying Cost ({{ currencySymbol }})
+                  <small *ngIf="stockForm.totalPurchaseCost > 0 && stockForm.quantity > 0" style="color:#059669; font-weight:700;">
+                    = {{ currencySymbol }}{{ (stockForm.totalPurchaseCost / stockForm.quantity) | number:'1.2-2' }}/unit
+                  </small>
+                </label>
+                <input type="number" min="0" step="0.01" [(ngModel)]="stockForm.totalPurchaseCost" placeholder="e.g. 12.00 for 1 carton of 48" class="import-select" />
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; color:#334155;">
+                <input type="checkbox" [(ngModel)]="stockForm.updateCostPrice" />
+                <span>Update product Buying Price ({{ currencySymbol }}/unit) from this purchase</span>
+              </label>
+              <div>
+                <label class="step-label">Paid From (Funding Source)</label>
+                <select [(ngModel)]="stockForm.fundingSource" class="import-select">
+                  <option value="CashDrawer">Cash Drawer (Till)</option>
+                  <option value="Bank">Business Bank Account</option>
+                  <option value="OwnerCapital">Owner Capital / Pocket</option>
+                </select>
+              </div>
+            </ng-container>
+            <div *ngIf="stockForm.movementType === 'Adjustment'">
+              <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; color:#334155;">
+                <input type="checkbox" [(ngModel)]="stockForm.isDecrease" />
+                <span>Deduct quantity instead of adding</span>
+              </label>
+            </div>
+            <div>
+              <label class="step-label">Notes / Supplier / Reason</label>
+              <input type="text" [(ngModel)]="stockForm.notes" placeholder="e.g. Restock from wholesaler / Staff usage" class="import-select" />
+            </div>
+          </div>
+          <div class="import-footer">
+            <button type="button" class="btn btn-outline" (click)="stockModalProduct = null">Cancel</button>
+            <button type="button" class="btn btn-primary" [disabled]="savingStock" (click)="submitStockAdjustment()">
+              <span>{{ savingStock ? 'Saving...' : 'Record Movement' }}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- INVENTORY MOVEMENT LEDGER MODAL -->
+      <div class="import-backdrop" *ngIf="showLedgerModal">
+        <div class="import-modal" style="max-width: 920px;">
+          <div class="import-header">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <span class="material-symbols-outlined" style="color:#0050e5;">receipt_long</span>
+              <div>
+                <h2 style="margin:0; font-size:17px;">Inventory Movement Ledger</h2>
+                <p style="margin:2px 0 0; font-size:12.5px; color:#64748b;">Audit every stock change against Online/POS Orders, Restocks, In-House Usage &amp; Spoilage.</p>
+              </div>
+            </div>
+            <button type="button" class="btn-close-modal" (click)="showLedgerModal = false">✕</button>
+          </div>
+          <div class="import-body">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
+              <select [(ngModel)]="ledgerTypeFilter" (change)="loadLedger()" class="select-filter">
+                <option value="">All Movement Types</option>
+                <option value="OrderSale">Online Order Sales</option>
+                <option value="PosSale">Counter POS Sales</option>
+                <option value="RestockPurchase">Restock Purchases</option>
+                <option value="InHouseUsage">In-House Usage</option>
+                <option value="Spoilage">Spoilage / Damaged</option>
+                <option value="RefundRestock">Refund Restocks</option>
+              </select>
+              <span class="muted" style="font-size:12.5px;">Showing latest {{ ledgerItems.length }} of {{ ledgerTotal }} movements</span>
+            </div>
+            <div class="table-scroll-wrap" style="max-height: 420px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 10px;">
+              <table class="data-table" style="min-width: 720px;">
+                <thead>
+                  <tr>
+                    <th>Date (UTC)</th>
+                    <th>Product</th>
+                    <th>Type</th>
+                    <th style="text-align:center;">Qty</th>
+                    <th style="text-align:center;">After</th>
+                    <th style="text-align:right;">Cost</th>
+                    <th>Order / Source</th>
+                    <th>Notes</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr *ngFor="let m of ledgerItems">
+                    <td style="font-size:12px; color:#64748b;">{{ m.createdAtUtc | date:'dd MMM HH:mm' }}</td>
+                    <td style="font-weight:600;">{{ m.productTitle }}</td>
+                    <td><span class="cat-badge">{{ m.movementType }}</span></td>
+                    <td style="text-align:center; font-weight:800;" [style.color]="m.quantityDelta >= 0 ? '#16a34a' : '#dc2626'">
+                      {{ m.quantityDelta >= 0 ? ('+' + m.quantityDelta) : m.quantityDelta }}
+                    </td>
+                    <td style="text-align:center; font-weight:700;">{{ m.stockAfter }}</td>
+                    <td style="text-align:right;">{{ currencySymbol }}{{ m.totalCost | number:'1.2-2' }}</td>
+                    <td style="font-size:12px;">{{ m.referenceOrderNumber || m.fundingSource || '—' }}</td>
+                    <td style="font-size:12px; color:#475569;">{{ m.notes || '—' }}</td>
+                  </tr>
+                  <tr *ngIf="ledgerItems.length === 0">
+                    <td colspan="8" style="text-align:center; padding:32px; color:#64748b;">No inventory movements recorded yet.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="import-footer">
+            <button type="button" class="btn btn-primary" (click)="showLedgerModal = false">Close</button>
+          </div>
+        </div>
+      </div>
     </div>
   `,
   styles: [`
@@ -540,6 +791,59 @@ import { PageHeaderComponent, PageHeaderButton } from '../../../shared/component
     .btn-edit:hover { color: #0050e5; border-color: #0050e5; background: rgba(0,80,229,0.05); }
     .btn-delete:hover { color: #ef4444; border-color: #ef4444; background: #fef2f2; }
 
+    .sort-layout-bar {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 14px;
+    }
+    .sort-layout-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .sort-layout-right { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .btn-sort-cats {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px;
+      border: 1px solid #cbd5e1; background: #f8fafc; color: #0f172a; font-size: 12.5px; font-weight: 700; cursor: pointer;
+    }
+    .btn-sort-cats.active, .btn-sort-cats:hover { border-color: #0050e5; color: #0050e5; background: rgba(0,80,229,0.06); }
+    .btn-sort-cats .material-symbols-outlined { font-size: 17px; }
+    .sort-hint-text { font-size: 12px; color: #64748b; }
+    .cols-picker { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #334155; }
+    .cols-select {
+      padding: 5px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff;
+      font-size: 12.5px; font-weight: 700; color: #0f172a; cursor: pointer;
+    }
+    .cat-sort-panel {
+      background: #ffffff; border: 1px solid #bfdbfe; border-radius: 12px; padding: 14px 16px;
+      box-shadow: 0 4px 14px rgba(0,80,229,0.06);
+    }
+    .cat-sort-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .cat-sort-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px; }
+    .cat-sort-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px 10px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafc; cursor: grab;
+    }
+    .cat-sort-row.dragging { opacity: 0.5; border-color: #0050e5; }
+    .cat-sort-left { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13px; color: #0f172a; }
+    .order-cell-wrap { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+    .drag-grip { font-size: 17px; color: #94a3b8; cursor: grab; }
+    .sort-num-badge {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 24px; padding: 0 6px;
+      border-radius: 6px; background: #eff6ff; color: #0050e5; font-size: 12px; font-weight: 800;
+    }
+    .sort-arrows { display: inline-flex; align-items: center; gap: 2px; }
+    .btn-arrow {
+      width: 24px; height: 24px; padding: 0; border-radius: 6px; border: 1px solid #e2e8f0;
+      background: #fff; color: #475569; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .btn-arrow:hover:not(:disabled) { border-color: #0050e5; color: #0050e5; background: #eff6ff; }
+    .btn-arrow:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-arrow .material-symbols-outlined { font-size: 15px; }
+    tr.dragging-row { opacity: 0.5; background: #eff6ff; }
+    .btn-feature-toggle {
+      display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px;
+      border: 1px solid #e2e8f0; background: #f8fafc; color: #64748b; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .btn-feature-toggle .material-symbols-outlined { font-size: 14px; }
+    .btn-feature-toggle:hover { border-color: #f59e0b; color: #b45309; background: #fffbeb; }
+    .btn-feature-toggle.is-featured { border-color: #fbbf24; background: #fef3c7; color: #b45309; }
+
     .loading-state, .empty-state { text-align: center; padding: 48px 16px; color: #64748b; }
     .empty-icon { font-size: 48px; color: #94a3b8; margin-bottom: 8px; }
     .spinner { width: 32px; height: 32px; border: 3px solid #e2e8f0; border-top-color: #0050e5; border-radius: 50%; animation: spin 0.8s linear infinite; margin: 0 auto 12px; }
@@ -630,8 +934,8 @@ export class ProductsListComponent implements OnInit {
   totalCount = 0;
   allProductsCount = 0;
   page = 1;
-  pageSize = 10;
-  pageSizeOptions = [10, 15, 25, 50, 100];
+  pageSize = 25;
+  pageSizeOptions = [10, 15, 25, 50, 100, 500];
   searchQuery = '';
   selectedType: number | null = null;
   selectedCategory: string | null = null;
@@ -642,7 +946,35 @@ export class ProductsListComponent implements OnInit {
   currencyCode = '';
   currencySymbol = '';
   enabledProductTypes: number[] = [2];
+  storeProductsPerRow = 4;
+  menuProductsPerRow = 2;
+  showCategorySortPanel = false;
+  isSavingSort = false;
+  draggedProductIndex: number | null = null;
+  draggedCategoryIndex: number | null = null;
+  stockModalProduct: any = null;
+  savingStock = false;
+  stockForm: any = {
+    movementType: 'RestockPurchase',
+    quantity: 1,
+    totalPurchaseCost: null,
+    updateCostPrice: true,
+    fundingSource: 'CashDrawer',
+    isDecrease: false,
+    notes: ''
+  };
+  showLedgerModal = false;
+  ledgerItems: any[] = [];
+  ledgerTotal = 0;
+  ledgerTypeFilter = '';
   Math = Math;
+
+  get canReorderProducts(): boolean {
+    return !this.searchQuery.trim()
+      && this.selectedType === null
+      && !this.selectedStockFilter
+      && this.selectedStatus === null;
+  }
 
   get totalPages(): number {
     return Math.max(1, Math.ceil(this.totalCount / this.pageSize));
@@ -786,6 +1118,10 @@ export class ProductsListComponent implements OnInit {
         this.currencySymbol = res?.data?.currencySymbol || '';
         if (Array.isArray(res?.data?.enabledProductTypes) && res.data.enabledProductTypes.length > 0) {
           this.enabledProductTypes = res.data.enabledProductTypes;
+        }
+        if (res?.data?.displayConfig) {
+          this.storeProductsPerRow = Number(res.data.displayConfig.storeProductsPerRow) || 4;
+          this.menuProductsPerRow = Number(res.data.displayConfig.menuProductsPerRow) || 2;
         }
       },
       error: () => {
@@ -1149,5 +1485,196 @@ export class ProductsListComponent implements OnInit {
     } finally {
       this.isImporting = false;
     }
+  }
+
+  toggleCategorySortPanel(): void {
+    this.showCategorySortPanel = !this.showCategorySortPanel;
+  }
+
+  onDragOver(event: DragEvent): void {
+    event.preventDefault();
+  }
+
+  onProductDragStart(index: number): void {
+    if (!this.canReorderProducts) return;
+    this.draggedProductIndex = index;
+  }
+
+  onProductDrop(targetIndex: number): void {
+    if (!this.canReorderProducts || this.draggedProductIndex === null || this.draggedProductIndex === targetIndex) {
+      this.draggedProductIndex = null;
+      return;
+    }
+    const moved = this.products.splice(this.draggedProductIndex, 1)[0];
+    this.products.splice(targetIndex, 0, moved);
+    this.draggedProductIndex = null;
+    this.persistProductSortOrder();
+  }
+
+  moveProduct(index: number, delta: number): void {
+    if (!this.canReorderProducts) return;
+    const next = index + delta;
+    if (next < 0 || next >= this.products.length) return;
+    const copy = [...this.products];
+    const [item] = copy.splice(index, 1);
+    copy.splice(next, 0, item);
+    this.products = copy;
+    this.persistProductSortOrder();
+  }
+
+  private persistProductSortOrder(): void {
+    // Re-number visible items sequentially without duplicates based on their current slot ranks
+    const sortedSlots = this.products
+      .map((p, idx) => Number(p.sortOrder) || ((this.page - 1) * this.pageSize + idx + 1))
+      .sort((a, b) => a - b);
+    this.products.forEach((p, idx) => {
+      p.sortOrder = sortedSlots[idx];
+    });
+
+    this.isSavingSort = true;
+    const orderedProductIds = this.products.map(p => p.id);
+    this.api.put<any>('ProductsApi/sort-order', { orderedProductIds }).subscribe({
+      next: () => {
+        this.isSavingSort = false;
+        this.toast.success('Product order saved.');
+      },
+      error: (err) => {
+        this.isSavingSort = false;
+        this.toast.error(err?.error?.message || 'Unable to save product order.');
+        this.loadProducts();
+      }
+    });
+  }
+
+  onCategoryDragStart(index: number): void {
+    this.draggedCategoryIndex = index;
+  }
+
+  onCategoryDrop(targetIndex: number): void {
+    if (this.draggedCategoryIndex === null || this.draggedCategoryIndex === targetIndex) {
+      this.draggedCategoryIndex = null;
+      return;
+    }
+    const moved = this.categories.splice(this.draggedCategoryIndex, 1)[0];
+    this.categories.splice(targetIndex, 0, moved);
+    this.draggedCategoryIndex = null;
+    this.persistCategorySortOrder();
+  }
+
+  moveCategory(index: number, delta: number): void {
+    const next = index + delta;
+    if (next < 0 || next >= this.categories.length) return;
+    const copy = [...this.categories];
+    const [item] = copy.splice(index, 1);
+    copy.splice(next, 0, item);
+    this.categories = copy;
+    this.persistCategorySortOrder();
+  }
+
+  private persistCategorySortOrder(): void {
+    this.categories.forEach((c, idx) => {
+      c.sortOrder = idx + 1;
+    });
+    this.isSavingSort = true;
+    const orderedCategoryIds = this.categories.map(c => c.id);
+    this.api.put<any>('ProductsApi/categories/sort-order', { orderedCategoryIds }).subscribe({
+      next: () => {
+        this.isSavingSort = false;
+        this.toast.success('Category order saved.');
+      },
+      error: (err) => {
+        this.isSavingSort = false;
+        this.toast.error(err?.error?.message || 'Unable to save category order.');
+        this.loadCategories();
+      }
+    });
+  }
+
+  toggleFeatured(product: any): void {
+    if (!product?.id) return;
+    const nextVal = !product.isFeatured;
+    product.isFeatured = nextVal;
+    this.api.put<any>(`ProductsApi/${product.id}/featured`, { isFeatured: nextVal }).subscribe({
+      next: () => {
+        this.toast.success(nextVal ? `"${product.title}" marked as Featured.` : `"${product.title}" removed from Featured.`);
+        this.loadProducts();
+      },
+      error: (err) => {
+        product.isFeatured = !nextVal;
+        this.toast.error(err?.error?.message || 'Unable to update Featured status.');
+      }
+    });
+  }
+
+  saveDisplaySettings(): void {
+    this.api.put<any>('ProductsApi/display-settings', {
+      storeProductsPerRow: this.storeProductsPerRow,
+      menuProductsPerRow: this.menuProductsPerRow
+    }).subscribe({
+      next: () => {
+        this.toast.success(`Grid updated: Store ${this.storeProductsPerRow}/row, Menu ${this.menuProductsPerRow}/row.`);
+      },
+      error: (err) => {
+        this.toast.error(err?.error?.message || 'Unable to save layout settings.');
+      }
+    });
+  }
+
+  openStockModal(product: any): void {
+    this.stockModalProduct = product;
+    this.stockForm = {
+      movementType: 'RestockPurchase',
+      quantity: 1,
+      totalPurchaseCost: null,
+      updateCostPrice: true,
+      fundingSource: 'CashDrawer',
+      isDecrease: false,
+      notes: ''
+    };
+  }
+
+  submitStockAdjustment(): void {
+    if (!this.stockModalProduct?.id || !this.stockForm.quantity || this.stockForm.quantity <= 0) {
+      this.toast.warning('Enter a valid quantity.');
+      return;
+    }
+    this.savingStock = true;
+    this.api.post<any>('ProductsApi/inventory-adjust', {
+      productId: this.stockModalProduct.id,
+      movementType: this.stockForm.movementType,
+      quantity: Number(this.stockForm.quantity),
+      totalPurchaseCost: this.stockForm.totalPurchaseCost !== null && this.stockForm.totalPurchaseCost !== '' ? Number(this.stockForm.totalPurchaseCost) : null,
+      updateCostPrice: !!this.stockForm.updateCostPrice,
+      fundingSource: this.stockForm.fundingSource,
+      isDecrease: !!this.stockForm.isDecrease,
+      notes: this.stockForm.notes
+    }).subscribe({
+      next: () => {
+        this.savingStock = false;
+        this.stockModalProduct = null;
+        this.toast.success('Inventory movement recorded.');
+        this.loadProducts();
+      },
+      error: (err) => {
+        this.savingStock = false;
+        this.toast.error(err?.error?.message || 'Unable to record stock movement.');
+      }
+    });
+  }
+
+  openLedgerModal(): void {
+    this.showLedgerModal = true;
+    this.loadLedger();
+  }
+
+  loadLedger(): void {
+    let url = 'ProductsApi/inventory-movements?page=1&pageSize=50';
+    if (this.ledgerTypeFilter) url += `&movementType=${encodeURIComponent(this.ledgerTypeFilter)}`;
+    this.api.get<any>(url).subscribe({
+      next: (res) => {
+        this.ledgerItems = res?.data?.items || [];
+        this.ledgerTotal = res?.data?.totalCount || 0;
+      }
+    });
   }
 }
