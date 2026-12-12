@@ -1668,7 +1668,7 @@ export class ProductsListComponent implements OnInit {
   }
 
   loadLedger(): void {
-    let url = 'ProductsApi/inventory-movements?page=1&pageSize=50';
+    let url = 'ProductsApi/inventory-movements?page=1&pageSize=50&includeSales=true';
     if (this.ledgerTypeFilter) url += `&movementType=${encodeURIComponent(this.ledgerTypeFilter)}`;
     this.api.get<any>(url).subscribe({
       next: (res) => {

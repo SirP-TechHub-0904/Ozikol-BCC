@@ -71,6 +71,7 @@ namespace Ozikol_BCC.Api.Services
         public static bool IsStuartEnabled(BcpTenantDeliverySetting cfg)
         {
             if (!cfg.EnableThirdPartyDelivery) return false;
+            if (string.IsNullOrWhiteSpace(cfg.StuartClientId) || string.IsNullOrWhiteSpace(cfg.StuartClientSecret)) return false;
             var active = (cfg.ActiveCourierProvider ?? string.Empty).Trim();
             return active.Equals("Stuart", StringComparison.OrdinalIgnoreCase)
                 || active.Equals("Both", StringComparison.OrdinalIgnoreCase)
@@ -80,6 +81,7 @@ namespace Ozikol_BCC.Api.Services
         public static bool IsGophrEnabled(BcpTenantDeliverySetting cfg)
         {
             if (!cfg.EnableThirdPartyDelivery) return false;
+            if (string.IsNullOrWhiteSpace(cfg.GophrApiKey)) return false;
             var active = (cfg.ActiveCourierProvider ?? string.Empty).Trim();
             return active.Equals("Gophr", StringComparison.OrdinalIgnoreCase)
                 || active.Equals("Both", StringComparison.OrdinalIgnoreCase)

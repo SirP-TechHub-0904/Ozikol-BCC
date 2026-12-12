@@ -109,7 +109,7 @@ namespace Ozikol_BCC.Api.Controllers
             if (_contentCache != null)
             {
                 var tenantKey = _tenantProvider?.CurrentTenant ?? HttpContext?.Request.Headers["X-Tenant-Key"].ToString() ?? "_default";
-                var json = await _contentCache.GetOrCreateJsonAsync(tenantKey, "store", "bootstrap", TimeSpan.FromMinutes(3), async () =>
+                var json = await _contentCache.GetOrCreateJsonAsync(tenantKey, "store", "bootstrap:v2", TimeSpan.FromMinutes(3), async () =>
                     JsonSerializer.Serialize(await BuildBootstrapResponseAsync(), CacheJsonOpts));
                 return Content(json, "application/json");
             }
@@ -165,7 +165,7 @@ namespace Ozikol_BCC.Api.Controllers
             }
             catch { }
 
-            return Ok(ApiResponse<object>.SuccessResponse(new
+            return ApiResponse<object>.SuccessResponse(new
             {
                 brandName = !string.IsNullOrWhiteSpace(site?.BrandName) ? site.BrandName : (site?.CompanyName ?? "Store"),
                 logoUrl = site?.CompanyLogoUrl ?? site?.LogoUrl,
@@ -193,8 +193,8 @@ namespace Ozikol_BCC.Api.Controllers
                     delivery.InHouseFlatFee,
                     delivery.InHouseMinOrderAmount,
                     delivery.FreeDeliveryThreshold,
-                    delivery.EnableThirdPartyDelivery,
-                    delivery.ActiveCourierProvider
+                    EnableThirdPartyDelivery = IsThirdPartyDeliveryReady(delivery),
+                    ActiveCourierProvider = IsThirdPartyDeliveryReady(delivery) ? delivery.ActiveCourierProvider : "None"
                 },
                 paymentMethods = new
                 {
@@ -218,8 +218,14 @@ namespace Ozikol_BCC.Api.Controllers
                     delivery.RefundWindowDays,
                     delivery.RefundPolicyText
                 }
-            }, "Storefront configuration retrieved."));
+            }, "Storefront configuration retrieved.");
         }
+
+        /// <summary>
+        /// Third-party couriers are only offered when the toggle is on AND at least one active provider has credentials.
+        /// </summary>
+        private static bool IsThirdPartyDeliveryReady(BcpTenantDeliverySetting cfg)
+            => ThirdPartyCourierService.IsStuartEnabled(cfg) || ThirdPartyCourierService.IsGophrEnabled(cfg);
 
         /// <summary>
         /// Calculates local delivery eligibility, fee, and ETA for a buyer's postal code and cart subtotal.
@@ -236,8 +242,9 @@ namespace Ozikol_BCC.Api.Controllers
             }
             catch { }
             cfg ??= new BcpTenantDeliverySetting();
+            var thirdPartyReady = IsThirdPartyDeliveryReady(cfg);
 
-            if (!cfg.EnableInHouseDelivery && !cfg.EnableThirdPartyDelivery)
+            if (!cfg.EnableInHouseDelivery && !thirdPartyReady)
             {
                 return Ok(ApiResponse<object>.SuccessResponse(new
                 {
@@ -260,7 +267,7 @@ namespace Ozikol_BCC.Api.Controllers
             }
 
             // Evaluate optional postal/ZIP prefix restrictions
-            if (!string.IsNullOrWhiteSpace(cfg.InHouseAllowedPostalCodes) && !cfg.EnableThirdPartyDelivery)
+            if (!string.IsNullOrWhiteSpace(cfg.InHouseAllowedPostalCodes) && !thirdPartyReady)
             {
                 var postal = (dto.PostalCode ?? string.Empty).Trim().ToUpperInvariant().Replace(" ", "");
                 var allowed = cfg.InHouseAllowedPostalCodes
@@ -288,7 +295,7 @@ namespace Ozikol_BCC.Api.Controllers
             string? routingSource = null;
 
             // Compute real road distance (OSRM + Haversine fallback) when store & customer coordinates are available
-            if (_distanceService != null && !cfg.EnableThirdPartyDelivery)
+            if (_distanceService != null && !thirdPartyReady)
             {
                 double? storeLat = cfg.StoreLatitude;
                 double? storeLng = cfg.StoreLongitude;
@@ -355,7 +362,7 @@ namespace Ozikol_BCC.Api.Controllers
                 });
             }
 
-            if (_courierService != null && cfg.EnableThirdPartyDelivery)
+            if (_courierService != null && thirdPartyReady)
             {
                 var pickupAddr = string.Join(", ", new[] { cfg.PickupAddressLine1, cfg.PickupCity, cfg.PickupPostalCode, cfg.PickupCountry }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
                 var dropoffAddr = string.Join(", ", new[] { dto.AddressLine1, dto.City, dto.PostalCode, dto.Country }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
@@ -372,7 +379,7 @@ namespace Ozikol_BCC.Api.Controllers
                 : null;
             selectedOption ??= deliveryOptions.FirstOrDefault();
 
-            var provider = selectedOption?.Provider ?? (cfg.EnableThirdPartyDelivery && cfg.ActiveCourierProvider != "None" ? cfg.ActiveCourierProvider : "InHouse");
+            var provider = selectedOption?.Provider ?? (thirdPartyReady ? cfg.ActiveCourierProvider : "InHouse");
             var finalFee = selectedOption?.Fee ?? fee;
             var finalEta = selectedOption?.EstimatedMinutes ?? (cfg.AveragePrepTimeMinutes + transitMins);
 
@@ -585,7 +592,7 @@ namespace Ozikol_BCC.Api.Controllers
                 shippingFee = isFree ? 0m : delCfg.InHouseFlatFee;
                 int transitMins = 20;
 
-                if (_distanceService != null && !delCfg.EnableThirdPartyDelivery)
+                if (_distanceService != null && !IsThirdPartyDeliveryReady(delCfg))
                 {
                     double? storeLat = delCfg.StoreLatitude;
                     double? storeLng = delCfg.StoreLongitude;
@@ -620,7 +627,7 @@ namespace Ozikol_BCC.Api.Controllers
                 }
 
                 var reqCourier = (dto.SelectedCourierProvider ?? string.Empty).Trim();
-                if (_courierService != null && delCfg.EnableThirdPartyDelivery &&
+                if (_courierService != null && IsThirdPartyDeliveryReady(delCfg) &&
                     (reqCourier.Equals("Stuart", StringComparison.OrdinalIgnoreCase) && ThirdPartyCourierService.IsStuartEnabled(delCfg) ||
                      reqCourier.Equals("Gophr", StringComparison.OrdinalIgnoreCase) && ThirdPartyCourierService.IsGophrEnabled(delCfg)))
                 {
@@ -635,7 +642,7 @@ namespace Ozikol_BCC.Api.Controllers
                         selectedCourierProvider = quoteOpt.Provider;
                     }
                 }
-                else if (delCfg.EnableThirdPartyDelivery && !delCfg.EnableInHouseDelivery)
+                else if (IsThirdPartyDeliveryReady(delCfg) && !delCfg.EnableInHouseDelivery)
                 {
                     selectedCourierProvider = ThirdPartyCourierService.IsStuartEnabled(delCfg) ? "Stuart"
                         : (ThirdPartyCourierService.IsGophrEnabled(delCfg) ? "Gophr" : null);
