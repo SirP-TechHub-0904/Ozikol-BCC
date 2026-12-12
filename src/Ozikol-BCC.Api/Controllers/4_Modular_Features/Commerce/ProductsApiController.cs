@@ -2485,6 +2485,11 @@ namespace Ozikol_BCC.Api.Controllers
         }
 
         /// <summary>
+        /// Product sale / refund stock logs. These belong to Products, not the Inventory purchases ledger.
+        /// </summary>
+        private static readonly string[] SalesMovementTypes = { "OrderSale", "PosSale", "RefundRestock" };
+
+        /// <summary>
         /// Retrieves paginated inventory purchases &amp; movements filtered by date range (defaults to This Week),
         /// search text, category, funding source, and sort order, along with date-range summary totals.
         /// </summary>
@@ -2502,7 +2507,8 @@ namespace Ozikol_BCC.Api.Controllers
             [FromQuery] string? sortBy = "date_desc",
             [FromQuery] int page = 1,
             [FromQuery] int pageSize = 20,
-            [FromQuery] int? skip = null)
+            [FromQuery] int? skip = null,
+            [FromQuery] bool includeSales = false)
         {
             await StoreSchemaInitializer.EnsurePhase3SchemaAsync(_context);
             page = Math.Max(1, page);
@@ -2523,6 +2529,9 @@ namespace Ozikol_BCC.Api.Controllers
                 q = q.Where(m => m.BcpInventoryCategoryId == categoryId.Value);
             if (!string.IsNullOrWhiteSpace(movementType))
                 q = q.Where(m => m.MovementType == movementType.Trim());
+            else if (!includeSales && !(productId.HasValue && productId.Value != Guid.Empty))
+                // Inventory (purchases ledger) is separate from Products: never list product-linked stock logs, storefront/POS sales or refund restocks here.
+                q = q.Where(m => m.BcpProductId == null && !SalesMovementTypes.Contains(m.MovementType));
             if (!string.IsNullOrWhiteSpace(fundingSource))
                 q = q.Where(m => m.FundingSource == fundingSource.Trim());
             if (!string.IsNullOrWhiteSpace(search))
@@ -2644,6 +2653,7 @@ namespace Ozikol_BCC.Api.Controllers
             var itemHistory = await _context.BcpInventoryMovements
                 .AsNoTracking()
                 .Where(m => m.ProductTitle.ToLower() == cleanTitle)
+                .Where(m => item.BcpProductId != null || (m.BcpProductId == null && !SalesMovementTypes.Contains(m.MovementType)))
                 .OrderByDescending(m => m.PurchasedAtUtc)
                 .ThenByDescending(m => m.CreatedAtUtc)
                 .Take(100)

@@ -282,8 +282,8 @@ import { ContentHydrationService } from '../admin/content/templates/services/con
             </div>
           </div>
 
-          <!-- 2b. Choose Delivery Courier (when Delivery is selected & multiple couriers / quotes exist) -->
-          <div class="box-card" *ngIf="form.fulfillmentType !== 'ClickAndCollect' && deliveryOptions.length > 0">
+          <!-- 2b. Choose Delivery Courier (only when third-party couriers are enabled & configured) -->
+          <div class="box-card" *ngIf="form.fulfillmentType !== 'ClickAndCollect' && hasThirdPartyOptions">
             <h3><span class="material-symbols-outlined">local_shipping</span> Choose Delivery Courier</h3>
             <div class="pay-options">
               <label class="pay-opt" *ngFor="let opt of deliveryOptions" [class.selected]="form.selectedCourierProvider === opt.provider" (click)="selectCourierOption(opt)">
@@ -675,10 +675,15 @@ export class StoreCheckoutComponent implements OnInit, OnDestroy {
     this.handleGatewayReturnParams();
     this.api.get<any>('StorePublicApi/bootstrap').subscribe({
       next: (res) => {
-        if (res?.isSuccess && res.data) {
-          this.bootstrap = res.data;
-          this.currencySymbol = res.data.currencySymbol || '';
-          this.isLandingMode = res.data.storeOperatingMode === 'landing';
+        const body = res?.value ?? res;
+        if (body?.isSuccess && body.data) {
+          this.bootstrap = body.data;
+          this.currencySymbol = body.data.currencySymbol || '';
+          this.isLandingMode = body.data.storeOperatingMode === 'landing';
+          const f = body.data.fulfillment;
+          if (f && f.enableClickAndCollect === false && (f.enableInHouseDelivery || f.enableThirdPartyDelivery)) {
+            this.form.fulfillmentType = 'LocalDelivery';
+          }
           this.selectDefaultPaymentProvider();
           if (this.activeCheckoutTemplate) this.rebuildHydratedCheckout();
         }
@@ -916,6 +921,11 @@ export class StoreCheckoutComponent implements OnInit, OnDestroy {
         this.router.navigateByUrl(href);
       }
     }
+  }
+
+  get hasThirdPartyOptions(): boolean {
+    return !!this.bootstrap?.fulfillment?.enableThirdPartyDelivery
+      && this.deliveryOptions.some(o => o?.provider && o.provider !== 'InHouse');
   }
 
   get subtotal(): number {

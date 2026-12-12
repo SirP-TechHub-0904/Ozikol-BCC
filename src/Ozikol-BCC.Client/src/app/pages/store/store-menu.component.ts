@@ -145,7 +145,7 @@ export class StoreMenuComponent implements OnInit, OnDestroy {
 
   private loadStoreMetadata(): void {
     this.api.get<any>('StorePublicApi/bootstrap').subscribe({
-      next: (res) => {
+      next: (raw) => { const res: any = raw?.value ?? raw;
         const d = res?.data || res || {};
         if (d.brandName) this.brandName = d.brandName;
         if (d.storeDisplayName) this.storeDisplayName = d.storeDisplayName;

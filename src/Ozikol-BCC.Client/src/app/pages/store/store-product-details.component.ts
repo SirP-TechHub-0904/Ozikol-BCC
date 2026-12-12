@@ -610,7 +610,7 @@ export class StoreProductDetailsComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.api.get<any>('StorePublicApi/bootstrap').subscribe({
-      next: (res) => {
+      next: (raw) => { const res: any = raw?.value ?? raw;
         this.isLandingMode = res?.data?.storeOperatingMode === 'landing';
         if (this.activePdpTemplate && this.product) this.rebuildHydratedPdp();
       }

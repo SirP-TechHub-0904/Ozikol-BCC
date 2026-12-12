@@ -383,8 +383,8 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
         <ng-container *ngIf="deliveryMasterEnabled">
           <hr class="divider" />
           <h3 class="panel-title">Delivery Channel 1 — Store Own Local Delivery (In-House)</h3>
-          <label class="toggle-row" style="margin-bottom: 12px;"><input type="checkbox" [(ngModel)]="delivery.enableInHouseDelivery" /> <span><strong>Enable Store In-House Delivery</strong></span></label>
-          <div *ngIf="delivery.enableInHouseDelivery">
+          <p class="muted" style="margin: 0 0 12px; font-size: 13px;">Active automatically when <strong>Enable Delivery</strong> is on. Customers will see <strong>Delivery</strong> at checkout using your own rates below.</p>
+          <div>
             <div class="form-grid-2">
               <div class="form-field">
                 <label>Distance Unit</label>
@@ -442,6 +442,9 @@ import { PlatformAlertAudioService, PlatformAlertTone } from '../../../core/serv
 
           <h3 class="panel-title">Delivery Channel 2 — Third-Party Real-Time Courier APIs (Stuart &amp; Gophr)</h3>
           <label class="toggle-row" style="margin-bottom: 12px;"><input type="checkbox" [(ngModel)]="delivery.enableThirdPartyDelivery" /> <span><strong>Enable Real-Time Third-Party Delivery</strong></span></label>
+          <p *ngIf="delivery.enableThirdPartyDelivery && !isThirdPartyConfigured()" style="margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 13px;">
+            Third-party couriers will <strong>not</strong> show at checkout until you activate Stuart or Gophr below and enter its API credentials.
+          </p>
           <div *ngIf="delivery.enableThirdPartyDelivery">
             <div class="form-grid-2">
               <div class="form-field">
@@ -1108,6 +1111,7 @@ export class StoreSettingsComponent implements OnInit {
           if (res.data.delivery) {
             this.delivery = { ...this.delivery, ...res.data.delivery };
             this.deliveryMasterEnabled = !!(this.delivery.enableInHouseDelivery || this.delivery.enableThirdPartyDelivery);
+            this.delivery.enableInHouseDelivery = this.deliveryMasterEnabled;
           }
           if (res.data.taxAndRefunds) this.tax = { ...this.tax, ...res.data.taxAndRefunds };
           if (res.data.banner) this.banner = { ...this.banner, ...res.data.banner };
@@ -1120,12 +1124,17 @@ export class StoreSettingsComponent implements OnInit {
 
   onDeliveryMasterToggle(enabled: boolean): void {
     this.deliveryMasterEnabled = enabled;
+    // "Enable Delivery" = store's own delivery. Third-party is a separate opt-in below.
+    this.delivery.enableInHouseDelivery = enabled;
     if (!enabled) {
-      this.delivery.enableInHouseDelivery = false;
       this.delivery.enableThirdPartyDelivery = false;
-    } else if (!this.delivery.enableInHouseDelivery && !this.delivery.enableThirdPartyDelivery) {
-      this.delivery.enableInHouseDelivery = true;
     }
+  }
+
+  isThirdPartyConfigured(): boolean {
+    const stuartOk = this.isCourierActive('Stuart') && !!(this.delivery.stuartClientId || '').trim() && !!(this.delivery.stuartClientSecret || '').trim();
+    const gophrOk = this.isCourierActive('Gophr') && !!(this.delivery.gophrApiKey || '').trim();
+    return stuartOk || gophrOk;
   }
 
   detectStoreGps(): void {

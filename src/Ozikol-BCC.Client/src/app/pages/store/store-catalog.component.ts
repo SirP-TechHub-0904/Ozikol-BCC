@@ -653,7 +653,7 @@ export class StoreCatalogComponent implements OnInit, AfterViewInit, OnDestroy {
 
   loadStoreMeta(): void {
     this.api.get<any>('StorePublicApi/bootstrap').subscribe({
-      next: (res) => {
+      next: (raw) => { const res: any = raw?.value ?? raw;
         if (res?.isSuccess && res.data) {
           this.brandName = res.data.brandName || '';
           this.storeDisplayName = res.data.storeDisplayName || '';
